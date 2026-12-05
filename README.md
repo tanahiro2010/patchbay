@@ -27,9 +27,13 @@ Expand **Settings** below the device lists for the toggles. Turn **Auto-switch b
 
 ![The Settings accordion expanded, with toggles for device activity](media/settings.png)
 
-**Microphone activity** is on by default. **Audio output activity** and **Camera activity** are optional. A brief popup appears under the menu bar icon when a device starts being used. Audio alerts use the active process routes reported by CoreAudio. Camera alerts use CoreMediaIO's device activity state. The app reads this metadata without opening capture streams. Camera selection remains controlled by individual apps.
+**Microphone activity** is on by default. **Audio output activity** and **Camera activity** are optional. A brief popup appears under the menu bar icon when a device starts being used. Audio alerts use the active process routes reported by CoreAudio. The app reads activity metadata without opening capture streams.
 
 ![Microphone activity popup identifying the USB Audio Interface](media/activity.png)
+
+### Camera activity
+
+Turn on **Settings → Camera activity** to see a **CAMERA IN USE** popup when macOS reports that a camera has started running. The popup shows the device name reported by CoreMediaIO, for example **FaceTime HD Camera** or **Logitech BRIO**. Choose which camera to use in the app that opens it.
 
 ### AirPods Stereo HFP
 
