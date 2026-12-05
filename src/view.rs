@@ -1,0 +1,457 @@
+use rune::{
+    Color, Cx, El, ScrollSpec, SystemMaterial, TextStyle, Transition, col, el, row, spacer, text,
+    text_input,
+};
+
+use crate::audio::{Device, Direction};
+use crate::picker::{Picker, device_key, list_key};
+
+const ROW_HEIGHT: f32 = 43.0;
+const HEADING_HEIGHT: f32 = 24.0;
+
+pub struct Palette {
+    pub background: Color,
+    pub field: Color,
+    pub border: Color,
+    pub text: Color,
+    pub secondary: Color,
+    pub accent: Color,
+    pub selection: Color,
+    pub warning: Color,
+}
+
+impl Palette {
+    pub fn new<S: 'static>(cx: &Cx<S>) -> Self {
+        let dark = cx.system_dark();
+        let accent = cx.accent();
+        let hex = |dark_hex, light_hex| {
+            rune::color::hex(if dark { dark_hex } else { light_hex }).unwrap()
+        };
+        Self {
+            background: hex("#272931", "#F5F7FD").alpha(0.97),
+            field: Color::WHITE.alpha(if dark { 0.10 } else { 0.72 }),
+            border: hex("#FFFFFF", "#223450").alpha(if dark { 0.19 } else { 0.18 }),
+            text: hex("#F7F8FC", "#191B22"),
+            secondary: hex("#C0C4D0", "#50586A"),
+            accent,
+            selection: accent.alpha(if dark { 0.24 } else { 0.14 }),
+            warning: hex("#FFC493", "#8C3C14"),
+        }
+    }
+}
+
+pub fn label(value: impl Into<String>, size: f32, weight: f32, color: Color) -> El {
+    text(value.into())
+        .font(TextStyle::new(size, weight))
+        .color(color)
+        .truncate()
+}
+
+pub fn waveform(color: Color) -> El {
+    row().gap(2.0).center_y().children(
+        [7.0, 13.0, 19.0, 13.0, 7.0].map(|height| el().size(2.0, height).radius(1.0).fill(color)),
+    )
+}
+
+fn keycap(value: &str, palette: &Palette) -> El {
+    el().px(6.0)
+        .h(21.0)
+        .center()
+        .radius(5.0)
+        .border(1.0, palette.border)
+        .fill(palette.field)
+        .child(label(value, 11.0, 600.0, palette.secondary))
+}
+
+fn hint(keys: &str, action: &str, palette: &Palette) -> El {
+    row()
+        .gap(5.0)
+        .center_y()
+        .child(keycap(keys, palette))
+        .child(label(action, 11.0, 500.0, palette.secondary))
+}
+
+fn switch(
+    key: &'static str,
+    title: &'static str,
+    on: bool,
+    palette: &Palette,
+    action: fn(&mut Picker),
+) -> El {
+    let thumb =
+        el().size(12.0, 12.0)
+            .radius(6.0)
+            .fill(if on { Color::WHITE } else { palette.secondary });
+    let track = row()
+        .size(32.0, 18.0)
+        .px(3.0)
+        .center_y()
+        .radius(9.0)
+        .fill(if on { palette.accent } else { palette.field })
+        .border(1.0, if on { palette.accent } else { palette.border });
+    row()
+        .key(key)
+        .role("switch")
+        .label(title)
+        .checked(on)
+        .focusable(true)
+        .on_press(action)
+        .h(30.0)
+        .px(3.0)
+        .gap(6.0)
+        .center_y()
+        .radius(7.0)
+        .child(label(title, 12.0, 500.0, palette.text))
+        .child(spacer())
+        .child(if on {
+            track.child(spacer()).child(thumb)
+        } else {
+            track.child(thumb)
+        })
+}
+
+fn settings(picker: &Picker, palette: &Palette) -> El {
+    let chevron = if picker.settings_open { "⌄" } else { "›" };
+    let mut settings = col().key("settings-section").w_full().gap(4.0).child(
+        row()
+            .key("settings")
+            .role("button")
+            .label("Settings")
+            .expanded(picker.settings_open)
+            .focusable(true)
+            .w_full()
+            .on_press_tx(Picker::toggle_settings)
+            .h(29.0)
+            .center_y()
+            .px(3.0)
+            .gap(8.0)
+            .child(label(chevron, 14.0, 600.0, palette.accent))
+            .child(label("Settings", 12.0, 600.0, palette.text))
+            .child(spacer())
+            .child(keycap("⌘,", palette)),
+    );
+    if picker.settings_open {
+        settings = settings.child(
+            col()
+                .key("settings-options")
+                .w_full()
+                .px(5.0)
+                .transition(Transition::offset(0.0, -6.0).combined(Transition::opacity()))
+                .child(switch(
+                    "automatic",
+                    "Auto-switch by priority",
+                    picker.priorities.automatic,
+                    palette,
+                    Picker::toggle_automatic,
+                ))
+                .child(switch(
+                    "mic-popups",
+                    "Microphone activity",
+                    picker.priorities.notify_input,
+                    palette,
+                    Picker::toggle_input_alert,
+                ))
+                .child(switch(
+                    "speaker-popups",
+                    "Audio output activity",
+                    picker.priorities.notify_output,
+                    palette,
+                    Picker::toggle_output_alert,
+                ))
+                .child(switch(
+                    "camera-popups",
+                    "Camera activity",
+                    picker.priorities.notify_camera,
+                    palette,
+                    Picker::toggle_camera_alert,
+                )),
+        );
+    }
+    settings
+}
+
+fn device_row(device: &Device, index: usize, selected: bool, rank: usize, palette: &Palette) -> El {
+    let status = if device.active { ", current" } else { "" };
+    let mut line = row()
+        .key(device_key(device))
+        .role("button")
+        .label(format!(
+            "{} {}{status}",
+            device.name,
+            device.direction.label()
+        ))
+        .focusable(true)
+        .on_press(move |picker: &mut Picker| picker.choose(index))
+        .w_full()
+        .h(ROW_HEIGHT)
+        .px(11.0)
+        .gap(11.0)
+        .center_y()
+        .radius(8.0)
+        .fill(if selected {
+            palette.selection
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(
+            1.0,
+            if selected {
+                palette.accent.alpha(0.36)
+            } else {
+                Color::TRANSPARENT
+            },
+        )
+        .child(
+            el().size(24.0, 24.0)
+                .radius(7.0)
+                .center()
+                .fill(palette.field)
+                .child(label(rank.to_string(), 11.0, 600.0, palette.secondary)),
+        )
+        .child(
+            label(device.name.clone(), 14.0, 600.0, palette.text)
+                .grow(1.0)
+                .shrink(),
+        );
+    if device.active {
+        line = line.child(label("Current", 11.0, 650.0, palette.accent));
+    }
+    if selected {
+        line = line.child(keycap("↵", palette));
+    }
+    line
+}
+
+fn controls(picker: &Picker, palette: &Palette) -> El {
+    let mut controls = row()
+        .key("audio-controls")
+        .center_y()
+        .gap(7.0)
+        .h(28.0)
+        .child(label("Selected device", 11.0, 600.0, palette.secondary))
+        .child(spacer());
+    let level = picker.controls.volume;
+    let muted = picker.controls.muted;
+    if let Some(level) = level {
+        controls = controls
+            .child(small_button(
+                "quieter",
+                "−",
+                "Lower volume",
+                palette,
+                |picker| picker.adjust_volume(-0.05),
+            ))
+            .child(el().w(37.0).center().child(label(
+                format!("{:.0}%", level * 100.0),
+                12.0,
+                650.0,
+                palette.text,
+            )))
+            .child(small_button(
+                "louder",
+                "+",
+                "Raise volume",
+                palette,
+                |picker| picker.adjust_volume(0.05),
+            ));
+    }
+    if let Some(muted) = muted {
+        controls = controls.child(small_button(
+            "mute",
+            if muted { "Unmute" } else { "Mute" },
+            if muted {
+                "Unmute selected device"
+            } else {
+                "Mute selected device"
+            },
+            palette,
+            Picker::toggle_mute,
+        ));
+    }
+    if level.is_none() && muted.is_none() {
+        controls = controls.child(label(
+            "No volume or mute controls",
+            11.0,
+            500.0,
+            palette.secondary,
+        ));
+    }
+    controls
+}
+
+fn small_button(
+    key: &str,
+    title: &str,
+    description: &str,
+    palette: &Palette,
+    action: fn(&mut Picker),
+) -> El {
+    el().key(key)
+        .role("button")
+        .label(description)
+        .focusable(true)
+        .on_press(action)
+        .h(26.0)
+        .px(9.0)
+        .center()
+        .radius(7.0)
+        .fill(palette.field)
+        .border(1.0, palette.border)
+        .child(label(title, 12.0, 650.0, palette.text))
+}
+
+fn device_column(
+    picker: &Picker,
+    results: &[&Device],
+    direction: Direction,
+    height: f32,
+    palette: &Palette,
+) -> El {
+    let title = match direction {
+        Direction::Output => "OUTPUT",
+        Direction::Input => "INPUT",
+    };
+    let mut found = false;
+    let mut list = col().w_full();
+    for (index, device) in results
+        .iter()
+        .enumerate()
+        .filter(|(_, device)| device.direction == direction)
+    {
+        found = true;
+        list = list.child(device_row(
+            device,
+            index,
+            index == picker.selected,
+            picker.rank(device),
+            palette,
+        ));
+    }
+    if !found {
+        let empty = if picker.query.text.trim().is_empty() {
+            "No devices"
+        } else {
+            "No matches"
+        };
+        list = list.child(el().h(ROW_HEIGHT).px(11.0).center_y().child(label(
+            empty,
+            13.0,
+            500.0,
+            palette.secondary,
+        )));
+    }
+    col()
+        .w(0.0)
+        .grow(1.0)
+        .child(row().h(HEADING_HEIGHT).px(9.0).center_y().child(label(
+            title,
+            10.0,
+            700.0,
+            palette.secondary,
+        )))
+        .child(
+            el().key(list_key(direction))
+                .w_full()
+                .h(height)
+                .scroll(ScrollSpec::default())
+                .child(list),
+        )
+}
+
+pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
+    let palette = Palette::new(cx);
+    let search = text_input(&picker.query, TextStyle::new(16.0, 500.0))
+        .key("device-search")
+        .label("Search audio devices")
+        .single_line()
+        .color(palette.text)
+        .placeholder("Search audio devices…", palette.secondary)
+        .on_edit(|picker: &mut Picker| &mut picker.query)
+        .on_input_key(Picker::key)
+        .on_input_change(Picker::edited)
+        .grow(1.0);
+
+    let results = picker.results();
+    let outputs = results
+        .iter()
+        .filter(|device| device.direction == Direction::Output)
+        .count();
+    let height = outputs.max(results.len() - outputs).clamp(1, 6) as f32 * ROW_HEIGHT;
+
+    let mut panel = col()
+        .key("audio-panel")
+        .w_full()
+        .padding(16.0)
+        .gap(9.0)
+        .radius(23.0)
+        .fill(palette.background)
+        .system_material(SystemMaterial::Glass)
+        .border(1.0, palette.border)
+        .child(
+            row()
+                .h(32.0)
+                .px(2.0)
+                .gap(10.0)
+                .center_y()
+                .child(waveform(palette.accent))
+                .child(label(crate::TITLE, 18.0, 650.0, palette.text))
+                .child(spacer())
+                .child(keycap("⌃⌥⇧Space", &palette)),
+        )
+        .child(
+            row()
+                .h(43.0)
+                .px(13.0)
+                .center_y()
+                .radius(9.0)
+                .fill(palette.field)
+                .border(1.0, palette.border)
+                .child(search),
+        )
+        .child(
+            row()
+                .key("device-columns")
+                .w_full()
+                .gap(9.0)
+                .child(device_column(
+                    picker,
+                    &results,
+                    Direction::Output,
+                    height,
+                    &palette,
+                ))
+                .child(el().w(1.0).h(height + HEADING_HEIGHT).fill(palette.border))
+                .child(device_column(
+                    picker,
+                    &results,
+                    Direction::Input,
+                    height,
+                    &palette,
+                )),
+        );
+    if !results.is_empty() {
+        panel = panel.child(controls(picker, &palette));
+    }
+    for message in [&picker.problem, &picker.shortcut_problem]
+        .into_iter()
+        .flatten()
+    {
+        panel = panel.child(label(message.clone(), 11.0, 600.0, palette.warning));
+    }
+    panel
+        .child(el().w_full().h(1.0).fill(palette.border))
+        .child(settings(picker, &palette))
+        .child(
+            row()
+                .gap(12.0)
+                .center_y()
+                .child(hint("↑↓ ←→", "Select", &palette))
+                .child(hint("↵", "Switch", &palette))
+                .child(hint("⌘↑↓", "Reorder", &palette))
+                .child(hint("⌘M", "Mute", &palette))
+                .child(hint("⌘−/=", "Volume", &palette))
+                .child(spacer())
+                .child(keycap("Esc", &palette)),
+        )
+        .on_key(Picker::key)
+}
