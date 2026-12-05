@@ -27,13 +27,11 @@ const ELEMENT_MAIN: AudioObjectPropertyElement = 0;
 
 const PROPERTY_DEVICES: AudioObjectPropertySelector = u32::from_be_bytes(*b"dev#");
 const PROPERTY_DEFAULT_OUTPUT: AudioObjectPropertySelector = u32::from_be_bytes(*b"dOut");
-const PROPERTY_DEFAULT_SYSTEM_OUTPUT: AudioObjectPropertySelector = u32::from_be_bytes(*b"sOut");
 const PROPERTY_DEFAULT_INPUT: AudioObjectPropertySelector = u32::from_be_bytes(*b"dIn ");
 const PROPERTY_NAME: AudioObjectPropertySelector = u32::from_be_bytes(*b"lnam");
 const PROPERTY_UID: AudioObjectPropertySelector = u32::from_be_bytes(*b"uid ");
 const PROPERTY_STREAMS: AudioObjectPropertySelector = u32::from_be_bytes(*b"stm#");
 const PROPERTY_CAN_BE_DEFAULT: AudioObjectPropertySelector = u32::from_be_bytes(*b"dflt");
-const PROPERTY_CAN_BE_SYSTEM_DEFAULT: AudioObjectPropertySelector = u32::from_be_bytes(*b"sflt");
 const PROPERTY_PROCESS_OBJECTS: AudioObjectPropertySelector = u32::from_be_bytes(*b"prs#");
 const PROPERTY_PROCESS_DEVICES: AudioObjectPropertySelector = u32::from_be_bytes(*b"pdv#");
 const PROPERTY_PROCESS_RUNNING_INPUT: AudioObjectPropertySelector = u32::from_be_bytes(*b"piri");
@@ -41,7 +39,7 @@ const PROPERTY_PROCESS_RUNNING_OUTPUT: AudioObjectPropertySelector = u32::from_b
 const PROPERTY_VOLUME_SCALAR: AudioObjectPropertySelector = u32::from_be_bytes(*b"volm");
 const PROPERTY_MUTE: AudioObjectPropertySelector = u32::from_be_bytes(*b"mute");
 const BAD_OBJECT_STATUS: OsStatus = i32::from_be_bytes(*b"!obj");
-const PROPERTY_ADDRESSES: [AudioObjectPropertyAddress; 4] = [
+const PROPERTY_ADDRESSES: [AudioObjectPropertyAddress; 3] = [
     AudioObjectPropertyAddress {
         selector: PROPERTY_DEVICES,
         scope: SCOPE_GLOBAL,
@@ -49,11 +47,6 @@ const PROPERTY_ADDRESSES: [AudioObjectPropertyAddress; 4] = [
     },
     AudioObjectPropertyAddress {
         selector: PROPERTY_DEFAULT_OUTPUT,
-        scope: SCOPE_GLOBAL,
-        element: ELEMENT_MAIN,
-    },
-    AudioObjectPropertyAddress {
-        selector: PROPERTY_DEFAULT_SYSTEM_OUTPUT,
         scope: SCOPE_GLOBAL,
         element: ELEMENT_MAIN,
     },
@@ -205,14 +198,12 @@ impl PropertyError {
 }
 
 static NEXT_WATCHER_ID: AtomicUsize = AtomicUsize::new(1);
-static WATCHERS: OnceLock<Mutex<HashMap<usize, Arc<dyn Fn() + Send + Sync>>>> = OnceLock::new();
+type WatchCallback = Arc<dyn Fn() + Send + Sync>;
+static WATCHERS: OnceLock<Mutex<HashMap<usize, WatchCallback>>> = OnceLock::new();
 
 pub struct Watcher {
     id: usize,
-    client_data: *mut c_void,
 }
-
-unsafe impl Send for Watcher {}
 
 impl Drop for Watcher {
     fn drop(&mut self) {
@@ -222,14 +213,14 @@ impl Drop for Watcher {
                     SYSTEM_OBJECT,
                     address,
                     audio_property_changed,
-                    self.client_data,
+                    self.id as *mut c_void,
                 );
             }
         }
-        if let Some(watchers) = WATCHERS.get() {
-            if let Ok(mut watchers) = watchers.lock() {
-                watchers.remove(&self.id);
-            }
+        if let Some(watchers) = WATCHERS.get()
+            && let Ok(mut watchers) = watchers.lock()
+        {
+            watchers.remove(&self.id);
         }
     }
 }
@@ -276,7 +267,7 @@ pub fn watch(on_change: impl Fn() + Send + Sync + 'static) -> Result<Watcher, St
         }
     }
 
-    Ok(Watcher { id, client_data })
+    Ok(Watcher { id })
 }
 
 pub fn devices() -> Result<Vec<Device>, String> {
@@ -290,10 +281,6 @@ pub fn devices() -> Result<Vec<Device>, String> {
     for id in device_ids {
         for direction in [Direction::Output, Direction::Input] {
             if !has_streams(id, direction.scope()) || !can_be_default(id, direction.scope()) {
-                continue;
-            }
-
-            if direction == Direction::Output && !can_be_system_default(id, SCOPE_OUTPUT) {
                 continue;
             }
 
@@ -342,18 +329,15 @@ pub fn active_routes(input: bool, output: bool) -> Result<Vec<ActiveRoute>, Stri
                 continue;
             }
 
-            let running = match get_property_with_error::<u32>(
-                process_id,
-                running_property,
-                direction.scope(),
-            ) {
-                Ok(running) => running != 0,
-                Err(error) if error.is_stale_object() => {
-                    stale_process = true;
-                    break;
-                }
-                Err(error) => return Err(error.message()),
-            };
+            let running =
+                match get_property_with_error::<u32>(process_id, running_property, SCOPE_GLOBAL) {
+                    Ok(running) => running != 0,
+                    Err(error) if error.is_stale_object() => {
+                        stale_process = true;
+                        break;
+                    }
+                    Err(error) => return Err(error.message()),
+                };
             if !running {
                 continue;
             }
@@ -472,18 +456,8 @@ pub fn select(device: &Device) -> Result<(), String> {
         return Err(format!("{} device is no longer available", device.name));
     }
 
-    set_default(device.direction.default_property(), SCOPE_GLOBAL, device.id)?;
-
-    if device.direction == Direction::Output {
-        if let Err(error) = set_default(PROPERTY_DEFAULT_SYSTEM_OUTPUT, SCOPE_GLOBAL, device.id) {
-            return Err(format!(
-                "Changed the default output to {}, but could not change the system sound output: {error}",
-                device.name
-            ));
-        }
-    }
-
-    Ok(())
+    let address = property_address(device.direction.default_property(), SCOPE_GLOBAL);
+    set_property_value(SYSTEM_OBJECT, &address, &device.id)
 }
 
 fn device_is_current(device: &Device) -> bool {
@@ -544,33 +518,6 @@ fn can_be_default(device_id: AudioObjectId, scope: AudioObjectPropertyScope) -> 
     get_property::<u32>(device_id, PROPERTY_CAN_BE_DEFAULT, scope).is_ok_and(|value| value != 0)
 }
 
-fn can_be_system_default(device_id: AudioObjectId, scope: AudioObjectPropertyScope) -> bool {
-    get_property::<u32>(device_id, PROPERTY_CAN_BE_SYSTEM_DEFAULT, scope)
-        .is_ok_and(|value| value != 0)
-}
-
-fn set_default(
-    selector: AudioObjectPropertySelector,
-    scope: AudioObjectPropertyScope,
-    device_id: AudioObjectId,
-) -> Result<(), String> {
-    let address = property_address(selector, scope);
-    let status = unsafe {
-        AudioObjectSetPropertyData(
-            SYSTEM_OBJECT,
-            &address,
-            0,
-            ptr::null(),
-            size_of::<AudioObjectId>() as u32,
-            &device_id as *const AudioObjectId as *const c_void,
-        )
-    };
-    if status != 0 {
-        return Err(format!("CoreAudio returned status {status}"));
-    }
-    Ok(())
-}
-
 fn get_array<T: Copy>(
     object_id: AudioObjectId,
     selector: AudioObjectPropertySelector,
@@ -594,7 +541,7 @@ fn get_array_with_error<T: Copy>(
     }
 
     let element_size = size_of::<T>();
-    if element_size == 0 || data_size as usize % element_size != 0 {
+    if element_size == 0 || !(data_size as usize).is_multiple_of(element_size) {
         return Err(PropertyError::InvalidData(
             "CoreAudio returned an invalid object list",
         ));
@@ -618,7 +565,7 @@ fn get_array_with_error<T: Copy>(
     if status != 0 {
         return Err(PropertyError::Status(status));
     }
-    if returned_size as usize % element_size != 0 || returned_size as usize > data_size as usize {
+    if !(returned_size as usize).is_multiple_of(element_size) || returned_size > data_size {
         return Err(PropertyError::InvalidData(
             "CoreAudio returned an invalid object list",
         ));
@@ -715,7 +662,7 @@ fn get_cf_string_with_error(
 unsafe fn cf_string_to_string(string: CfStringRef) -> Result<String, PropertyError> {
     let length = unsafe { CFStringGetLength(string) };
     let capacity = unsafe { CFStringGetMaximumSizeForEncoding(length, UTF8_ENCODING) };
-    if capacity < 0 || capacity > isize::MAX - 1 {
+    if !(0..isize::MAX).contains(&capacity) {
         return Err(PropertyError::InvalidData(
             "CoreAudio returned an invalid string length",
         ));

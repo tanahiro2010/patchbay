@@ -145,7 +145,7 @@ fn get_array<T: Copy>(
     }
 
     let element_size = size_of::<T>();
-    if element_size == 0 || data_size as usize % element_size != 0 {
+    if element_size == 0 || !(data_size as usize).is_multiple_of(element_size) {
         return Err(PropertyError::InvalidData(
             "CoreMediaIO returned an invalid object list",
         ));
@@ -171,7 +171,7 @@ fn get_array<T: Copy>(
     if status != 0 {
         return Err(PropertyError::Status(status));
     }
-    if returned_size as usize % element_size != 0 || returned_size > data_size {
+    if !(returned_size as usize).is_multiple_of(element_size) || returned_size > data_size {
         return Err(PropertyError::InvalidData(
             "CoreMediaIO returned an invalid object list",
         ));
