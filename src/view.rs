@@ -164,8 +164,26 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
                     picker.priorities.notify_camera,
                     palette,
                     Picker::toggle_camera_alert,
+                ))
+                .child(switch(
+                    "airpods-stereo",
+                    "AirPods Stereo HFP (experimental)",
+                    picker.priorities.stereo_hfp,
+                    palette,
+                    Picker::toggle_stereo_hfp,
                 )),
         );
+    }
+    if picker.settings_open && (picker.priorities.stereo_hfp || picker.airpods_status.is_some()) {
+        settings = settings.child(label(
+            picker
+                .airpods_status
+                .as_deref()
+                .unwrap_or("Checking AirPods…"),
+            11.0,
+            500.0,
+            palette.secondary,
+        ));
     }
     settings
 }

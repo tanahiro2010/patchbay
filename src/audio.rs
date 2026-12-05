@@ -5,6 +5,8 @@ use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+pub mod airpods;
+
 type AudioObjectId = u32;
 type AudioObjectPropertySelector = u32;
 type AudioObjectPropertyScope = u32;
@@ -203,14 +205,16 @@ static WATCHERS: OnceLock<Mutex<HashMap<usize, WatchCallback>>> = OnceLock::new(
 
 pub struct Watcher {
     id: usize,
+    object_id: AudioObjectId,
+    addresses: Vec<AudioObjectPropertyAddress>,
 }
 
 impl Drop for Watcher {
     fn drop(&mut self) {
-        for address in PROPERTY_ADDRESSES.iter() {
+        for address in &self.addresses {
             unsafe {
                 AudioObjectRemovePropertyListener(
-                    SYSTEM_OBJECT,
+                    self.object_id,
                     address,
                     audio_property_changed,
                     self.id as *mut c_void,
@@ -226,6 +230,14 @@ impl Drop for Watcher {
 }
 
 pub fn watch(on_change: impl Fn() + Send + Sync + 'static) -> Result<Watcher, String> {
+    watch_properties(SYSTEM_OBJECT, PROPERTY_ADDRESSES, on_change)
+}
+
+fn watch_properties(
+    object_id: AudioObjectId,
+    addresses: impl IntoIterator<Item = AudioObjectPropertyAddress>,
+    on_change: impl Fn() + Send + Sync + 'static,
+) -> Result<Watcher, String> {
     let id = NEXT_WATCHER_ID
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
             current.checked_add(1)
@@ -238,36 +250,24 @@ pub fn watch(on_change: impl Fn() + Send + Sync + 'static) -> Result<Watcher, St
         .map_err(|_| "Audio device watcher registry is unavailable".to_owned())?
         .insert(id, Arc::new(on_change));
 
-    for (registered, address) in PROPERTY_ADDRESSES.iter().enumerate() {
+    let mut watcher = Watcher {
+        id,
+        object_id,
+        addresses: Vec::new(),
+    };
+    for address in addresses {
         let status = unsafe {
-            AudioObjectAddPropertyListener(
-                SYSTEM_OBJECT,
-                address,
-                audio_property_changed,
-                client_data,
-            )
+            AudioObjectAddPropertyListener(object_id, &address, audio_property_changed, client_data)
         };
         if status != 0 {
-            for previous in PROPERTY_ADDRESSES.iter().take(registered) {
-                unsafe {
-                    AudioObjectRemovePropertyListener(
-                        SYSTEM_OBJECT,
-                        previous,
-                        audio_property_changed,
-                        client_data,
-                    );
-                }
-            }
-            if let Ok(mut watchers) = watchers.lock() {
-                watchers.remove(&id);
-            }
             return Err(format!(
                 "Could not watch audio device changes: CoreAudio returned status {status}"
             ));
         }
+        watcher.addresses.push(address);
     }
 
-    Ok(Watcher { id })
+    Ok(watcher)
 }
 
 pub fn devices() -> Result<Vec<Device>, String> {
@@ -591,13 +591,19 @@ fn get_property_with_error<T: Copy>(
     selector: AudioObjectPropertySelector,
     scope: AudioObjectPropertyScope,
 ) -> Result<T, PropertyError> {
-    let address = property_address(selector, scope);
+    read_property(object_id, &property_address(selector, scope))
+}
+
+fn read_property<T: Copy>(
+    object_id: AudioObjectId,
+    address: &AudioObjectPropertyAddress,
+) -> Result<T, PropertyError> {
     let mut value = std::mem::MaybeUninit::<T>::uninit();
     let mut data_size = size_of::<T>() as u32;
     let status = unsafe {
         AudioObjectGetPropertyData(
             object_id,
-            &address,
+            address,
             0,
             ptr::null(),
             &mut data_size,

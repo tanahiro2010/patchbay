@@ -13,11 +13,17 @@ use rune::{
     Transition, Tray, col, el, row,
 };
 
+use crate::audio::airpods::{Status, StereoHfp};
 use crate::audio::{self, ActiveRoute, Direction};
 use crate::camera;
+use crate::picker::Picker;
 use crate::view::{Palette, label, waveform};
 
 pub const WIDTH: f32 = 310.0;
+pub const MIC_ALERT: u8 = 1;
+pub const OUTPUT_ALERT: u8 = 2;
+pub const CAMERA_ALERT: u8 = 4;
+pub const STEREO_HFP: u8 = 8;
 const SAMPLE: Duration = Duration::from_millis(500);
 const POPUP_DURATION: Duration = Duration::from_secs(4);
 
@@ -106,6 +112,7 @@ impl Monitor {
         alerts: Arc<AtomicU8>,
         tray: Option<Arc<Tray>>,
         popup: AppHandle<Popup>,
+        picker: AppHandle<Picker>,
     ) -> std::io::Result<Self> {
         let (stop, receiver) = mpsc::channel();
         let worker = thread::Builder::new()
@@ -117,15 +124,29 @@ impl Monitor {
                 let mut audio_error = None;
                 let mut camera_error = None;
                 let mut sequence = 0;
+                let mut stereo = StereoHfp::new();
+                let mut previous_stereo_status = None;
 
                 while receiver.recv_timeout(SAMPLE) == Err(mpsc::RecvTimeoutError::Timeout) {
                     let enabled = alerts.load(Ordering::Relaxed);
+                    let stereo_status = match stereo.update(enabled & STEREO_HFP != 0) {
+                        Ok(Status::Disabled) => None,
+                        Ok(status) => Some(status.label().to_owned()),
+                        Err(error) => Some(error),
+                    };
+                    if stereo_status != previous_stereo_status {
+                        previous_stereo_status = stereo_status.clone();
+                        picker.update(move |picker, _| picker.airpods_status = stereo_status);
+                    }
                     let mut pending = None;
-                    if enabled & 3 == 0 {
+                    if enabled & (MIC_ALERT | OUTPUT_ALERT) == 0 {
                         previous.clear();
                     } else {
                         if let Some(routes) = report(
-                            audio::active_routes(enabled & 1 != 0, enabled & 2 != 0),
+                            audio::active_routes(
+                                enabled & MIC_ALERT != 0,
+                                enabled & OUTPUT_ALERT != 0,
+                            ),
                             &mut audio_error,
                             "Audio activity",
                         ) {
@@ -133,7 +154,7 @@ impl Monitor {
                             previous = routes;
                         }
                     }
-                    if enabled & 4 == 0 {
+                    if enabled & CAMERA_ALERT == 0 {
                         cameras.clear();
                     } else if let Some(active) = report(
                         camera::active_cameras(),

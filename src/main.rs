@@ -16,7 +16,7 @@ use rune::{
 };
 
 const TITLE: &str = "Device Switcher";
-const ID: &str = "io.github.x-ryoppippi.audio-switcher";
+const ID: &str = "com.ryoppippi.audio-switcher";
 const SHORTCUT: &str = "ctrl+alt+shift+space";
 
 fn main() {
@@ -89,10 +89,7 @@ fn main() {
     let resources = Rc::new(RefCell::new(None));
     let runtime_resources = resources.clone();
     rune::run_windows_with(
-        RunOptions {
-            accessory: true,
-            ..RunOptions::default()
-        },
+        RunOptions { accessory: true },
         move |_| -> [AnyWindowSpec; 2] {
             let tray = match install_tray(picker_handle.clone()) {
                 Ok(tray) => Some(Arc::new(tray)),
@@ -102,9 +99,10 @@ fn main() {
                     None
                 }
             };
-            let monitor = activity::Monitor::start(alerts, tray.clone(), popup_handle)
-                .inspect_err(|error| eprintln!("Audio activity monitor unavailable: {error}"))
-                .ok();
+            let monitor =
+                activity::Monitor::start(alerts, tray.clone(), popup_handle, picker_handle.clone())
+                    .inspect_err(|error| eprintln!("Device activity monitor unavailable: {error}"))
+                    .ok();
             let watcher =
                 audio::watch(move || picker_handle.update(|picker, _| picker.refresh(true)))
                     .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))

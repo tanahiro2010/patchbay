@@ -7,6 +7,7 @@ use rune::{
     Align, AppHandle, DisplayTarget, Key, KeyEvent, OverlayPlacement, ScreenEdge, TextEdit, Tx,
 };
 
+use crate::activity::{CAMERA_ALERT, MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 use crate::audio::{self, Device, Direction};
 use crate::priorities::Priorities;
 
@@ -18,6 +19,7 @@ pub struct Picker {
     pub priorities: Priorities,
     pub problem: Option<String>,
     pub shortcut_problem: Option<String>,
+    pub airpods_status: Option<String>,
     pub controls: audio::Controls,
     pub settings_open: bool,
     alerts: Arc<AtomicU8>,
@@ -54,6 +56,7 @@ impl Picker {
             priorities: Priorities::default(),
             problem: None,
             shortcut_problem: None,
+            airpods_status: None,
             controls: audio::Controls {
                 volume: None,
                 muted: None,
@@ -309,13 +312,25 @@ impl Picker {
         self.save(priorities);
     }
 
+    pub fn toggle_stereo_hfp(&mut self) {
+        let mut priorities = self.priorities.clone();
+        priorities.stereo_hfp = !priorities.stereo_hfp;
+        if self.save(priorities) {
+            self.airpods_status = None;
+        }
+    }
+
     fn publish_alerts(&self) {
-        self.alerts.store(
-            u8::from(self.priorities.notify_input)
-                | (u8::from(self.priorities.notify_output) << 1)
-                | (u8::from(self.priorities.notify_camera) << 2),
-            Ordering::Relaxed,
-        );
+        let bits = [
+            (self.priorities.notify_input, MIC_ALERT),
+            (self.priorities.notify_output, OUTPUT_ALERT),
+            (self.priorities.notify_camera, CAMERA_ALERT),
+            (self.priorities.stereo_hfp, STEREO_HFP),
+        ]
+        .into_iter()
+        .filter_map(|(enabled, bit)| enabled.then_some(bit))
+        .fold(0, |bits, bit| bits | bit);
+        self.alerts.store(bits, Ordering::Relaxed);
     }
 
     fn save(&mut self, priorities: Priorities) -> bool {
