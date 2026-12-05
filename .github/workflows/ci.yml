@@ -43,6 +43,8 @@ jobs:
         run: |
           test "$(plutil -extract LSUIElement raw result/Contents/Info.plist)" = true
           test "$(plutil -extract CFBundleDisplayName raw result/Contents/Info.plist)" = "Device Switcher"
+          executable="$(plutil -extract CFBundleExecutable raw result/Contents/Info.plist)"
+          test -x "result/Contents/MacOS/$executable"
 
       - name: Create the app archive
         run: |

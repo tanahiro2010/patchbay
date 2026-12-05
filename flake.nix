@@ -41,7 +41,7 @@
         ];
       };
       binary = rustPlatform.buildRustPackage {
-        pname = "audio-switcher";
+        pname = "device-switcher";
         inherit version;
         src = source;
         cargoLock = {
@@ -56,12 +56,12 @@
         doCheck = false;
         meta = {
           description = "Keyboard-first macOS device switcher";
-          mainProgram = "audio-switcher";
+          mainProgram = "device-switcher";
           platforms = [ system ];
         };
       };
       app = pkgs.stdenvNoCC.mkDerivation {
-        pname = "audio-switcher-app";
+        pname = "device-switcher-app";
         name = "Device-Switcher.app";
         inherit version;
         dontUnpack = true;
@@ -69,7 +69,7 @@
         installPhase = ''
           runHook preInstall
           mkdir -p "$out/Contents/MacOS"
-          install -m 755 ${binary}/bin/audio-switcher "$out/Contents/MacOS/audio-switcher"
+          install -m 755 ${binary}/bin/device-switcher "$out/Contents/MacOS/device-switcher"
           substitute ${./packaging/Info.plist} "$out/Contents/Info.plist" \
             --subst-var-by version "${version}"
           runHook postInstall
@@ -83,7 +83,7 @@
     in
     {
       packages.${system} = {
-        audio-switcher = binary;
+        device-switcher = binary;
         inherit app;
         default = app;
       };
