@@ -13,7 +13,7 @@ type CfStringRef = *const std::ffi::c_void;
 
 const SYSTEM_OBJECT: ObjectId = 1;
 const SCOPE_GLOBAL: PropertyScope = u32::from_be_bytes(*b"glob");
-const SCOPE_INPUT: PropertyScope = u32::from_be_bytes(*b" in ");
+const SCOPE_INPUT: PropertyScope = u32::from_be_bytes(*b"inpt");
 const ELEMENT_MAIN: PropertyElement = 0;
 
 const PROPERTY_DEVICES: PropertySelector = u32::from_be_bytes(*b"dev#");
