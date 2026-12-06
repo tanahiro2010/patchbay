@@ -916,6 +916,7 @@ impl Picker {
             self.select_device(key);
             tx.focus(key, tx.by_keys());
         } else {
+            tx.focus(DEVICE_LIST, false);
             // Rune also dispatches a single press for each half of a double-click.
             let interval = if rune::tooling::is_headless() {
                 0.5
@@ -938,6 +939,10 @@ impl Picker {
         }
     }
 
+    pub fn cancel_pending_selection(&mut self) {
+        self.pending_selection = None;
+    }
+
     pub fn double_click(&mut self, key: &str, tx: &mut Tx) {
         self.cancel_click_selection(key);
         self.set_bluetooth_connection(key, true, tx);
@@ -945,6 +950,7 @@ impl Picker {
 
     pub fn modifiers(&mut self, mods: Mods, tx: &mut Tx) {
         if mods.cmd {
+            self.cancel_pending_selection();
             if !self.show_shortcuts && self.shortcut_deadline.is_none() {
                 let deadline = tx.clock() + 0.3;
                 self.shortcut_deadline = Some(deadline);
@@ -975,7 +981,6 @@ impl Picker {
             && let Some((key, _)) = self.pending_selection.take()
         {
             self.select_device(&key);
-            tx.focus(key, false);
             changed = true;
         }
         let mut index = 0;
@@ -1321,14 +1326,61 @@ impl Picker {
         }
     }
 
-    pub fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if matches!(
-            event.key,
-            Key::Enter | Key::Up | Key::Down | Key::Left | Key::Right | Key::Command('j' | 'k')
-        ) && let Some((key, _)) = self.pending_selection.take()
+    pub fn device_list_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if !self.audio_open
+            || !matches!(
+                event.key,
+                Key::Enter | Key::Up | Key::Down | Key::Left | Key::Right | Key::Command('j' | 'k')
+            )
+            || !tx.focused().is_some_and(|key| {
+                key == DEVICE_LIST || self.devices.iter().any(|device| device_key(device) == key)
+            })
         {
+            return false;
+        }
+        if let Some((key, _)) = self.pending_selection.take() {
             self.select_device(&key);
         }
+        match event.key {
+            Key::Left | Key::Right if !event.mods.cmd => {
+                let direction = if event.key == Key::Left {
+                    Direction::Output
+                } else {
+                    Direction::Input
+                };
+                self.select_direction(direction);
+                tx.focus(DEVICE_LIST, true);
+                if let Some(key) = self.selected_key() {
+                    tx.scroll_into_view(key);
+                }
+            }
+            Key::Up | Key::Down | Key::Command('j' | 'k') => {
+                let delta = if matches!(event.key, Key::Up | Key::Command('k')) {
+                    -1
+                } else {
+                    1
+                };
+                if event.mods.cmd {
+                    self.reorder(delta, tx);
+                } else {
+                    self.move_selection(delta);
+                }
+                tx.focus(DEVICE_LIST, true);
+                if let Some(key) = self.selected_key() {
+                    tx.scroll_into_view(key);
+                }
+            }
+            Key::Enter => {
+                if !tx.key_repeat() {
+                    self.choose(tx);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         match event.key {
             Key::Function(8) if !self.live_audio && !tx.key_repeat() => {
                 self.fixture_external_default()
@@ -1352,34 +1404,6 @@ impl Picker {
                     tx,
                 );
             }
-            Key::Left | Key::Right if self.audio_open && !event.mods.cmd => {
-                let direction = if event.key == Key::Left {
-                    Direction::Output
-                } else {
-                    Direction::Input
-                };
-                self.select_direction(direction);
-                tx.focus(DEVICE_LIST, true);
-                if let Some(key) = self.selected_key() {
-                    tx.scroll_into_view(key);
-                }
-            }
-            Key::Up | Key::Down | Key::Command('j' | 'k') if self.audio_open => {
-                let delta = if matches!(event.key, Key::Up | Key::Command('k')) {
-                    -1
-                } else {
-                    1
-                };
-                if event.mods.cmd {
-                    self.reorder(delta, tx);
-                } else {
-                    self.move_selection(delta);
-                }
-                tx.focus(DEVICE_LIST, true);
-                if let Some(key) = self.selected_key() {
-                    tx.scroll_into_view(key);
-                }
-            }
             Key::Command('m') if !tx.key_repeat() => self.toggle_mute(Direction::Output),
             Key::Command('-') => self.adjust_volume(Direction::Output, -0.05),
             Key::Command('=') => self.adjust_volume(Direction::Output, 0.05),
@@ -1387,13 +1411,6 @@ impl Picker {
             Key::Command(']') if self.displays.expanded => self.displays.adjust_selected(0.05),
             Key::Command('i') if !tx.key_repeat() => self.toggle_input_alert(),
             Key::Command('o') if !tx.key_repeat() => self.toggle_output_alert(),
-            Key::Enter
-                if self.audio_open && (tx.focused().is_none() || tx.focus_within(DEVICE_LIST)) =>
-            {
-                if !tx.key_repeat() {
-                    self.choose(tx);
-                }
-            }
             Key::Escape if self.settings_open => {
                 self.settings_open = false;
                 self.focus_audio(tx, true);

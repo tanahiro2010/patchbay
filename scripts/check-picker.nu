@@ -259,6 +259,43 @@ def check-redesign [picker: list<string>, dir: path] {
     }
 }
 
+def check-device-list-focus [picker: list<string>, dir: path] {
+    let switched = (render
+        $picker
+        $dir
+        device-list-focus
+        --scene
+        graphite
+        --size
+        360x900
+        --at
+        3.75
+        --tree-at
+        '0.37,0.62,0.98,1.70,2.40,2.75,3.10'
+    )
+    let frames = 0..6 | each {|index| frame $dir device-list-focus $index }
+    let focus_keys = [
+        airpods-stereo
+        mute-Output
+        volume-slider-Output
+        volume-slider-Output
+        audio-devices
+        $MIC
+        $MIC
+    ]
+    for pair in ($frames | zip $focus_keys) {
+        assert (element $pair.0 $pair.1).focused
+        assert (current $pair.0 $AIRPODS)
+    }
+    for tree in ($frames | first 5) {
+        assert equal (selected $tree) $SPEAKERS
+    }
+    for tree in ($frames | last 2) {
+        assert equal (selected $tree) $MIC
+    }
+    assert (current $switched $STUDIO)
+}
+
 def check-picker [picker: list<string>, dir: path] {
     let fixture = ^($picker | first) ...($picker | skip 1) --fixture-audio | from json
     assert (has-key $fixture $AIRPODS)
@@ -477,6 +514,7 @@ def check-picker [picker: list<string>, dir: path] {
     assert ($fills.1 != $fills.2)
     sony-state $menu 'Not connected'
 
+    check-device-list-focus $picker $dir
     check-redesign $picker $dir
     let activity = $dir | path join activity.json
     ^($picker | first) ...($picker | skip 1) --window activity --tree $activity --snap ($dir | path join activity.png)

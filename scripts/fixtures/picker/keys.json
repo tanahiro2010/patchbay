@@ -1,4 +1,5 @@
 {"events": [
+  {"t": 0.10, "reopen": true},
   {"t": 0.70, "type": "key", "name": "ArrowDown"},
   {"t": 0.90, "type": "key", "name": "k", "cmd": true},
   {"t": 1.10, "type": "key", "name": "j", "cmd": true},

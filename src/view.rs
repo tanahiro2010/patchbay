@@ -708,7 +708,7 @@ fn device_row(
         .on_focus_change({
             let key = key.clone();
             move |picker: &mut Picker, focused, tx| {
-                if focused && tx.by_keys() {
+                if focused && tx.focus_visible() {
                     picker.select_device(&key);
                 }
             }
@@ -716,6 +716,7 @@ fn device_row(
         .on_secondary_press({
             let key = key.clone();
             move |picker: &mut Picker, press, tx| {
+                picker.cancel_pending_selection();
                 let Some(menu) = device_menu(picker, &key) else {
                     return;
                 };
@@ -1341,7 +1342,12 @@ fn audio_section(picker: &Picker, palette: &Palette) -> El {
             .focusable(true)
             .autofocus()
             .no_focus_ring()
-            .on_key(Picker::key)
+            .on_key(Picker::device_list_key)
+            .on_focus_change(|picker: &mut Picker, focused, _| {
+                if !focused {
+                    picker.cancel_pending_selection();
+                }
+            })
             .w_full()
             .gap(10.0)
             .child(device_section(picker, &devices, Direction::Input, palette))
