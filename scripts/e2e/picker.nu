@@ -50,8 +50,7 @@ export def bluetooth [context: record] {
     poll $context.out selection-after-double-click {|reply| has-match $reply } find --app $context.bundle_id --role $RADIO --name $SPEAKERS --state focused --exact --first | ignore
     evidence $context connected-double-click
 
-    let sony = target $context sony-connected $RADIO $SONY
-    action $context open-gated-menu --headed right-click $sony
+    secondary-click $context open-gated-menu $RADIO $SONY
     menu-item $context gated-menu-open 'Move Up' | ignore
     poll $context.out disconnect-hidden {|reply| $reply.ok and (not (has-match $reply)) } find --app $context.bundle_id --surface menu --name Disconnect --exact --first | ignore
     action $context close-gated-menu --headed press escape
@@ -59,8 +58,7 @@ export def bluetooth [context: record] {
     click $context open-bluetooth-settings button Settings
     click $context enable-disconnection switch 'Bluetooth disconnection'
     click $context close-bluetooth-settings button Settings
-    let sony = target $context sony-disconnectable $RADIO $SONY
-    action $context open-disconnect-menu --headed right-click $sony
+    secondary-click $context open-disconnect-menu $RADIO $SONY
     let disconnect = menu-item $context disconnect-visible Disconnect
     action $context disconnect click $disconnect
     present $context pending-disconnection 'Disconnecting…'
@@ -140,6 +138,28 @@ def click [
 ] {
     let ref = target $context $'($step)-target' $role $name
     action $context $step click $ref
+}
+
+# agent-desktop's semantic right-click cannot open Rune's context menu, so click the row's centre on screen.
+def secondary-click [
+    context: record
+    step: string
+    role: string
+    name: string
+] {
+    let found = poll $context.out $'($step)-target' {|reply| $reply.ok and $reply.data?.match?.bounds? != null } find --app $context.bundle_id --role $role --name $name --exact --first
+    let bounds = $found.data.match.bounds
+    let x = $bounds.x + $bounds.width / 2 | math round
+    let y = $bounds.y + $bounds.height / 2 | math round
+    (action
+        $context
+        $step
+        mouse-click
+        --headed
+        --button
+        right
+        $'--xy=($x),($y)'
+    )
 }
 
 def press [context: record, step: string, key: string] {
