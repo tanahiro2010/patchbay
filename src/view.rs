@@ -4,7 +4,7 @@ use rune::{
 };
 
 use crate::audio::{Device, Direction};
-use crate::picker::{Picker, device_key, list_key};
+use crate::picker::{Picker, SHORTCUT_CONTROL, device_key, list_key};
 
 const ROW_HEIGHT: f32 = 43.0;
 const HEADING_HEIGHT: f32 = 24.0;
@@ -137,6 +137,30 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
                 .w_full()
                 .px(5.0)
                 .transition(Transition::offset(0.0, -6.0).combined(Transition::opacity()))
+                .child(
+                    row()
+                        .h(30.0)
+                        .px(3.0)
+                        .gap(6.0)
+                        .center_y()
+                        .child(label("Open shortcut", 12.0, 500.0, palette.text))
+                        .child(spacer())
+                        .child(
+                            el().key(SHORTCUT_CONTROL)
+                                .role("button")
+                                .label("Change open shortcut")
+                                .focusable(true)
+                                .on_press_tx(Picker::begin_recording_shortcut)
+                                .child(keycap(
+                                    &if picker.recording_shortcut {
+                                        "Press a shortcut…".to_owned()
+                                    } else {
+                                        picker.shortcut_label()
+                                    },
+                                    palette,
+                                )),
+                        ),
+                )
                 .child(switch(
                     "automatic",
                     "Auto-switch by priority",
@@ -414,7 +438,7 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
                 .child(waveform(palette.accent))
                 .child(label(crate::TITLE, 18.0, 650.0, palette.text))
                 .child(spacer())
-                .child(keycap("⌃⌥⇧Space", &palette)),
+                .child(keycap(&picker.shortcut_label(), &palette)),
         )
         .child(
             row()
@@ -471,5 +495,6 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
                 .child(spacer())
                 .child(keycap("Esc", &palette)),
         )
+        .on_key_preview(Picker::record_shortcut)
         .on_key(Picker::key)
 }

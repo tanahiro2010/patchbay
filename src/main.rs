@@ -1,5 +1,6 @@
 mod activity;
 mod picker;
+mod tray_anchor;
 mod view;
 
 use std::{
@@ -17,13 +18,12 @@ use rune::{
 
 const TITLE: &str = "Device Switcher";
 const ID: &str = "com.ryoppippi.audio-switcher";
-const SHORTCUT: &str = "ctrl+alt+shift+space";
 
 fn main() {
     let picker = App::new(AppSpec {
         on_key: Some(Picker::key),
         scenes: &[("settings", |picker| picker.settings_open = true)],
-        ..AppSpec::new(TITLE, (660.0, 400.0), Picker::preview, view::view)
+        ..AppSpec::new(TITLE, (picker::WIDTH, 400.0), Picker::preview, view::view)
     })
     .windowless()
     .fit_content_height()
@@ -35,8 +35,7 @@ fn main() {
     .on_reopen(|picker, _, tx| {
         picker.open(tx);
         true
-    })
-    .global_shortcut(SHORTCUT, Picker::toggle);
+    });
     let picker_options = WindowOptions::launcher_panel().macos(|mac| mac.corner_radius(23.0));
 
     let popup = App::new(AppSpec::new(
@@ -65,6 +64,7 @@ fn main() {
     );
 
     if rune::tooling::is_headless() {
+        let picker = picker.global_shortcut(priorities::DEFAULT_SHORTCUT, Picker::toggle);
         let popup = popup.init(activity::Popup::preview);
         rune::run_windows(|_| -> [AnyWindowSpec; 2] {
             [
@@ -103,6 +103,8 @@ fn main() {
                 activity::Monitor::start(alerts, tray.clone(), popup_handle, picker_handle.clone())
                     .inspect_err(|error| eprintln!("Device activity monitor unavailable: {error}"))
                     .ok();
+            let anchor = tray.as_ref().map(Arc::downgrade).unwrap_or_default();
+            picker_handle.update(move |picker, _| picker.connect_tray(anchor));
             let watcher =
                 audio::watch(move || picker_handle.update(|picker, _| picker.refresh(true)))
                     .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))
@@ -132,14 +134,17 @@ fn install_tray(handle: rune::AppHandle<Picker>) -> Result<Tray, rune::TrayError
     }
 
     let spec = TraySpec::new(ID, TITLE, TrayIcon::rgba(32, 32, pixels).template(true))
-        .tooltip("Device Switcher (⌃⌥⇧Space)")
+        .tooltip(TITLE)
         .menu(vec![
             TrayItem::action("open", "Open Device Switcher"),
             TrayItem::Separator,
             TrayItem::action("quit", "Quit Device Switcher"),
         ]);
     Tray::new(spec, move |event| match event {
-        TrayEvent::Activate { .. } => handle.update(Picker::open),
+        TrayEvent::Activate { .. } => {
+            let click = tray_anchor::click_point();
+            handle.update(move |picker, tx| picker.open_at(tx, click));
+        }
         TrayEvent::Menu(id) if id == "open" => handle.update(Picker::open),
         TrayEvent::Menu(id) if id == "quit" => handle.quit(),
         _ => {}

@@ -8,10 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rune::{
-    Align, AppHandle, Cx, DisplayTarget, El, OverlayPlacement, ScreenEdge, SystemMaterial,
-    Transition, Tray, col, el, row,
-};
+use rune::{AppHandle, Cx, El, SystemMaterial, Transition, Tray, col, el, row};
 
 use crate::audio::airpods::{Status, StereoHfp};
 use crate::audio::{self, ActiveRoute, Direction};
@@ -178,7 +175,7 @@ impl Monitor {
                         popup.update(move |state, tx| {
                             *state = payload;
                             tx.animated();
-                            position(&handle, tray.as_deref());
+                            crate::tray_anchor::place(&handle, tray.as_deref(), WIDTH, None);
                             handle.show();
                         });
                         expires = Some(Instant::now() + POPUP_DURATION);
@@ -241,33 +238,6 @@ fn activity_change(previous: &[ActiveRoute], current: &[ActiveRoute]) -> Option<
         popup.output.clear();
     }
     Some(popup)
-}
-
-fn position(popup: &AppHandle<Popup>, tray: Option<&Tray>) {
-    if let Some([x, y, width, height]) = tray.and_then(Tray::rect) {
-        let centre = x + width / 2;
-        if let Some(display) = rune::displays().into_iter().find(|display| {
-            let (left, top) = display.position;
-            (left..left + display.size.0 as i32).contains(&centre)
-                && (top..top + display.size.1 as i32).contains(&(y + height / 2))
-        }) {
-            let ((left, top), (available, _)) = display.work_area();
-            let width = (f64::from(WIDTH) * display.scale).round() as i32;
-            let right = (left + available as i32 - width).max(left);
-            let x = (centre - width / 2).clamp(left, right);
-            popup.set_position((x, top.max(y + height)));
-            return;
-        }
-    }
-    popup.place(
-        DisplayTarget::Primary,
-        OverlayPlacement::Edge {
-            edge: ScreenEdge::Top,
-            margin: 34.0,
-            align: Align::End,
-            inset: 14.0,
-        },
-    );
 }
 
 #[cfg(test)]

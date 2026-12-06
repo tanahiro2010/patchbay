@@ -1,18 +1,22 @@
 use std::sync::{
-    Arc,
+    Arc, Weak,
     atomic::{AtomicU8, Ordering},
 };
 
-use rune::{
-    Align, AppHandle, DisplayTarget, Key, KeyEvent, OverlayPlacement, ScreenEdge, TextEdit, Tx,
-};
+use rune::{AppHandle, Key, KeyEvent, Shortcut, ShortcutId, TextEdit, Tray, Tx};
 
 use crate::activity::{CAMERA_ALERT, MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 use crate::audio::{self, Device, Direction};
 use crate::priorities::Priorities;
 
+pub const WIDTH: f32 = 660.0;
+pub const SHORTCUT_CONTROL: &str = "record-shortcut";
+
 pub struct Picker {
     handle: Option<AppHandle<Self>>,
+    tray: Weak<Tray>,
+    shortcut_id: Option<ShortcutId>,
+    pub recording_shortcut: bool,
     devices: Vec<Device>,
     pub query: TextEdit,
     pub selected: usize,
@@ -50,6 +54,9 @@ impl Picker {
     fn empty() -> Self {
         Self {
             handle: None,
+            tray: Weak::new(),
+            shortcut_id: None,
+            recording_shortcut: false,
             devices: Vec::new(),
             query: TextEdit::new(""),
             selected: 0,
@@ -170,6 +177,10 @@ impl Picker {
     }
 
     pub fn open(&mut self, tx: &mut Tx) {
+        self.open_at(tx, None);
+    }
+
+    pub fn open_at(&mut self, tx: &mut Tx, click: Option<crate::tray_anchor::ClickPoint>) {
         self.problem = None;
         if self.handle.is_some() {
             self.refresh(true);
@@ -186,24 +197,15 @@ impl Picker {
         self.reveal_selected(tx);
         self.update_controls();
         if let Some(handle) = &self.handle {
-            if let Some(error) = handle.take_shortcut_errors().into_iter().next() {
-                self.shortcut_problem = Some(format!("Global shortcut unavailable ({error})"));
-            }
-            handle.place(
-                DisplayTarget::UnderPointer,
-                OverlayPlacement::Edge {
-                    edge: ScreenEdge::Top,
-                    margin: 118.0,
-                    align: Align::Center,
-                    inset: 0.0,
-                },
-            );
+            crate::tray_anchor::place(handle, self.tray.upgrade().as_deref(), WIDTH, click);
             handle.open();
         }
     }
 
     pub fn toggle(&mut self, tx: &mut Tx) {
-        if self.shown {
+        if self.recording_shortcut {
+            self.recording_shortcut = false;
+        } else if self.shown {
             self.dismiss();
         } else {
             self.open(tx);
@@ -212,6 +214,7 @@ impl Picker {
 
     pub fn dismiss(&mut self) {
         self.shown = false;
+        self.recording_shortcut = false;
         self.settings_open = false;
         if let Some(handle) = &self.handle {
             handle.hide();
@@ -290,8 +293,113 @@ impl Picker {
 
     pub fn toggle_settings(&mut self, tx: &mut Tx) {
         self.settings_open = !self.settings_open;
+        self.recording_shortcut = false;
         tx.animated();
         tx.focus("settings", tx.by_keys());
+    }
+
+    pub fn connect_tray(&mut self, tray: Weak<Tray>) {
+        self.tray = tray;
+        if let Some(handle) = &self.handle {
+            match self
+                .priorities
+                .shortcut
+                .parse::<Shortcut>()
+                .and_then(|shortcut| handle.register_shortcut(shortcut, Self::toggle))
+            {
+                Ok(id) => self.shortcut_id = Some(id),
+                Err(error) => {
+                    self.shortcut_problem = Some(format!("Global shortcut unavailable ({error})"));
+                }
+            }
+        }
+        self.update_tray_tooltip();
+    }
+
+    pub fn shortcut_label(&self) -> String {
+        self.priorities.shortcut.parse::<Shortcut>().map_or_else(
+            |_| self.priorities.shortcut.clone(),
+            |shortcut| shortcut.keycaps().join(""),
+        )
+    }
+
+    fn update_tray_tooltip(&self) {
+        if let Some(tray) = self.tray.upgrade() {
+            let tooltip = match self.shortcut_id {
+                Some(_) => format!("{} ({})", crate::TITLE, self.shortcut_label()),
+                None => crate::TITLE.to_owned(),
+            };
+            tray.set_tooltip(tooltip);
+        }
+    }
+
+    pub fn begin_recording_shortcut(&mut self, tx: &mut Tx) {
+        self.recording_shortcut = true;
+        tx.focus(SHORTCUT_CONTROL, true);
+    }
+
+    pub fn record_shortcut(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if !self.recording_shortcut {
+            return false;
+        }
+        if event.key == Key::Escape
+            && !event.mods.cmd
+            && !event.mods.ctrl
+            && !event.mods.alt
+            && !event.mods.shift
+            && !event.mods.logo
+        {
+            self.recording_shortcut = false;
+        } else if !tx.key_repeat()
+            && let Some(key) = tx.physical_key()
+        {
+            let shortcut = Shortcut::from_physical_key(key, event.mods)
+                .and_then(|shortcut| shortcut.require_modifier().map(|()| shortcut));
+            match shortcut {
+                Ok(shortcut) => self.change_shortcut(shortcut),
+                Err(error) => {
+                    self.shortcut_problem = Some(format!("Could not use shortcut ({error})"))
+                }
+            }
+        }
+        true
+    }
+
+    fn change_shortcut(&mut self, shortcut: Shortcut) {
+        let chord = shortcut.to_string();
+        if self.shortcut_id.is_some() && self.priorities.shortcut == chord {
+            self.recording_shortcut = false;
+            return;
+        }
+        let handle = self.handle.clone();
+        let next = match &handle {
+            Some(handle) => match handle.register_shortcut(shortcut, Self::toggle) {
+                Ok(id) => Some(id),
+                Err(error) => {
+                    self.shortcut_problem = Some(format!("Could not use shortcut ({error})"));
+                    return;
+                }
+            },
+            None => None,
+        };
+        let mut priorities = self.priorities.clone();
+        priorities.shortcut = chord;
+        if !self.save(priorities) {
+            if let (Some(handle), Some(next)) = (&handle, next) {
+                let _ = handle.unregister_shortcut(next);
+            }
+            return;
+        }
+        let old = std::mem::replace(&mut self.shortcut_id, next);
+        self.shortcut_problem = match (&handle, old) {
+            (Some(handle), Some(old)) => handle
+                .unregister_shortcut(old)
+                .err()
+                .map(|error| format!("Could not release previous shortcut ({error})")),
+            _ => None,
+        };
+        self.recording_shortcut = false;
+        self.update_tray_tooltip();
     }
 
     pub fn toggle_input_alert(&mut self) {

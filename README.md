@@ -6,7 +6,7 @@ A keyboard-first macOS menu bar app for switching audio devices and seeing which
 
 ## Switch and adjust
 
-Open the picker with **Control–Option–Shift–Space** or click the menu bar icon. Speakers, headphones and other outputs share the left column. Microphones share the right column. Type a device name or a term such as `input` or `output` to filter both lists.
+Click the menu bar icon to open the picker beneath it. The default keyboard shortcut is **Control–Option–Shift–Space**. To change it, expand **Settings**, select **Open shortcut**, then press the new key combination. Speakers, headphones and other outputs share the left column. Microphones share the right column. Type a device name or a term such as `input` or `output` to filter both lists.
 
 | Keys | Action |
 | --- | --- |

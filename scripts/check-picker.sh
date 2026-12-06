@@ -12,11 +12,13 @@ cat > "$scratch/keys.json" <<'JSON'
   {"t": 0.90, "type": "key", "name": "ArrowUp", "cmd": true},
   {"t": 1.10, "type": "key", "name": "Enter"},
   {"t": 1.30, "type": "key", "name": ",", "cmd": true},
-  {"t": 1.55, "type": "key", "name": "i", "cmd": true}
+  {"t": 1.55, "type": "key", "name": "i", "cmd": true},
+  {"t": 1.85, "type": "tap", "key": "record-shortcut"},
+  {"t": 2.10, "type": "key", "name": "k", "code": "k", "ctrl": true, "alt": true}
 ]}
 JSON
 
-cargo run --locked -- --window picker --script "$scratch/keys.json" --at 2.00 --size 660x550 \
+cargo run --locked -- --window picker --script "$scratch/keys.json" --at 2.45 --size 660x550 \
   --tree "$scratch/picker.json" --snap "$scratch/picker.png"
 
 jq -e '
@@ -26,6 +28,7 @@ jq -e '
   ($outputs[1].label | endswith(", current") | not) and
   ([.elements[] | select(.key != null and (.key | startswith("device-Input-")))] | length == 0) and
   any(.elements[]; .key == "settings-options") and
+  any(.elements[]; .text == "⌃⌥K") and
   any(.accessibility | .. | objects; .name == "Microphone activity" and (.states | index("unchecked") != null))
 ' "$scratch/picker.json"
 
