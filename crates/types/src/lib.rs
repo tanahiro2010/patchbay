@@ -71,7 +71,6 @@ pub struct Controls {
     pub muted: Control<bool>,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ClickPoint {
     pub x: f64,

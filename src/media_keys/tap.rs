@@ -8,10 +8,7 @@ use std::thread::{self, JoinHandle};
 
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSEvent;
-use objc2_core_graphics::CGEvent;
-
-use crate::ffi::CGEventGetLocation;
-use device_switcher_types::ClickPoint;
+use objc2_core_graphics::{CGError, CGEvent, CGGetDisplaysWithPoint};
 
 use super::{QueuedAction, Shared, access};
 use device_switcher_core::media_keys::policy::{self, Latch, Phase, Verdict};
@@ -42,12 +39,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn CGEventTapEnable(tap: *mut c_void, enable: bool);
     fn CGEventGetFlags(event: *mut c_void) -> u64;
-    fn CGGetDisplaysWithPoint(
-        point: ClickPoint,
-        max: u32,
-        displays: *mut u32,
-        count: *mut u32,
-    ) -> i32;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -331,15 +322,15 @@ fn cursor_display(event: *mut c_void) -> Result<Option<u32>, ()> {
     let mut count = 0;
     let status = unsafe {
         CGGetDisplaysWithPoint(
-            CGEventGetLocation(event),
+            CGEvent::location(event.cast::<CGEvent>().as_ref()),
             2,
             displays.as_mut_ptr(),
             &mut count,
         )
     };
     match (status, count) {
-        (0, 0) => Ok(None),
-        (0, 1) => Ok(Some(displays[0])),
+        (CGError::Success, 0) => Ok(None),
+        (CGError::Success, 1) => Ok(Some(displays[0])),
         _ => Err(()),
     }
 }

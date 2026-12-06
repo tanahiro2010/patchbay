@@ -1,29 +1,15 @@
-use std::ffi::c_void;
-use std::ptr;
-
+use objc2_core_graphics::CGEvent;
 use rune::{Align, AppHandle, Display, DisplayTarget, OverlayPlacement, ScreenEdge, Tray};
 
-use crate::ffi::CGEventGetLocation;
 use device_switcher_types::ClickPoint;
 
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGEventCreate(source: *const c_void) -> *const c_void;
-}
-
-#[link(name = "CoreFoundation", kind = "framework")]
-unsafe extern "C" {
-    fn CFRelease(value: *const c_void);
-}
-
 pub fn click_point() -> Option<ClickPoint> {
-    let event = unsafe { CGEventCreate(ptr::null()) };
-    if event.is_null() {
-        return None;
-    }
-    let point = unsafe { CGEventGetLocation(event) };
-    unsafe { CFRelease(event) };
-    Some(point)
+    let event = CGEvent::new(None)?;
+    let point = CGEvent::location(Some(&event));
+    Some(ClickPoint {
+        x: point.x,
+        y: point.y,
+    })
 }
 
 pub fn place<T: 'static>(

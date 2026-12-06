@@ -11,7 +11,6 @@ mod activity_monitor;
 mod audio;
 mod audio_worker;
 mod display_worker;
-mod ffi;
 mod instance;
 mod launch;
 mod media_keys;
