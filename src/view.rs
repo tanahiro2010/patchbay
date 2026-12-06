@@ -298,6 +298,7 @@ type SettingsSwitch = (
 fn switch(
     key: impl Into<String>,
     title: impl Into<String>,
+    title_size: f32,
     on: bool,
     trailing: Option<El>,
     palette: &Palette,
@@ -327,7 +328,11 @@ fn switch(
         .radius(7.0)
         .hover_fill(palette.hover)
         .press_fill(palette.press)
-        .child(label(title, 13.0, 400.0, palette.label).grow(1.0).shrink())
+        .child(
+            label(title, title_size, 400.0, palette.label)
+                .grow(1.0)
+                .shrink(),
+        )
         .children(trailing)
         .child(track.child(palette.thumb(14.0)))
 }
@@ -402,7 +407,7 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
             let hint = keys
                 .filter(|_| picker.show_shortcuts)
                 .map(|keys| shortcut_hint(keys, 12.0, palette));
-            let control = switch(key, title, on, hint, palette, action);
+            let control = switch(key, title, 13.0, on, hint, palette, action);
             if let Some(keys) = keys {
                 control
                     .help(title)
@@ -492,6 +497,7 @@ fn visibility_settings(picker: &Picker, palette: &Palette) -> El {
             switch(
                 format!("visible-{key}"),
                 format!("{} ({})", device.name, device.direction.label()),
+                13.0,
                 !picker.is_hidden(device),
                 None,
                 palette,
@@ -644,11 +650,11 @@ fn device_row(
         }
         RowState::Connecting => (
             "Connecting".to_owned(),
-            Some(("Connecting…", palette.secondary, "")),
+            Some(("Connecting…", palette.label, "")),
         ),
         RowState::Disconnecting => (
             "Disconnecting".to_owned(),
-            Some(("Disconnecting…", palette.secondary, "")),
+            Some(("Disconnecting…", palette.label, "")),
         ),
         RowState::LidClosed => (
             "Lid closed".to_owned(),
@@ -808,11 +814,7 @@ fn device_row(
         .child(
             label(
                 device.name.clone(),
-                if picker.priorities.larger_text {
-                    14.0
-                } else {
-                    11.0
-                },
+                device_text_size(picker),
                 if device.active { 600.0 } else { 400.0 },
                 name_colour,
             )
@@ -926,6 +928,14 @@ fn device_menu(picker: &Picker, key: &str) -> Option<PopupMenu> {
     Some(menu)
 }
 
+fn device_text_size(picker: &Picker) -> f32 {
+    if picker.priorities.larger_text {
+        14.0
+    } else {
+        11.0
+    }
+}
+
 fn stereo_hfp_row(picker: &Picker, device: &Device, palette: &Palette) -> El {
     let status = if picker.priorities.stereo_hfp {
         let current = picker
@@ -948,6 +958,7 @@ fn stereo_hfp_row(picker: &Picker, device: &Device, palette: &Palette) -> El {
             switch(
                 "airpods-stereo",
                 "Stereo HFP",
+                device_text_size(picker),
                 picker.priorities.stereo_hfp,
                 status.map(|status| {
                     label(status, 11.0, 500.0, palette.secondary)
@@ -1083,15 +1094,24 @@ fn audio_controls(picker: &Picker, direction: Direction, palette: &Palette) -> E
     let title = direction.label();
     let controls = picker.controls(direction);
     let muted = controls.muted == Some(true);
-    let mut leading = el().size(28.0, 28.0).radius(6.0).center().child(glyph(
-        audio_glyph(direction, muted),
-        14.0,
-        if controls.muted.is_some() {
-            palette.label
+    let show_mute_hint = output && controls.muted.is_some() && picker.show_shortcuts;
+    let mut leading = el()
+        .size(28.0, 28.0)
+        .radius(6.0)
+        .center()
+        .child(if show_mute_hint {
+            shortcut_hint("⌘M", 10.0, palette)
         } else {
-            palette.tertiary
-        },
-    ));
+            glyph(
+                audio_glyph(direction, muted),
+                14.0,
+                if controls.muted.is_some() {
+                    palette.label
+                } else {
+                    palette.tertiary
+                },
+            )
+        });
     if controls.muted.is_some() {
         let action = if muted { "Unmute" } else { "Mute" };
         leading = leading
@@ -1106,12 +1126,6 @@ fn audio_controls(picker: &Picker, direction: Direction, palette: &Palette) -> E
             .on_press(move |picker: &mut Picker| picker.toggle_mute(direction));
         if output {
             leading = leading.help_keys(help_keys("M")).shortcut_hint("⌘M");
-            if picker.show_shortcuts {
-                leading = leading.child(
-                    el().absolute(-22.0, 7.0)
-                        .child(shortcut_hint("⌘M", 11.0, palette)),
-                );
-            }
         }
     }
     let line = if let Some(level) = controls.volume {
