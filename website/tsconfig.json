@@ -11,5 +11,5 @@
     "types": ["node"],
     "skipLibCheck": true
   },
-  "include": ["vite.config.ts", "theme"]
+  "include": ["cloudflare.config.ts", "vite.config.ts", "theme"]
 }

@@ -39,3 +39,16 @@ Add native scenarios in `scripts/e2e` and call them from `scripts/e2e.nu`. Match
 `just bundle-archive` copies the Nix app into a portable tarball. `just package-release nightly` produces a local ZIP and DMG. See [Releasing](releasing.md) for the signed nightly and stable workflows.
 
 The Nix bundle carries the third-party notices and m1ddc licence in `Contents/Resources`. `deny.toml` governs Cargo licences and `packaging/third-party.toml` records copyright notices for vendored code and assets.
+
+## Website
+
+With Node.js 24 or later, pnpm 12, Just and Nushell, run `just website::dev` for local development or `just website::check` to build and type-check the site. The build uses Cloudflare's `cf` CLI and puts the static assets in `website/.cloudflare/output/v1/workers/default/assets`.
+
+The Website workflow builds changes to the site on pull requests and main. It deploys changes on main to the `device-switcher` Worker and creates a named Preview for each eligible pull request from this repository. The run summary shows the Preview URL, and the Website Preview Cleanup workflow deletes the Preview when the pull request closes.
+
+Add these repository secrets under **Settings → Secrets and variables → Actions** to enable deployments.
+
+- `CLOUDFLARE_API_TOKEN` with **Account → Workers Scripts → Edit**, restricted to the account hosting the Worker.
+- `CLOUDFLARE_ACCOUNT_ID` with that account's ID.
+
+Without both values the workflow builds the site and skips deployment. Enable a `workers.dev` subdomain in that account for the production and Preview URLs. A custom domain is optional. The owner can attach a hostname from a Cloudflare zone to the Worker in the dashboard or declare it in `website/cloudflare.config.ts` and grant the deployment token **Zone → Workers Routes → Edit** for that zone. See [Cloudflare's deployment guide](https://developers.cloudflare.com/cf/ci/) and [Workers permissions](https://developers.cloudflare.com/workers/authorization/workers/).

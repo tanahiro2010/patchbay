@@ -1,0 +1,29 @@
+set shell := ["nu", "--no-config-file", "-c"]
+
+[private]
+default:
+    @just --list
+
+install:
+    pnpm install --frozen-lockfile
+
+dev: install
+    pnpm run dev
+
+build: install
+    pnpm run build
+
+preview: build
+    pnpm run preview
+
+check: build
+    pnpm run typecheck
+
+deploy: install
+    pnpm run deploy
+
+deploy-preview name: install
+    pnpm exec cf previews deploy --preview-name {{ quote(name) }}
+
+delete-preview name: install
+    pnpm exec cf previews delete {{ quote(name) }} --worker device-switcher --force

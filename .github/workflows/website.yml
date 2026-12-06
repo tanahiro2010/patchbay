@@ -1,0 +1,93 @@
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - website/**
+      - justfile
+      - flake.lock
+      - .github/actions/setup-nix-cache/**
+      - .github/workflows/website.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - website/**
+      - justfile
+      - flake.lock
+      - .github/actions/setup-nix-cache/**
+      - .github/workflows/website.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # Share the PR's group with cleanup so a Preview upload and deletion cannot overlap.
+  group: website-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || 'production' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  website:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    env:
+      CF_SEND_TELEMETRY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-nix-cache
+        with:
+          cache-scope: website
+          save: ${{ github.ref == 'refs/heads/main' }}
+      - run: nix profile install --inputs-from . nixpkgs#nodejs nixpkgs#pnpm_12 nixpkgs#just nixpkgs#nushell
+      - run: just website::check
+      - name: Check for Cloudflare credentials
+        id: credentials
+        if: >-
+          github.ref == 'refs/heads/main' ||
+          github.event.pull_request.head.repo.full_name == github.repository
+        shell: nu {0}
+        env:
+          READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          if $env.READY != 'true' {
+              print '::notice title=Website deployment skipped::Add the Cloudflare credentials described in docs/development.md.'
+          }
+          $"ready=($env.READY)\n" | save --append $env.GITHUB_OUTPUT
+      - name: Deploy the website
+        if: steps.credentials.outputs.ready == 'true' && github.ref == 'refs/heads/main'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: just website::deploy
+      - name: Upload the pull request Preview
+        if: steps.credentials.outputs.ready == 'true' && github.event_name == 'pull_request'
+        shell: nu {0}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          let pr = ^gh pr view $env.PR --repo $env.GITHUB_REPOSITORY --json state,headRefOid | from json
+          if $pr.state != 'OPEN' or $pr.headRefOid != $env.HEAD_SHA {
+              print '::notice::This run no longer matches the open pull request.'
+              exit 0
+          }
+          let preview = $'pr-($env.PR)'
+          let result = ^just website::deploy-preview $preview | complete
+          print --no-newline $result.stdout
+          print --stderr --no-newline $result.stderr
+          if $result.exit_code != 0 { exit $result.exit_code }
+          let urls = [$result.stdout $result.stderr] | str join | ansi strip | parse --regex '(?<url>https://[a-z0-9.-]+\.workers\.dev)'
+          let url = $urls | get 0?.url?
+          if $url != null {
+              print $'::notice title=Preview ($preview)::($url)'
+              $"Preview ($preview): ($url)\n" | save --append $env.GITHUB_STEP_SUMMARY
+          }

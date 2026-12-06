@@ -2,3 +2,4 @@ packages:
   - .
 allowBuilds:
   puppeteer: false
+  workerd: true
