@@ -1,6 +1,6 @@
 # Releasing
 
-Device Switcher has Developer ID signing and notarisation configured. The rolling nightly prerelease is the download channel for repository members until the owner merges tagpr's `0.1.0` release PR.
+Device Switcher has Developer ID signing and notarisation configured. The rolling nightly prerelease is the download channel until the owner merges tagpr's `0.1.0` release PR.
 
 ## Nightly channel
 
@@ -25,4 +25,4 @@ The repository has `DEVELOPER_ID_P12` (base64-encoded Developer ID Application c
 
 ## Distribution
 
-Download the signed and notarised ZIP and DMG from the [nightly prerelease](https://github.com/x-ryoppippi/device-switcher/releases/tag/nightly). Stable downloads will appear on the private repository's Releases page after the first versioned release. The previous Homebrew cask depended on a deleted Git tag. A future cask can use the first stable release's signed artefact after private repository download access is verified.
+Download the signed and notarised ZIP and DMG from the [nightly prerelease](https://github.com/x-ryoppippi/device-switcher/releases/tag/nightly). Stable downloads will appear on the Releases page after the first versioned release. The previous Homebrew cask depended on a deleted Git tag. A future cask can use the first stable release's signed artefact.
