@@ -9,6 +9,7 @@ type Sel = *mut c_void;
 pub struct BluetoothDevice {
     pub name: String,
     pub address: String,
+    pub connected: bool,
     pub has_output: bool,
     pub has_input: bool,
 }
@@ -75,6 +76,7 @@ pub fn paired_devices() -> Result<Vec<BluetoothDevice>, String> {
         audio_devices.push(BluetoothDevice {
             name,
             address,
+            connected: send_bool(device, selector(c"isConnected")),
             has_output,
             has_input,
         });
@@ -90,7 +92,7 @@ pub fn paired_devices() -> Result<Vec<BluetoothDevice>, String> {
 pub fn reconnect(address: &str) -> Result<(), String> {
     with_paired_device(address, |device, name| {
         if send_bool(device, selector(c"isConnected")) {
-            return Ok(());
+            return Err(format!("{name} already has a Bluetooth connection"));
         }
 
         let status = send_i32(device, selector(c"openConnection"));

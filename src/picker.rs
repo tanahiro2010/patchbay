@@ -1262,6 +1262,7 @@ mod tests {
         let output_key = "device-Output-Bluetooth:08-00-27-10-20-30";
         picker.select_device(output_key);
         picker.paired.push(audio::BluetoothDevice {
+            connected: false,
             address: "08-00-27-10-20-30".to_owned(),
             name: "Sony Headphones".to_owned(),
             has_input: true,

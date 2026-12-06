@@ -160,7 +160,7 @@ impl Priorities {
             .iter()
             .map(|device| (device.direction, priority_uid(&device.uid)))
             .collect::<HashSet<_>>();
-        for paired in paired {
+        for paired in paired.iter().filter(|paired| !paired.connected) {
             let uid = format!("Bluetooth:{}", paired.address);
             for (direction, supported, known) in [
                 (Direction::Input, paired.has_input, &self.bluetooth_input),
@@ -438,6 +438,29 @@ mod tests {
     }
 
     #[test]
+    fn connected_headset_with_only_an_output_has_no_reconnectable_input() {
+        let input = device("08:00:27:10:20:30:input", "Sony", Direction::Input, 1);
+        let mut priorities = Priorities::default();
+        priorities.remember_bluetooth(&[Device {
+            bluetooth: true,
+            ..input
+        }]);
+        let paired = BluetoothDevice {
+            address: "08-00-27-10-20-30".into(),
+            name: "Sony".into(),
+            connected: true,
+            has_input: true,
+            has_output: true,
+        };
+        let output = device("08:00:27:10:20:30:output", "Sony", Direction::Output, 2);
+        assert!(
+            priorities
+                .disconnected_bluetooth(&[output], &[paired])
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn paired_placeholders_preserve_priority_and_known_directions() {
         let address = "08-00-27-10-20-30";
         let sony_uid = "08:00:27:10:20:30:output";
@@ -455,12 +478,14 @@ mod tests {
         let paired = [
             BluetoothDevice {
                 address: address.to_owned(),
+                connected: false,
                 name: "Sony".to_owned(),
                 has_input: false,
                 has_output: true,
             },
             BluetoothDevice {
                 address: "08-00-27-10-20-31".to_owned(),
+                connected: false,
                 name: "Headphones".to_owned(),
                 has_input: false,
                 has_output: true,
