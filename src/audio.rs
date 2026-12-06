@@ -32,6 +32,7 @@ const PROPERTY_DEFAULT_OUTPUT: AudioObjectPropertySelector = u32::from_be_bytes(
 const PROPERTY_DEFAULT_INPUT: AudioObjectPropertySelector = u32::from_be_bytes(*b"dIn ");
 const PROPERTY_NAME: AudioObjectPropertySelector = u32::from_be_bytes(*b"lnam");
 const PROPERTY_UID: AudioObjectPropertySelector = u32::from_be_bytes(*b"uid ");
+const PROPERTY_IS_ALIVE: AudioObjectPropertySelector = u32::from_be_bytes(*b"livn");
 const PROPERTY_STREAMS: AudioObjectPropertySelector = u32::from_be_bytes(*b"stm#");
 const PROPERTY_CAN_BE_DEFAULT: AudioObjectPropertySelector = u32::from_be_bytes(*b"dflt");
 const PROPERTY_PROCESS_OBJECTS: AudioObjectPropertySelector = u32::from_be_bytes(*b"prs#");
@@ -279,6 +280,9 @@ pub fn devices() -> Result<Vec<Device>, String> {
 
     let mut devices = Vec::new();
     for id in device_ids {
+        if !device_is_alive(id) {
+            continue;
+        }
         for direction in [Direction::Output, Direction::Input] {
             if !has_streams(id, direction.scope()) || !can_be_default(id, direction.scope()) {
                 continue;
@@ -460,8 +464,13 @@ pub fn select(device: &Device) -> Result<(), String> {
     set_property_value(SYSTEM_OBJECT, &address, &device.id)
 }
 
+fn device_is_alive(id: AudioObjectId) -> bool {
+    get_property::<u32>(id, PROPERTY_IS_ALIVE, SCOPE_GLOBAL).is_ok_and(|alive| alive != 0)
+}
+
 fn device_is_current(device: &Device) -> bool {
-    get_cf_string(device.id, PROPERTY_UID).is_ok_and(|uid| uid == device.uid)
+    device_is_alive(device.id)
+        && get_cf_string(device.id, PROPERTY_UID).is_ok_and(|uid| uid == device.uid)
 }
 
 fn ensure_current_device(device: &Device) -> Result<(), String> {

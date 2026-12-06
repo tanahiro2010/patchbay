@@ -6,7 +6,7 @@ A keyboard-first macOS menu bar app for switching audio devices and seeing which
 
 ## Switch and adjust
 
-Click the menu bar icon to open the picker beneath it. Speakers, headphones and other outputs are listed above microphones.
+Click the menu bar icon to open the picker beneath it. Available speakers, headphones and other outputs are listed above available microphones.
 
 | Keys | Action |
 | --- | --- |
