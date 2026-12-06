@@ -541,31 +541,34 @@ fn executable() -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 mod builtin {
-    use std::collections::HashMap;
+    use device_switcher_callback::{self as callback, Unregister};
+    use objc2_core_foundation::{CFArray, CFDictionary, CFRetained, CFUUID, kCFBooleanTrue};
+    use objc2_core_graphics::{
+        CGBeginDisplayConfiguration, CGCancelDisplayConfiguration, CGCompleteDisplayConfiguration,
+        CGConfigureDisplayWithDisplayMode, CGConfigureOption, CGDirectDisplayID as DisplayId,
+        CGDisplayChangeSummaryFlags, CGDisplayCopyAllDisplayModes, CGDisplayCopyDisplayMode,
+        CGDisplayIsActive, CGDisplayIsBuiltin, CGDisplayIsInMirrorSet, CGDisplayMirrorsDisplay,
+        CGDisplayMode, CGDisplayRegisterReconfigurationCallback,
+        CGDisplayRemoveReconfigurationCallback, CGError, CGGetOnlineDisplayList, CGMainDisplayID,
+        kCGDisplayShowDuplicateLowResolutionModes,
+    };
     use std::ffi::{CStr, c_char, c_void};
-    use std::ptr;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+    use std::ptr::{self, NonNull};
+    use std::sync::OnceLock;
 
     use super::modes::{self, ModeInfo, ModeList, ModeTarget, Resolution};
     use super::{Display, Screen, cg_error, disambiguate_screen_names};
 
-    type DisplayId = u32;
-    type CGDisplayModeRef = *const c_void;
-    type CGDisplayConfigRef = *mut c_void;
-    type CfArrayRef = *const c_void;
     type CfIndex = isize;
     type CfStringRef = *const c_void;
     type CfDictionaryRef = *const c_void;
     type GetBrightness = unsafe extern "C" fn(DisplayId, *mut f32) -> i32;
     type SetBrightness = unsafe extern "C" fn(DisplayId, f32) -> i32;
     type CanChangeBrightness = unsafe extern "C" fn(DisplayId) -> bool;
-    type ReconfigurationCallback = unsafe extern "C" fn(DisplayId, u32, *mut c_void);
 
     const MAX_DISPLAYS: u32 = 32;
     const RTLD_LAZY: i32 = 1;
     const UTF8_ENCODING: u32 = 0x0800_0100;
-    const CONFIGURE_PERMANENTLY: u32 = 2;
     // kIOPMMessageClamshellStateChange, from IOKit/pwr_mgt/IOPM.h.
     const CLAMSHELL_STATE_CHANGED: u32 = (0x38 << 26) | (13 << 14) | 0x100;
 
@@ -573,74 +576,22 @@ mod builtin {
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
-        fn CGGetOnlineDisplayList(
-            max_display_count: u32,
-            active_displays: *mut DisplayId,
-            display_count: *mut u32,
-        ) -> i32;
-        fn CGDisplayIsBuiltin(display: DisplayId) -> i32;
-        fn CGDisplayIsActive(display: DisplayId) -> i32;
-        fn CGDisplayIsInMirrorSet(display: DisplayId) -> u32;
-        fn CGDisplayMirrorsDisplay(display: DisplayId) -> DisplayId;
+        // The deprecated framebuffer lookup is absent from the generated bindings.
         fn CGDisplayIOServicePort(display: DisplayId) -> u32;
-        fn CGMainDisplayID() -> DisplayId;
-        static kCGDisplayShowDuplicateLowResolutionModes: CfStringRef;
-        fn CGDisplayCopyAllDisplayModes(display: DisplayId, options: CfDictionaryRef)
-        -> CfArrayRef;
-        fn CGDisplayCopyDisplayMode(display: DisplayId) -> CGDisplayModeRef;
-        fn CGDisplayModeGetWidth(mode: CGDisplayModeRef) -> usize;
-        fn CGDisplayModeGetHeight(mode: CGDisplayModeRef) -> usize;
-        fn CGDisplayModeGetPixelWidth(mode: CGDisplayModeRef) -> usize;
-        fn CGDisplayModeGetPixelHeight(mode: CGDisplayModeRef) -> usize;
-        fn CGDisplayModeGetRefreshRate(mode: CGDisplayModeRef) -> f64;
-        fn CGDisplayModeGetIOFlags(mode: CGDisplayModeRef) -> u32;
-        fn CGDisplayModeGetIODisplayModeID(mode: CGDisplayModeRef) -> i32;
-        fn CGDisplayModeIsUsableForDesktopGUI(mode: CGDisplayModeRef) -> bool;
-        fn CGDisplayModeRelease(mode: CGDisplayModeRef);
-        fn CGBeginDisplayConfiguration(config: *mut CGDisplayConfigRef) -> i32;
-        fn CGConfigureDisplayWithDisplayMode(
-            config: CGDisplayConfigRef,
-            display: DisplayId,
-            mode: CGDisplayModeRef,
-            options: CfDictionaryRef,
-        ) -> i32;
-        fn CGCompleteDisplayConfiguration(config: CGDisplayConfigRef, option: u32) -> i32;
-        fn CGCancelDisplayConfiguration(config: CGDisplayConfigRef) -> i32;
-        fn CGDisplayRegisterReconfigurationCallback(
-            callback: ReconfigurationCallback,
-            context: *mut c_void,
-        ) -> i32;
-        fn CGDisplayRemoveReconfigurationCallback(
-            callback: ReconfigurationCallback,
-            context: *mut c_void,
-        ) -> i32;
     }
 
     #[link(name = "ColorSync", kind = "framework")]
     unsafe extern "C" {
-        fn CGDisplayCreateUUIDFromDisplayID(display: DisplayId) -> *const c_void;
+        // ColorSync can return NULL for a removed display; the generated binding requires a UUID.
+        fn CGDisplayCreateUUIDFromDisplayID(display: DisplayId) -> *mut CFUUID;
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
         static kCFRunLoopCommonModes: CfStringRef;
-        static kCFBooleanTrue: *const c_void;
-        static kCFTypeDictionaryKeyCallBacks: c_void;
-        static kCFTypeDictionaryValueCallBacks: c_void;
-        fn CFArrayGetCount(array: CfArrayRef) -> CfIndex;
-        fn CFArrayGetValueAtIndex(array: CfArrayRef, index: CfIndex) -> *const c_void;
-        fn CFDictionaryCreate(
-            allocator: *const c_void,
-            keys: *const *const c_void,
-            values: *const *const c_void,
-            count: CfIndex,
-            key_callbacks: *const c_void,
-            value_callbacks: *const c_void,
-        ) -> CfDictionaryRef;
         fn CFRunLoopGetMain() -> *mut c_void;
         fn CFRunLoopAddSource(run_loop: *mut c_void, source: *mut c_void, mode: CfStringRef);
         fn CFRunLoopRemoveSource(run_loop: *mut c_void, source: *mut c_void, mode: CfStringRef);
-        fn CFUUIDCreateString(allocator: *const c_void, uuid: *const c_void) -> CfStringRef;
         fn CFStringGetLength(string: CfStringRef) -> CfIndex;
         fn CFStringGetMaximumSizeForEncoding(length: CfIndex, encoding: u32) -> CfIndex;
         fn CFStringGetCString(
@@ -709,59 +660,49 @@ mod builtin {
 
     static DISPLAY_SERVICES: OnceLock<Option<DisplayServices>> = OnceLock::new();
 
-    type ChangeHandler = Arc<dyn Fn(bool) + Send + Sync>;
-    static NEXT_WATCHER_ID: AtomicUsize = AtomicUsize::new(1);
-    static DISPLAY_WATCHERS: LazyLock<Mutex<HashMap<usize, ChangeHandler>>> =
-        LazyLock::new(|| Mutex::new(HashMap::new()));
+    type ChangeHandler = Box<dyn Fn(bool) + Send + Sync>;
 
-    pub struct DisplayWatcher(usize);
+    pub struct DisplayWatcher {
+        _registration: callback::Registration<ChangeHandler, Reconfiguration>,
+    }
+
+    struct Reconfiguration;
+
+    impl Unregister for Reconfiguration {
+        fn unregister(self, info: *mut c_void) {
+            unsafe { CGDisplayRemoveReconfigurationCallback(Some(display_changed), info) };
+        }
+    }
 
     impl DisplayWatcher {
         pub fn new(on_change: impl Fn(bool) + Send + Sync + 'static) -> Result<Self, String> {
-            let id = NEXT_WATCHER_ID
-                .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-                .map_err(|_| "Display watcher identifier space is exhausted".to_owned())?;
-            DISPLAY_WATCHERS
-                .lock()
-                .map_err(|_| "Display watcher registry is unavailable".to_owned())?
-                .insert(id, Arc::new(on_change));
-            let status = unsafe {
-                CGDisplayRegisterReconfigurationCallback(display_changed, id as *mut c_void)
-            };
-            if status != 0 {
-                remove_display_handler(id);
-                return Err(format!(
-                    "Could not watch display changes (CoreGraphics status {status})"
-                ));
-            }
-            Ok(Self(id))
+            let handler: ChangeHandler = Box::new(on_change);
+            let registration = callback::register(handler, |info| {
+                let status = unsafe {
+                    CGDisplayRegisterReconfigurationCallback(Some(display_changed), info)
+                };
+                if status == CGError::Success {
+                    Ok(Reconfiguration)
+                } else {
+                    Err(format!(
+                        "Could not watch display changes (CoreGraphics status {})",
+                        status.0
+                    ))
+                }
+            })?;
+            Ok(Self {
+                _registration: registration,
+            })
         }
     }
 
-    impl Drop for DisplayWatcher {
-        fn drop(&mut self) {
-            remove_display_handler(self.0);
-            unsafe {
-                CGDisplayRemoveReconfigurationCallback(display_changed, self.0 as *mut c_void)
-            };
-        }
-    }
-
-    fn remove_display_handler(id: usize) {
-        if let Ok(mut watchers) = DISPLAY_WATCHERS.lock() {
-            watchers.remove(&id);
-        }
-    }
-
-    unsafe extern "C" fn display_changed(_: DisplayId, flags: u32, context: *mut c_void) {
-        let _ = std::panic::catch_unwind(|| {
-            let callback = DISPLAY_WATCHERS
-                .lock()
-                .ok()
-                .and_then(|watchers| watchers.get(&(context as usize)).cloned());
-            if let Some(callback) = callback {
-                callback(flags & 1 != 0);
-            }
+    unsafe extern "C-unwind" fn display_changed(
+        _: DisplayId,
+        flags: CGDisplayChangeSummaryFlags,
+        info: *mut c_void,
+    ) {
+        let _ = callback::dispatch(info, |handler: &ChangeHandler| {
+            handler(flags.contains(CGDisplayChangeSummaryFlags::BeginConfigurationFlag))
         });
     }
 
@@ -854,44 +795,44 @@ mod builtin {
         }
         online_builtin_ids()
             .into_iter()
-            .filter(|id| unsafe { CGDisplayIsActive(*id) != 0 })
+            .filter(|id| CGDisplayIsActive(*id))
             .collect()
     }
 
     pub fn online_builtin_ids() -> Vec<DisplayId> {
         online_display_ids()
             .into_iter()
-            .filter(|id| unsafe { CGDisplayIsBuiltin(*id) != 0 })
+            .filter(|id| CGDisplayIsBuiltin(*id))
             .collect()
     }
 
     pub(super) fn ddc_candidates() -> Vec<(DisplayId, String)> {
         online_display_ids()
             .into_iter()
-            .filter(|id| unsafe { CGDisplayIsBuiltin(*id) == 0 && CGDisplayIsActive(*id) != 0 })
+            .filter(|id| !CGDisplayIsBuiltin(*id) && CGDisplayIsActive(*id))
             .filter(|id| !macos_controls_brightness(*id))
             .filter_map(|id| display_uuid(id).map(|uuid| (id, uuid)))
             .collect()
     }
 
     pub fn main_display_id() -> DisplayId {
-        unsafe { CGMainDisplayID() }
+        CGMainDisplayID()
     }
 
     pub(super) fn screens(displays: &[Display]) -> Vec<Screen> {
         let main = main_display_id();
         let mut screens = online_display_ids()
             .into_iter()
-            .filter(|id| unsafe {
-                CGDisplayIsActive(*id) != 0
-                    && (CGDisplayIsInMirrorSet(*id) == 0 || CGDisplayMirrorsDisplay(*id) == 0)
+            .filter(|id| {
+                CGDisplayIsActive(*id)
+                    && (!CGDisplayIsInMirrorSet(*id) || CGDisplayMirrorsDisplay(*id) == 0)
             })
             .filter_map(|id| {
                 let mut screen = Screen {
                     id,
                     uuid: display_uuid(id)?,
                     name: String::new(),
-                    builtin: unsafe { CGDisplayIsBuiltin(id) != 0 },
+                    builtin: CGDisplayIsBuiltin(id),
                 };
                 screen.name = displays
                     .iter()
@@ -907,92 +848,44 @@ mod builtin {
         screens
     }
 
-    struct Cf(*const c_void);
-
-    impl Cf {
-        fn owned(value: *const c_void) -> Option<Self> {
-            if value.is_null() {
-                None
-            } else {
-                Some(Self(value))
-            }
-        }
-    }
-
-    impl Drop for Cf {
-        fn drop(&mut self) {
-            unsafe { CFRelease(self.0) };
-        }
-    }
-
-    struct DisplayMode(CGDisplayModeRef);
-
-    impl Drop for DisplayMode {
-        fn drop(&mut self) {
-            unsafe { CGDisplayModeRelease(self.0) };
-        }
-    }
-
-    fn mode_info(mode: CGDisplayModeRef) -> ModeInfo {
-        unsafe {
-            ModeInfo {
-                id: CGDisplayModeGetIODisplayModeID(mode),
-                resolution: Resolution::new(
-                    CGDisplayModeGetWidth(mode) as u32,
-                    CGDisplayModeGetHeight(mode) as u32,
-                    CGDisplayModeGetPixelWidth(mode) as u32,
-                    CGDisplayModeGetPixelHeight(mode) as u32,
-                ),
-                refresh_mhz: (CGDisplayModeGetRefreshRate(mode) * 1000.0).round() as u32,
-                flags: CGDisplayModeGetIOFlags(mode),
-                desktop: CGDisplayModeIsUsableForDesktopGUI(mode),
-            }
+    fn mode_info(mode: &CGDisplayMode) -> ModeInfo {
+        let mode = Some(mode);
+        ModeInfo {
+            id: CGDisplayMode::io_display_mode_id(mode),
+            resolution: Resolution::new(
+                CGDisplayMode::width(mode) as u32,
+                CGDisplayMode::height(mode) as u32,
+                CGDisplayMode::pixel_width(mode) as u32,
+                CGDisplayMode::pixel_height(mode) as u32,
+            ),
+            refresh_mhz: (CGDisplayMode::refresh_rate(mode) * 1000.0).round() as u32,
+            flags: CGDisplayMode::io_flags(mode),
+            desktop: CGDisplayMode::is_usable_for_desktop_gui(mode),
         }
     }
 
     fn current_mode(id: DisplayId) -> Option<ModeInfo> {
-        let mode = unsafe { CGDisplayCopyDisplayMode(id) };
-        if mode.is_null() {
-            return None;
-        }
-        let mode = DisplayMode(mode);
-        Some(mode_info(mode.0))
+        CGDisplayCopyDisplayMode(id).as_deref().map(mode_info)
     }
 
-    struct DisplayModes(Cf);
-
-    impl DisplayModes {
-        fn copy(id: DisplayId) -> Result<Self, String> {
-            let unavailable = || "Couldn't list display resolutions".to_owned();
-            unsafe {
-                // Some displays omit every HiDPI mode without this option.
-                let options = Cf::owned(CFDictionaryCreate(
-                    ptr::null(),
-                    &raw const kCGDisplayShowDuplicateLowResolutionModes,
-                    &raw const kCFBooleanTrue,
-                    1,
-                    &raw const kCFTypeDictionaryKeyCallBacks,
-                    &raw const kCFTypeDictionaryValueCallBacks,
-                ))
+    fn display_modes(id: DisplayId) -> Result<CFRetained<CFArray<CGDisplayMode>>, String> {
+        let unavailable = || "Couldn't list display resolutions".to_owned();
+        unsafe {
+            // Some displays omit every HiDPI mode without this option.
+            let options = CFDictionary::from_slices(
+                &[kCGDisplayShowDuplicateLowResolutionModes],
+                &[kCFBooleanTrue.ok_or_else(unavailable)?],
+            );
+            let modes = CGDisplayCopyAllDisplayModes(id, Some(options.as_opaque()))
                 .ok_or_else(unavailable)?;
-                Cf::owned(CGDisplayCopyAllDisplayModes(id, options.0))
-                    .map(Self)
-                    .ok_or_else(unavailable)
-            }
-        }
-
-        fn iter(&self) -> impl Iterator<Item = CGDisplayModeRef> + '_ {
-            let Self(Cf(array)) = *self;
-            (0..unsafe { CFArrayGetCount(array) })
-                .map(move |index| unsafe { CFArrayGetValueAtIndex(array, index) })
-                .filter(|mode| !mode.is_null())
+            Ok(CFRetained::cast_unchecked(modes))
         }
     }
 
     pub(super) fn screen_modes(id: DisplayId) -> Result<ModeList, String> {
-        let modes = DisplayModes::copy(id)?
+        let modes = display_modes(id)?
             .iter()
-            .map(mode_info)
+            .map(|mode| mode_info(&mode))
             .collect::<Vec<_>>();
         Ok(modes::mode_list(&modes, current_mode(id).as_ref()))
     }
@@ -1005,10 +898,10 @@ mod builtin {
         if !display_uuid(id).is_some_and(|actual| actual.eq_ignore_ascii_case(uuid)) {
             return Err("Display changed; try again".to_owned());
         }
-        let modes = DisplayModes::copy(id)?;
+        let modes = display_modes(id)?;
         let modes_with_info = modes
             .iter()
-            .map(|mode| (mode_info(mode), mode))
+            .map(|mode| (mode_info(&mode), mode))
             .collect::<Vec<_>>();
         let infos = modes_with_info
             .iter()
@@ -1034,17 +927,17 @@ mod builtin {
         unsafe {
             let mut config = ptr::null_mut();
             let status = CGBeginDisplayConfiguration(&mut config);
-            if status != 0 {
-                return Err(cg_error(status));
+            if status != CGError::Success {
+                return Err(cg_error(status.0));
             }
-            let status = CGConfigureDisplayWithDisplayMode(config, id, mode, ptr::null());
-            if status != 0 {
+            let status = CGConfigureDisplayWithDisplayMode(config, id, Some(&mode), None);
+            if status != CGError::Success {
                 CGCancelDisplayConfiguration(config);
-                return Err(cg_error(status));
+                return Err(cg_error(status.0));
             }
-            let status = CGCompleteDisplayConfiguration(config, CONFIGURE_PERMANENTLY);
-            if status != 0 {
-                return Err(cg_error(status));
+            let status = CGCompleteDisplayConfiguration(config, CGConfigureOption::Permanently);
+            if status != CGError::Success {
+                return Err(cg_error(status.0));
             }
         }
         current_mode(id)
@@ -1058,7 +951,7 @@ mod builtin {
         let mut count = 0;
         let status =
             unsafe { CGGetOnlineDisplayList(MAX_DISPLAYS, display_ids.as_mut_ptr(), &mut count) };
-        if status != 0 {
+        if status != CGError::Success {
             return Vec::new();
         }
         display_ids[..count.min(MAX_DISPLAYS) as usize].to_vec()
@@ -1066,15 +959,18 @@ mod builtin {
 
     pub(crate) fn display_uuid(id: DisplayId) -> Option<String> {
         unsafe {
-            let uuid = Cf::owned(CGDisplayCreateUUIDFromDisplayID(id))?;
-            let value = Cf::owned(CFUUIDCreateString(ptr::null(), uuid.0))?;
-            cf_string_to_rust(value.0).map(|value| value.to_ascii_uppercase())
+            let uuid = CFRetained::from_raw(NonNull::new(CGDisplayCreateUUIDFromDisplayID(id))?);
+            Some(
+                CFUUID::new_string(None, Some(&uuid))?
+                    .to_string()
+                    .to_ascii_uppercase(),
+            )
         }
     }
 
     pub fn display_name(id: DisplayId) -> String {
         display_product_name(id).unwrap_or_else(|| {
-            if unsafe { CGDisplayIsBuiltin(id) != 0 } {
+            if CGDisplayIsBuiltin(id) {
                 "Built-in Display".to_owned()
             } else {
                 "Display".to_owned()
