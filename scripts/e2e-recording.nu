@@ -18,7 +18,10 @@ export def record [out: path, scenario: closure] {
                 -map_metadata -1 -progress pipe:1 $movie
                 o> $progress e> $errors)
             0
-        } catch {|err| $err.exit_code? | default 1 }
+        } catch {|err|
+            $'($err.msg)(char nl)' | save --append $errors
+            $err.exit_code? | default 1
+        }
         $status | job send 0 --tag 1
     } | ignore
     let scenario_error = try {
