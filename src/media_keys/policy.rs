@@ -228,6 +228,27 @@ mod tests {
     }
 
     #[test]
+    fn mute_passes_without_a_volume_target_even_when_mute_is_available() {
+        let gate = Gate {
+            volume: None,
+            mute: true,
+            ..Gate::default()
+        };
+        assert_eq!(
+            decide(
+                MediaKey::Mute,
+                Phase::Down,
+                Some(Step::Coarse),
+                None,
+                Some(&gate),
+                false,
+                &mut Latch::default(),
+            ),
+            Verdict::Pass
+        );
+    }
+
+    #[test]
     fn brightness_checks_pointer_then_main_display_and_passes_during_reconfiguration() {
         let gate = Gate {
             displays: vec![1, 2],
