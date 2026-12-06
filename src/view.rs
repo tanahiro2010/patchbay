@@ -175,7 +175,7 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
     }
     if picker.settings_open {
         settings = settings.child(el().px(3.0).child(label(
-            concat!("Version ", env!("CARGO_PKG_VERSION")),
+            format!("Version {}", crate::VERSION.trim()),
             11.0,
             500.0,
             palette.secondary,

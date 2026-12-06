@@ -4,9 +4,9 @@ resolver = "3"
 
 [package]
 name = "device-switcher"
-version = "0.1.0"
+version = "0.0.0"
 edition = "2024"
-rust-version = "1.99.1"
+rust-version = "1.100.1"
 publish = false
 license = "MIT"
 
@@ -25,3 +25,12 @@ naga = { git = "https://github.com/anomalyco/rune", rev = "9d01cca8194c3d052bb04
 accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "9d01cca8194c3d052bb04d4c7ef629382870223d" }
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "9d01cca8194c3d052bb04d4c7ef629382870223d" }
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "9d01cca8194c3d052bb04d4c7ef629382870223d" }
+
+[profile.dev.package."*"]
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = true

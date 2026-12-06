@@ -1,0 +1,47 @@
+name: E2E
+description: Drive a built Device Switcher.app with agent-desktop and upload accessibility evidence
+inputs:
+  artifact:
+    description: Name of the artifact holding Device-Switcher.app.tar.gz
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install native E2E tools
+      shell: bash
+      run: >-
+        nix profile install --inputs-from . llm-agents#agent-desktop nixpkgs#coreutils nixpkgs#just nixpkgs#nushell
+        --option extra-substituters https://cache.numtide.com
+        --option extra-trusted-public-keys niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
+
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}/e2e-app
+
+    - shell: bash
+      run: tar -xzf "$RUNNER_TEMP/e2e-app/Device-Switcher.app.tar.gz" -C "$RUNNER_TEMP/e2e-app"
+
+    - shell: bash
+      run: just e2e "$RUNNER_TEMP/e2e-app/Device Switcher.app"
+
+    - if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: e2e
+        path: target/e2e
+        if-no-files-found: warn
+
+    - if: always()
+      id: media
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: e2e-media
+        path: target/e2e/*.png
+        if-no-files-found: warn
+
+    - if: always() && steps.media.outputs.artifact-url != ''
+      shell: bash
+      env:
+        URL: ${{ steps.media.outputs.artifact-url }}
+      run: printf '### E2E screenshots\n\n[Download e2e-media](%s)\n' "$URL" >>"$GITHUB_STEP_SUMMARY"

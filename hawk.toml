@@ -1,0 +1,4 @@
+[[production]]
+package = "device-switcher"
+bin = "device-switcher"
+reason = "the distributed menu bar application"

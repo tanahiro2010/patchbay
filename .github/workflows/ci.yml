@@ -10,52 +10,74 @@ permissions:
   actions: read
 
 jobs:
-  macos:
+  check:
+    runs-on: blacksmith-12vcpu-macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-nix-cache
+        with:
+          cache-scope: check
+      - run: nix profile install --inputs-from . nixpkgs#just
+      - run: just ci-check
+
+  build:
     runs-on: blacksmith-12vcpu-macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-nix-cache
+      - run: nix profile install --inputs-from . nixpkgs#just
+      - run: just ci-build
 
-      - uses: x-ryoppippi/setup-nix@2b47573374b517ae165cba29a8cb83e20d9102dc # v0.0.9
-        with:
-          cache: auto
-
-      - name: Check formatting
-        run: |
-          nix fmt -- --check flake.nix
-          nix develop --command cargo fmt --all -- --check
-
-      - name: Check workflow syntax
-        run: nix develop --command actionlint -config-file .github/actionlint.yaml .github/workflows/ci.yml
-
-      - name: Test
-        run: nix develop --command cargo test --locked
-
-      - name: Exercise the keyboard picker
-        run: nix develop --command bash scripts/check-picker.sh
-
-      - name: Build the app bundle
-        run: nix build .#app
-
-      - name: Verify app bundle metadata
+      - name: Verify the bundle and report its size
         run: |
           test "$(plutil -extract LSUIElement raw result/Contents/Info.plist)" = true
           test "$(plutil -extract CFBundleDisplayName raw result/Contents/Info.plist)" = "Device Switcher"
           executable="$(plutil -extract CFBundleExecutable raw result/Contents/Info.plist)"
           test -x "result/Contents/MacOS/$executable"
+          printf '### App size\n\nExecutable: %s bytes\n' \
+            "$(stat -f %z "result/Contents/MacOS/$executable")" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Create the app archive
+      - run: just bundle-archive "$RUNNER_TEMP/Device-Switcher.app.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Device-Switcher.app
+          path: ${{ runner.temp }}/Device-Switcher.app.tar.gz
+          if-no-files-found: error
+
+      - name: Create the app ZIP
         run: |
           mkdir -p "$RUNNER_TEMP/package"
-          cp -RL result "$RUNNER_TEMP/package/Device Switcher.app"
+          tar -xzf "$RUNNER_TEMP/Device-Switcher.app.tar.gz" -C "$RUNNER_TEMP/package"
           ditto -c -k --sequesterRsrc --keepParent \
             "$RUNNER_TEMP/package/Device Switcher.app" \
             "$RUNNER_TEMP/Device-Switcher-macos-arm64.zip"
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Device-Switcher-macos-arm64
           path: ${{ runner.temp }}/Device-Switcher-macos-arm64.zip
           if-no-files-found: error
+
+  e2e:
+    needs: build
+    runs-on: blacksmith-12vcpu-macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-nix-cache
+        with:
+          cache-scope: e2e
+      - uses: ./.github/actions/e2e
+        with:
+          artifact: Device-Switcher.app
+      - name: Exercise Rune fixture scenarios with the packaged binary
+        run: |
+          nix profile install --inputs-from . nixpkgs#jq
+          bash scripts/check-picker.sh "$RUNNER_TEMP/e2e-app/Device Switcher.app/Contents/MacOS/device-switcher"

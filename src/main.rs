@@ -18,9 +18,11 @@ use rune::{
 };
 
 const TITLE: &str = "Device Switcher";
+const VERSION: &str = include_str!("../VERSION");
 const ID: &str = "com.ryoppippi.audio-switcher";
 
 fn main() {
+    let fixture = std::env::args().any(|argument| argument == "--fixture-audio");
     let picker = App::new(AppSpec {
         on_key: Some(Picker::key),
         scenes: &[("settings", |picker| picker.settings_open = true)],
@@ -84,7 +86,13 @@ fn main() {
     let picker = picker.init({
         let handle = picker_handle.clone();
         let alerts = alerts.clone();
-        move || Picker::new(handle, alerts)
+        move || {
+            if fixture {
+                Picker::fixture(handle)
+            } else {
+                Picker::new(handle, alerts)
+            }
+        }
     });
     let resources = Rc::new(RefCell::new(None));
     let runtime_resources = resources.clone();
@@ -99,16 +107,25 @@ fn main() {
                     None
                 }
             };
-            let monitor =
-                activity::Monitor::start(alerts, tray.clone(), popup_handle, picker_handle.clone())
-                    .inspect_err(|error| eprintln!("Device activity monitor unavailable: {error}"))
-                    .ok();
             let anchor = tray.as_ref().map(Arc::downgrade).unwrap_or_default();
             picker_handle.update(move |picker, _| picker.connect_tray(anchor));
-            let watcher =
-                audio::watch(move || picker_handle.update(|picker, _| picker.refresh(true)))
-                    .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))
-                    .ok();
+            let (monitor, watcher) = if fixture {
+                (None, None)
+            } else {
+                let monitor = activity::Monitor::start(
+                    alerts,
+                    tray.clone(),
+                    popup_handle,
+                    picker_handle.clone(),
+                )
+                .inspect_err(|error| eprintln!("Audio activity monitor unavailable: {error}"))
+                .ok();
+                let watcher =
+                    audio::watch(move || picker_handle.update(|picker, _| picker.refresh(true)))
+                        .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))
+                        .ok();
+                (monitor, watcher)
+            };
             runtime_resources.replace(Some((monitor, watcher, tray)));
 
             [

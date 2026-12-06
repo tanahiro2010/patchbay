@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+picker=(cargo run --locked --)
+if [[ $# -gt 0 ]]; then
+  picker=("$1")
+fi
+
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
-cargo run --locked -- --window picker --tree "$scratch/sections.json"
+"${picker[@]}" --window picker --tree "$scratch/sections.json"
 jq -e '
   (.elements[] | select(.key == "device-Output-AirPods Pro").rect) as $output |
   (.elements[] | select(.key == "device-Input-MacBook Pro Microphone").rect) as $input |
@@ -20,7 +25,7 @@ cat > "$scratch/airpods.json" <<'JSON'
 ]}
 JSON
 
-cargo run --locked -- --window picker --script "$scratch/airpods.json" --at 1.05 --size 360x650 \
+"${picker[@]}" --window picker --script "$scratch/airpods.json" --at 1.05 --size 360x650 \
   --tree "$scratch/airpods-result.json" --tree-at 0.40
 
 jq -e '
@@ -44,7 +49,7 @@ cat > "$scratch/drag.json" <<'JSON'
 ]}
 JSON
 
-cargo run --locked -- --window picker --script "$scratch/drag.json" --at 2.40 --size 360x600 \
+"${picker[@]}" --window picker --script "$scratch/drag.json" --at 2.40 --size 360x600 \
   --tree "$scratch/drag-result.json" --tree-at 0.50,1.15,1.35,1.90
 
 jq -e '
@@ -82,7 +87,7 @@ cat > "$scratch/keys.json" <<'JSON'
 ]}
 JSON
 
-cargo run --locked -- --window picker --script "$scratch/keys.json" --at 2.45 --size 360x550 \
+"${picker[@]}" --window picker --script "$scratch/keys.json" --at 2.45 --size 360x550 \
   --tree "$scratch/picker.json" --tree-at 1.00,1.20 --snap "$scratch/picker.png"
 
 jq -e -s '
@@ -114,7 +119,7 @@ cat > "$scratch/visibility.json" <<'JSON'
 ]}
 JSON
 
-cargo run --locked -- --window picker --script "$scratch/visibility.json" --at 2.55 --size 360x800 \
+"${picker[@]}" --window picker --script "$scratch/visibility.json" --at 2.55 --size 360x800 \
   --tree "$scratch/visibility-result.json" --tree-at 1.45
 
 jq -e '
@@ -140,7 +145,7 @@ cat > "$scratch/volume.json" <<'JSON'
 ]}
 JSON
 
-cargo run --locked -- --window picker --script "$scratch/volume.json" --at 0.90 \
+"${picker[@]}" --window picker --script "$scratch/volume.json" --at 0.90 \
   --tree "$scratch/volume-result.json" --tree-at 0.40
 
 jq -e 'any(.elements[]; .key == "volume-slider" and .role == "slider") and
@@ -148,7 +153,7 @@ jq -e 'any(.elements[]; .key == "volume-slider" and .role == "slider") and
 jq -e 'any(.elements[]; .text == "69%") and
        any(.elements[]; .key == "mute" and .label == "Unmute selected device")' "$scratch/volume-result.json"
 
-cargo run --locked -- --window activity --tree "$scratch/activity.json" --snap "$scratch/activity.png"
+"${picker[@]}" --window activity --tree "$scratch/activity.json" --snap "$scratch/activity.png"
 jq -e '
   [.elements[].text] | (index("MICROPHONE IN USE") != null) and (index("USB Audio Interface") != null)
 ' "$scratch/activity.json"

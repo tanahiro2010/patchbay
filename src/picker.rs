@@ -14,6 +14,7 @@ pub const DEVICE_LIST: &str = "devices-scroll";
 
 pub struct Picker {
     handle: Option<AppHandle<Self>>,
+    live_audio: bool,
     tray: Weak<Tray>,
     devices: Vec<Device>,
     pub selected: usize,
@@ -36,6 +37,7 @@ impl Picker {
         };
         let mut picker = Self {
             handle: Some(handle),
+            live_audio: true,
             priorities,
             alerts,
             ..Self::empty()
@@ -51,6 +53,7 @@ impl Picker {
     fn empty() -> Self {
         Self {
             handle: None,
+            live_audio: false,
             tray: Weak::new(),
             devices: Vec::new(),
             selected: 0,
@@ -93,6 +96,13 @@ impl Picker {
         };
         picker.update_controls();
         picker
+    }
+
+    pub fn fixture(handle: AppHandle<Self>) -> Self {
+        Self {
+            handle: Some(handle),
+            ..Self::preview()
+        }
     }
 
     pub fn devices(&self) -> &[Device] {
@@ -172,7 +182,7 @@ impl Picker {
 
     pub fn open_at(&mut self, tx: &mut Tx, click: Option<crate::tray_anchor::ClickPoint>) {
         self.problem = None;
-        if self.handle.is_some() {
+        if self.live_audio {
             self.refresh(true);
         }
         self.selected = self
@@ -311,7 +321,7 @@ impl Picker {
         if device.active {
             return;
         }
-        if self.handle.is_some()
+        if self.live_audio
             && let Err(error) = audio::select(device)
         {
             self.problem = Some(error);
@@ -407,7 +417,7 @@ impl Picker {
     }
 
     fn save(&mut self, priorities: Priorities) -> bool {
-        if self.handle.is_some()
+        if self.live_audio
             && let Err(error) = priorities.save()
         {
             self.problem = Some(error);
@@ -429,7 +439,7 @@ impl Picker {
         let Some(device) = devices.get(index) else {
             return;
         };
-        if self.handle.is_some() {
+        if self.live_audio {
             if let Err(error) = audio::select(device) {
                 self.problem = Some(error);
                 return;
@@ -442,10 +452,7 @@ impl Picker {
     }
 
     fn update_controls(&mut self) {
-        self.controls = match (
-            self.handle.is_some(),
-            self.visible_devices().get(self.selected),
-        ) {
+        self.controls = match (self.live_audio, self.visible_devices().get(self.selected)) {
             (true, Some(device)) => audio::controls(device),
             (false, Some(_)) => audio::Controls {
                 volume: Some(0.65),
@@ -473,7 +480,7 @@ impl Picker {
         if !value.is_finite() || value == current {
             return;
         }
-        if self.handle.is_none() {
+        if !self.live_audio {
             self.controls.volume = Some(value);
             return;
         }
@@ -487,7 +494,7 @@ impl Picker {
         let Some(muted) = self.controls.muted else {
             return;
         };
-        if self.handle.is_none() {
+        if !self.live_audio {
             self.controls.muted = Some(!muted);
             return;
         }
