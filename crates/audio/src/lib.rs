@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub mod airpods;
 mod bluetooth;
 
-pub use bluetooth::{
-    BluetoothDevice, address_from_audio_uid, disconnect, paired_devices, reconnect,
+pub use bluetooth::{disconnect, paired_devices, reconnect};
+pub use device_switcher_types::{
+    ActiveRoute, BluetoothDevice, Control, Controls, Device, Direction, address_from_audio_uid,
 };
 
 type AudioObjectId = u32;
@@ -159,20 +160,12 @@ unsafe extern "C" {
     fn CFRelease(value: *const c_void);
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Direction {
-    Output,
-    Input,
+trait CoreAudioDirection {
+    fn scope(self) -> AudioObjectPropertyScope;
+    fn default_property(self) -> AudioObjectPropertySelector;
 }
 
-impl Direction {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Output => "Output",
-            Self::Input => "Input",
-        }
-    }
-
+impl CoreAudioDirection for Direction {
     fn scope(self) -> AudioObjectPropertyScope {
         match self {
             Self::Output => SCOPE_OUTPUT,
@@ -186,35 +179,6 @@ impl Direction {
             Self::Input => PROPERTY_DEFAULT_INPUT,
         }
     }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Device {
-    pub id: u32,
-    pub uid: String,
-    pub name: String,
-    pub direction: Direction,
-    pub active: bool,
-    pub available: bool,
-    pub can_be_default: bool,
-    pub bluetooth: bool,
-    pub built_in: bool,
-    pub supports_stereo_hfp: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ActiveRoute {
-    pub id: u32,
-    pub name: String,
-    pub direction: Direction,
-}
-
-pub use device_switcher_display::Control;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Controls {
-    pub volume: Control<f32>,
-    pub muted: Control<bool>,
 }
 
 #[derive(Debug)]

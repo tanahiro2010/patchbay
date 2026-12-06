@@ -42,6 +42,7 @@ let
     {
       name = "hardware";
       crates = [
+        "types"
         "audio"
         "display"
       ];

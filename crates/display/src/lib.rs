@@ -15,30 +15,7 @@ static MAXIMA: LazyLock<Mutex<Maxima>> = LazyLock::new(|| Mutex::new(Maxima::def
 static AUDIO_LEVELS: LazyLock<Mutex<RememberedAudio>> = LazyLock::new(Mutex::default);
 static WRITE_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Control<T> {
-    #[default]
-    Unavailable,
-    Unknown,
-    Known(T),
-}
-
-impl<T> Control<T> {
-    pub fn available(value: Option<T>) -> Self {
-        value.map_or(Self::Unknown, Self::Known)
-    }
-
-    pub fn is_available(&self) -> bool {
-        !matches!(self, Self::Unavailable)
-    }
-
-    pub fn value(self) -> Option<T> {
-        match self {
-            Self::Known(value) => Some(value),
-            Self::Unknown | Self::Unavailable => None,
-        }
-    }
-}
+pub use device_switcher_types::Control;
 
 pub fn load_audio_levels(path: PathBuf) {
     if let Ok(mut levels) = AUDIO_LEVELS.lock() {

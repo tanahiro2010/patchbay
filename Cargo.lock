@@ -710,16 +710,22 @@ name = "device-switcher-audio"
 version = "0.0.0"
 dependencies = [
  "device-switcher-display",
+ "device-switcher-types",
 ]
 
 [[package]]
 name = "device-switcher-display"
 version = "0.0.0"
 dependencies = [
+ "device-switcher-types",
  "serde",
  "serde_json",
  "tempfile",
 ]
+
+[[package]]
+name = "device-switcher-types"
+version = "0.0.0"
 
 [[package]]
 name = "dispatch"
