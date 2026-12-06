@@ -16,7 +16,8 @@ serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 device-switcher-callback = { path = "../callback" }
-objc2-core-foundation = { workspace = true, features = ["CFArray", "CFDictionary", "CFString", "CFNumber", "CFUUID"] }
+objc2-core-foundation = { workspace = true, features = ["CFArray", "CFDictionary", "CFString", "CFNumber", "CFUUID", "CFRunLoop"] }
+objc2-io-kit = { workspace = true, features = ["libc", "graphics", "pwr_mgt"] }
 objc2-core-graphics = { workspace = true, features = ["CGDirectDisplay", "CGDisplayConfiguration", "CGError", "libc"] }
 
 [dev-dependencies]

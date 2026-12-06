@@ -541,6 +541,16 @@ fn executable() -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 mod builtin {
+    use objc2_core_foundation::{
+        CFBoolean, CFRunLoop, CFRunLoopSource, CFString, CFType, kCFRunLoopCommonModes,
+    };
+    use objc2_io_kit::{
+        IODisplayCreateInfoDictionary, IONotificationPort, IOObjectRelease,
+        IORegistryEntryCreateCFProperty, IOServiceAddInterestNotification,
+        IOServiceGetMatchingService, IOServiceMatching, io_object_t, io_service_t,
+        kIODisplayOnlyPreferredName, kIOPMMessageClamshellStateChange,
+    };
+
     use device_switcher_callback::{self as callback, Unregister};
     use objc2_core_foundation::{CFArray, CFDictionary, CFRetained, CFUUID, kCFBooleanTrue};
     use objc2_core_graphics::{
@@ -552,97 +562,30 @@ mod builtin {
         CGDisplayRemoveReconfigurationCallback, CGError, CGGetOnlineDisplayList, CGMainDisplayID,
         kCGDisplayShowDuplicateLowResolutionModes,
     };
-    use std::ffi::{CStr, c_char, c_void};
+    use std::ffi::{c_char, c_void};
     use std::ptr::{self, NonNull};
     use std::sync::OnceLock;
 
     use super::modes::{self, ModeInfo, ModeList, ModeTarget, Resolution};
     use super::{Display, Screen, cg_error, disambiguate_screen_names};
 
-    type CfIndex = isize;
-    type CfStringRef = *const c_void;
-    type CfDictionaryRef = *const c_void;
     type GetBrightness = unsafe extern "C" fn(DisplayId, *mut f32) -> i32;
     type SetBrightness = unsafe extern "C" fn(DisplayId, f32) -> i32;
     type CanChangeBrightness = unsafe extern "C" fn(DisplayId) -> bool;
 
     const MAX_DISPLAYS: u32 = 32;
     const RTLD_LAZY: i32 = 1;
-    const UTF8_ENCODING: u32 = 0x0800_0100;
-    // kIOPMMessageClamshellStateChange, from IOKit/pwr_mgt/IOPM.h.
-    const CLAMSHELL_STATE_CHANGED: u32 = (0x38 << 26) | (13 << 14) | 0x100;
-
-    type InterestCallback = unsafe extern "C" fn(*mut c_void, u32, u32, *mut c_void);
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
         // The deprecated framebuffer lookup is absent from the generated bindings.
-        fn CGDisplayIOServicePort(display: DisplayId) -> u32;
+        fn CGDisplayIOServicePort(display: DisplayId) -> io_service_t;
     }
 
     #[link(name = "ColorSync", kind = "framework")]
     unsafe extern "C" {
         // ColorSync can return NULL for a removed display; the generated binding requires a UUID.
         fn CGDisplayCreateUUIDFromDisplayID(display: DisplayId) -> *mut CFUUID;
-    }
-
-    #[link(name = "CoreFoundation", kind = "framework")]
-    unsafe extern "C" {
-        static kCFRunLoopCommonModes: CfStringRef;
-        fn CFRunLoopGetMain() -> *mut c_void;
-        fn CFRunLoopAddSource(run_loop: *mut c_void, source: *mut c_void, mode: CfStringRef);
-        fn CFRunLoopRemoveSource(run_loop: *mut c_void, source: *mut c_void, mode: CfStringRef);
-        fn CFStringGetLength(string: CfStringRef) -> CfIndex;
-        fn CFStringGetMaximumSizeForEncoding(length: CfIndex, encoding: u32) -> CfIndex;
-        fn CFStringGetCString(
-            string: CfStringRef,
-            buffer: *mut c_char,
-            buffer_size: CfIndex,
-            encoding: u32,
-        ) -> bool;
-        fn CFStringCreateWithCString(
-            allocator: *const c_void,
-            string: *const c_char,
-            encoding: u32,
-        ) -> CfStringRef;
-        fn CFGetTypeID(value: *const c_void) -> usize;
-        fn CFBooleanGetTypeID() -> usize;
-        fn CFBooleanGetValue(value: *const c_void) -> bool;
-        fn CFStringGetTypeID() -> usize;
-        fn CFDictionaryGetTypeID() -> usize;
-        fn CFDictionaryGetValue(dictionary: CfDictionaryRef, key: *const c_void) -> *const c_void;
-        fn CFDictionaryGetCount(dictionary: CfDictionaryRef) -> CfIndex;
-        fn CFDictionaryGetKeysAndValues(
-            dictionary: CfDictionaryRef,
-            keys: *mut *const c_void,
-            values: *mut *const c_void,
-        );
-        fn CFRelease(value: *const c_void);
-    }
-
-    #[link(name = "IOKit", kind = "framework")]
-    unsafe extern "C" {
-        fn IODisplayCreateInfoDictionary(framebuffer: u32, options: u32) -> CfDictionaryRef;
-        fn IOServiceMatching(name: *const c_char) -> CfDictionaryRef;
-        fn IOServiceGetMatchingService(port: u32, matching: CfDictionaryRef) -> u32;
-        fn IORegistryEntryCreateCFProperty(
-            entry: u32,
-            key: CfStringRef,
-            allocator: *const c_void,
-            options: u32,
-        ) -> *const c_void;
-        fn IOObjectRelease(object: u32) -> i32;
-        fn IONotificationPortCreate(port: u32) -> *mut c_void;
-        fn IONotificationPortDestroy(port: *mut c_void);
-        fn IONotificationPortGetRunLoopSource(port: *mut c_void) -> *mut c_void;
-        fn IOServiceAddInterestNotification(
-            port: *mut c_void,
-            service: u32,
-            interest: *const c_char,
-            callback: InterestCallback,
-            context: *mut c_void,
-            notification: *mut u32,
-        ) -> i32;
     }
 
     #[link(name = "System")]
@@ -706,87 +649,97 @@ mod builtin {
         });
     }
 
+    struct IoObject(std::num::NonZero<io_object_t>);
+
+    impl Drop for IoObject {
+        fn drop(&mut self) {
+            IOObjectRelease(self.0.get());
+        }
+    }
+
+    struct NotificationPort(NonNull<IONotificationPort>);
+
+    impl Drop for NotificationPort {
+        fn drop(&mut self) {
+            unsafe { IONotificationPort::destroy(self.0.as_ptr()) };
+        }
+    }
+
+    struct LidNotification {
+        run_loop: CFRetained<CFRunLoop>,
+        source: CFRetained<CFRunLoopSource>,
+        _notification: Option<IoObject>,
+        _port: NotificationPort,
+    }
+
+    impl Unregister for LidNotification {
+        fn unregister(self, _: *mut c_void) {
+            self.run_loop
+                .remove_source(Some(&self.source), unsafe { kCFRunLoopCommonModes });
+        }
+    }
+
+    type LidHandler = Box<dyn Fn() + Send + Sync>;
     pub struct LidWatcher {
-        port: *mut c_void,
-        source: *mut c_void,
-        notification: u32,
-        _callback: Box<Box<dyn Fn()>>,
+        _registration: callback::Registration<LidHandler, LidNotification>,
     }
 
     impl LidWatcher {
-        pub fn new(on_change: impl Fn() + 'static) -> Result<Self, String> {
-            let mut callback: Box<Box<dyn Fn()>> = Box::new(Box::new(on_change));
-            unsafe {
-                let service = power_service();
-                if service == 0 {
-                    return Err("IOPMrootDomain is unavailable".to_owned());
-                }
-                let port = IONotificationPortCreate(0);
-                if port.is_null() {
-                    IOObjectRelease(service);
-                    return Err("Could not allocate the lid notification port".to_owned());
-                }
-                let source = IONotificationPortGetRunLoopSource(port);
-                let mut notification = 0;
-                let status = IOServiceAddInterestNotification(
-                    port,
-                    service,
-                    c"IOGeneralInterest".as_ptr(),
-                    clamshell_changed,
-                    std::ptr::from_mut(callback.as_mut()).cast(),
-                    &mut notification,
+        pub fn new(on_change: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
+            let handler: LidHandler = Box::new(on_change);
+            let registration = callback::register(handler, |info| -> Result<_, String> {
+                let service = power_service().ok_or("IOPMrootDomain is unavailable")?;
+                let port = NotificationPort(
+                    NonNull::new(IONotificationPort::create(0))
+                        .ok_or("Could not allocate the lid notification port")?,
                 );
-                IOObjectRelease(service);
-                if status != 0 || source.is_null() {
-                    if notification != 0 {
-                        IOObjectRelease(notification);
-                    }
-                    IONotificationPortDestroy(port);
-                    return Err(format!(
-                        "Could not watch the MacBook lid (IOKit status {status})"
-                    ));
-                }
-                CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
-                Ok(Self {
-                    port,
+                let run_loop = CFRunLoop::main().ok_or("The main run loop is unavailable")?;
+                let source = unsafe { IONotificationPort::run_loop_source(port.0.as_ptr()) };
+                let mut notification = 0;
+                let status = unsafe {
+                    IOServiceAddInterestNotification(
+                        port.0.as_ptr(),
+                        service.0.get(),
+                        objc2_io_kit::kIOGeneralInterest.as_ptr().cast_mut().cast(),
+                        Some(clamshell_changed),
+                        info,
+                        &mut notification,
+                    )
+                };
+                let notification = std::num::NonZero::new(notification).map(IoObject);
+                let source = source.filter(|_| status == 0).ok_or_else(|| {
+                    format!("Could not watch the MacBook lid (IOKit status {status})")
+                })?;
+                run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
+                Ok(LidNotification {
+                    run_loop,
                     source,
-                    notification,
-                    _callback: callback,
+                    _notification: notification,
+                    _port: port,
                 })
-            }
+            })?;
+            Ok(Self {
+                _registration: registration,
+            })
         }
     }
 
-    impl Drop for LidWatcher {
-        fn drop(&mut self) {
-            unsafe {
-                CFRunLoopRemoveSource(CFRunLoopGetMain(), self.source, kCFRunLoopCommonModes);
-                IOObjectRelease(self.notification);
-                IONotificationPortDestroy(self.port);
-            }
-        }
-    }
-
-    unsafe extern "C" fn clamshell_changed(
-        context: *mut c_void,
-        _service: u32,
+    unsafe extern "C-unwind" fn clamshell_changed(
+        info: *mut c_void,
+        _: io_service_t,
         message: u32,
-        _argument: *mut c_void,
+        _: *mut c_void,
     ) {
-        if message == CLAMSHELL_STATE_CHANGED {
-            let callback = unsafe { &*context.cast::<Box<dyn Fn()>>() };
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(callback));
+        if message == kIOPMMessageClamshellStateChange {
+            let _ = callback::dispatch(info, |handler: &LidHandler| handler());
         }
     }
 
-    fn power_service() -> u32 {
-        unsafe {
-            let matching = IOServiceMatching(c"IOPMrootDomain".as_ptr());
-            if matching.is_null() {
-                return 0;
-            }
-            IOServiceGetMatchingService(0, matching)
-        }
+    fn power_service() -> Option<IoObject> {
+        let matching = unsafe { IOServiceMatching(c"IOPMrootDomain".as_ptr()) }?;
+        let service =
+            unsafe { IOServiceGetMatchingService(0, Some(CFRetained::cast_unchecked(matching))) };
+        std::num::NonZero::new(service).map(IoObject)
     }
 
     pub fn active_display_ids() -> Vec<DisplayId> {
@@ -979,102 +932,40 @@ mod builtin {
     }
 
     pub fn lid_is_closed() -> bool {
-        unsafe {
-            let service = power_service();
-            if service == 0 {
-                return false;
-            }
-            let key = CFStringCreateWithCString(
-                std::ptr::null(),
-                c"AppleClamshellState".as_ptr(),
-                UTF8_ENCODING,
-            );
-            if key.is_null() {
-                IOObjectRelease(service);
-                return false;
-            }
-            let value = IORegistryEntryCreateCFProperty(service, key, std::ptr::null(), 0);
-            IOObjectRelease(service);
-            CFRelease(key);
-            if value.is_null() {
-                return false;
-            }
-            let closed = CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue(value);
-            CFRelease(value);
-            closed
-        }
+        let Some(service) = power_service() else {
+            return false;
+        };
+        let value = unsafe {
+            IORegistryEntryCreateCFProperty(
+                service.0.get(),
+                Some(&CFString::from_str("AppleClamshellState")),
+                None,
+                0,
+            )
+        };
+        value
+            .as_deref()
+            .and_then(CFType::downcast_ref::<CFBoolean>)
+            .is_some_and(CFBoolean::value)
     }
 
     fn display_product_name(id: DisplayId) -> Option<String> {
-        let info =
-            unsafe { IODisplayCreateInfoDictionary(CGDisplayIOServicePort(id), 0x0000_0200) };
-        if info.is_null() {
-            return None;
+        let info = IODisplayCreateInfoDictionary(
+            unsafe { CGDisplayIOServicePort(id) },
+            kIODisplayOnlyPreferredName,
+        )?;
+        let info = unsafe { info.cast_unchecked::<CFString, CFType>() };
+        let product = info.get(&CFString::from_str("DisplayProductName"))?;
+        if let Some(name) = product.downcast_ref::<CFString>() {
+            return Some(name.to_string());
         }
-        let key = unsafe {
-            CFStringCreateWithCString(
-                std::ptr::null(),
-                c"DisplayProductName".as_ptr(),
-                UTF8_ENCODING,
-            )
-        };
-        if key.is_null() {
-            unsafe { CFRelease(info) };
-            return None;
-        }
-        let product_names = unsafe { CFDictionaryGetValue(info, key) };
-        let name = if !product_names.is_null()
-            && unsafe { CFGetTypeID(product_names) == CFStringGetTypeID() }
-        {
-            cf_string_to_rust(product_names)
-        } else if !product_names.is_null()
-            && unsafe { CFGetTypeID(product_names) == CFDictionaryGetTypeID() }
-        {
-            let count = unsafe { CFDictionaryGetCount(product_names) };
-            let mut values = vec![std::ptr::null(); count.max(0) as usize];
-            unsafe {
-                CFDictionaryGetKeysAndValues(
-                    product_names,
-                    std::ptr::null_mut(),
-                    values.as_mut_ptr(),
-                )
-            };
-            values
-                .into_iter()
-                .find(|value| {
-                    !value.is_null() && unsafe { CFGetTypeID(*value) == CFStringGetTypeID() }
-                })
-                .and_then(cf_string_to_rust)
-        } else {
-            None
-        };
-        unsafe {
-            CFRelease(key);
-            CFRelease(info);
-        }
-        name
-    }
-
-    fn cf_string_to_rust(string: CfStringRef) -> Option<String> {
-        let length = unsafe { CFStringGetLength(string) };
-        let maximum_size = unsafe { CFStringGetMaximumSizeForEncoding(length, UTF8_ENCODING) };
-        if maximum_size < 0 {
-            return None;
-        }
-        let mut buffer = vec![0_u8; maximum_size as usize + 1];
-        let converted = unsafe {
-            CFStringGetCString(
-                string,
-                buffer.as_mut_ptr().cast(),
-                buffer.len() as CfIndex,
-                UTF8_ENCODING,
-            )
-        };
-        converted.then(|| {
-            unsafe { CStr::from_ptr(buffer.as_ptr().cast()) }
-                .to_string_lossy()
-                .into_owned()
-        })
+        let names = product.downcast_ref::<CFDictionary>()?;
+        let names = unsafe { names.cast_unchecked::<CFType, CFType>() };
+        names
+            .to_vecs()
+            .1
+            .into_iter()
+            .find_map(|value| value.downcast_ref::<CFString>().map(ToString::to_string))
     }
 
     pub fn brightness(id: DisplayId) -> Option<f32> {
