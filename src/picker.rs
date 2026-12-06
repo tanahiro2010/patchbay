@@ -1628,14 +1628,17 @@ impl Picker {
             .controlled_device(Direction::Output)
             .filter(|device| device.uid == FIXTURE_DDC_OUTPUT)
             .cloned();
-        let gate = (self.priorities.hardware_keys && self.fixture_trusted).then(|| Gate {
-            volume: device
+        let gate = (self.priorities.hardware_keys && self.fixture_trusted).then(|| {
+            let volume = device
                 .as_ref()
                 .filter(|_| controls.volume.is_some())
-                .map(|device| device.id),
-            mute: controls.muted.is_some(),
-            displays: FIXTURE_DISPLAYS.iter().map(|(id, _)| *id).collect(),
-            main_display: FIXTURE_DISPLAYS[0].0,
+                .map(|device| device.id);
+            Gate {
+                volume,
+                mute: volume.is_some() && controls.muted.is_some(),
+                displays: FIXTURE_DISPLAYS.iter().map(|(id, _)| *id).collect(),
+                main_display: FIXTURE_DISPLAYS[0].0,
+            }
         });
         let step = match mods {
             Mods { cmd: true, .. }

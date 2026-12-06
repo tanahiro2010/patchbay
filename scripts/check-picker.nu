@@ -251,10 +251,11 @@ def check-redesign [picker: list<string>, dir: path] {
     assert equal (a11y-element $trusted volume-slider-Output).value '69%'
     assert (state-is $muted 'Mute Output' checked)
 
-    let native = render $picker $dir hardware-keys-native --at 1.80 --size 360x900
+    let native = render $picker $dir hardware-keys-native --at 2.00 --size 360x900
     assert (current $native $AIRPODS)
     assert (not (has-key $native hardware-keys-permission))
     assert equal (a11y-element $native volume-slider-Output).value '65%'
+    assert (state-is $native 'Mute Output' unchecked)
 
     let brightened = render $picker $dir hardware-keys-brightness --at 1.70 --size 360x900
     assert equal (a11y-element $brightened brightness-studio).value '69%'
