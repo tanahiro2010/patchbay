@@ -40,7 +40,10 @@ fn version_label() -> String {
     }
 }
 fn main() {
-    let fixture = std::env::args().any(|argument| argument == "--fixture-audio");
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let fixture = args.iter().any(|argument| argument == "--fixture-audio");
+    // Rune skips process arguments in release builds without tooling.
+    let headless = rune::tooling::Args::parse_from(args.clone()).headless();
     let picker = App::new(AppSpec {
         on_key: Some(Picker::key),
         scenes: &[
@@ -92,9 +95,9 @@ fn main() {
             .level(25),
     );
 
-    if rune::tooling::is_headless() {
+    if headless {
         let popup = popup.init(activity::Popup::preview);
-        rune::run_windows(|_| -> [AnyWindowSpec; 2] {
+        rune::run_windows_with_args(RunOptions::default(), args, |_| -> [AnyWindowSpec; 2] {
             [
                 WindowSpec::from_app("picker", picker)
                     .configured_options(picker_options)
