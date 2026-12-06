@@ -161,13 +161,6 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
                     Picker::toggle_output_alert,
                 ))
                 .child(switch(
-                    "camera-popups",
-                    "Camera activity",
-                    picker.priorities.notify_camera,
-                    palette,
-                    Picker::toggle_camera_alert,
-                ))
-                .child(switch(
                     "airpods-stereo",
                     "AirPods Stereo HFP (experimental)",
                     picker.priorities.stereo_hfp,

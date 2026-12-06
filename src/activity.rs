@@ -12,14 +12,12 @@ use rune::{AppHandle, Cx, El, SystemMaterial, Transition, Tray, col, el, row};
 
 use crate::audio::airpods::{Status, StereoHfp};
 use crate::audio::{self, ActiveRoute, Direction};
-use crate::camera;
 use crate::picker::Picker;
 use crate::view::{Palette, label, waveform};
 
 pub const WIDTH: f32 = 310.0;
 pub const MIC_ALERT: u8 = 1;
 pub const OUTPUT_ALERT: u8 = 2;
-pub const CAMERA_ALERT: u8 = 4;
 pub const STEREO_HFP: u8 = 8;
 const SAMPLE: Duration = Duration::from_millis(500);
 const POPUP_DURATION: Duration = Duration::from_secs(4);
@@ -28,7 +26,6 @@ const POPUP_DURATION: Duration = Duration::from_secs(4);
 pub struct Popup {
     input: String,
     output: String,
-    camera: String,
     sequence: u64,
 }
 
@@ -76,7 +73,6 @@ pub fn view(popup: &Popup, cx: &mut Cx<Popup>) -> El {
     for (title, devices) in [
         ("MICROPHONE IN USE", &popup.input),
         ("AUDIO OUTPUT IN USE", &popup.output),
-        ("CAMERA IN USE", &popup.camera),
     ] {
         if devices.is_empty() {
             continue;
@@ -117,9 +113,7 @@ impl Monitor {
             .spawn(move || {
                 let mut previous = Vec::new();
                 let mut expires = None;
-                let mut cameras = Vec::new();
                 let mut audio_error = None;
-                let mut camera_error = None;
                 let mut sequence = 0;
                 let mut stereo = StereoHfp::new();
                 let mut previous_stereo_status = None;
@@ -135,38 +129,23 @@ impl Monitor {
                         previous_stereo_status = stereo_status.clone();
                         picker.update(move |picker, _| picker.airpods_status = stereo_status);
                     }
-                    let mut pending = None;
-                    if enabled & (MIC_ALERT | OUTPUT_ALERT) == 0 {
+                    let pending = if enabled & (MIC_ALERT | OUTPUT_ALERT) == 0 {
                         previous.clear();
+                        None
                     } else {
-                        if let Some(routes) = report(
+                        report(
                             audio::active_routes(
                                 enabled & MIC_ALERT != 0,
                                 enabled & OUTPUT_ALERT != 0,
                             ),
                             &mut audio_error,
-                            "Audio activity",
-                        ) {
-                            pending = activity_change(&previous, &routes);
+                        )
+                        .and_then(|routes| {
+                            let pending = activity_change(&previous, &routes);
                             previous = routes;
-                        }
-                    }
-                    if enabled & CAMERA_ALERT == 0 {
-                        cameras.clear();
-                    } else if let Some(active) = report(
-                        camera::active_cameras(),
-                        &mut camera_error,
-                        "Camera activity",
-                    ) {
-                        if active.iter().any(|camera| !cameras.contains(&camera.id)) {
-                            pending.get_or_insert_with(Popup::default).camera = active
-                                .iter()
-                                .map(|camera| camera.name.as_str())
-                                .collect::<Vec<_>>()
-                                .join(" · ");
-                        }
-                        cameras = active.into_iter().map(|camera| camera.id).collect();
-                    }
+                            pending
+                        })
+                    };
                     if let Some(mut payload) = pending {
                         sequence += 1;
                         payload.sequence = sequence;
@@ -193,7 +172,7 @@ impl Monitor {
     }
 }
 
-fn report<T>(result: Result<T, String>, previous: &mut Option<String>, source: &str) -> Option<T> {
+fn report<T>(result: Result<T, String>, previous: &mut Option<String>) -> Option<T> {
     match result {
         Ok(value) => {
             *previous = None;
@@ -201,7 +180,7 @@ fn report<T>(result: Result<T, String>, previous: &mut Option<String>, source: &
         }
         Err(error) => {
             if previous.as_ref() != Some(&error) {
-                eprintln!("{source} unavailable: {error}");
+                eprintln!("Audio activity unavailable: {error}");
                 *previous = Some(error);
             }
             None

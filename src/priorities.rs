@@ -16,7 +16,6 @@ pub struct Priorities {
     #[serde(default = "default_notify_input")]
     pub notify_input: bool,
     pub notify_output: bool,
-    pub notify_camera: bool,
     pub stereo_hfp: bool,
     output: Vec<String>,
     input: Vec<String>,
@@ -28,7 +27,6 @@ impl Default for Priorities {
             automatic: false,
             notify_input: true,
             notify_output: false,
-            notify_camera: false,
             stereo_hfp: false,
             output: Vec::new(),
             input: Vec::new(),

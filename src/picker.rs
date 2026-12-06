@@ -5,7 +5,7 @@ use std::sync::{
 
 use rune::{AppHandle, Key, KeyEvent, TextEdit, Tray, Tx};
 
-use crate::activity::{CAMERA_ALERT, MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
+use crate::activity::{MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 use crate::audio::{self, Device, Direction};
 use crate::priorities::Priorities;
 
@@ -292,12 +292,6 @@ impl Picker {
         self.save(priorities);
     }
 
-    pub fn toggle_camera_alert(&mut self) {
-        let mut priorities = self.priorities.clone();
-        priorities.notify_camera = !priorities.notify_camera;
-        self.save(priorities);
-    }
-
     pub fn toggle_stereo_hfp(&mut self) {
         let mut priorities = self.priorities.clone();
         priorities.stereo_hfp = !priorities.stereo_hfp;
@@ -310,7 +304,6 @@ impl Picker {
         let bits = [
             (self.priorities.notify_input, MIC_ALERT),
             (self.priorities.notify_output, OUTPUT_ALERT),
-            (self.priorities.notify_camera, CAMERA_ALERT),
             (self.priorities.stereo_hfp, STEREO_HFP),
         ]
         .into_iter()

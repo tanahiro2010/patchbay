@@ -1,6 +1,6 @@
 # Device Switcher
 
-A keyboard-first macOS menu bar app for switching audio devices and seeing which hardware is actually in use. Built in Rust with [Rune](https://github.com/anomalyco/rune), CoreAudio and CoreMediaIO.
+A keyboard-first macOS menu bar app for switching audio devices and seeing which hardware is actually in use. Built in Rust with [Rune](https://github.com/anomalyco/rune) and CoreAudio.
 
 ![Device Switcher with the output and input lists stacked vertically](media/picker.png)
 
@@ -27,13 +27,9 @@ Expand **Settings** below the device lists for the toggles. Turn **Auto-switch b
 
 ![The Settings accordion expanded, with toggles for device activity](media/settings.png)
 
-**Microphone activity** is on by default. **Audio output activity** and **Camera activity** are optional. A brief popup appears under the menu bar icon when a device starts being used. Audio alerts use the active process routes reported by CoreAudio. The app reads activity metadata without opening capture streams.
+**Microphone activity** is on by default. **Audio output activity** is optional. A brief popup appears under the menu bar icon when a device starts being used. Audio alerts use the active process routes reported by CoreAudio. The app reads activity metadata without opening capture streams.
 
 ![Microphone activity popup identifying the USB Audio Interface](media/activity.png)
-
-### Camera activity
-
-Turn on **Settings → Camera activity** to see a **CAMERA IN USE** popup when macOS reports that a camera has started running. The popup shows the device name reported by CoreMediaIO, for example **FaceTime HD Camera** or **Logitech BRIO**. Choose which camera to use in the app that opens it.
 
 ### AirPods Stereo HFP
 

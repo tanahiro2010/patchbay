@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, atomic::AtomicU8},
 };
 
-use device_switcher::{audio, camera, priorities};
+use device_switcher::{audio, priorities};
 use picker::Picker;
 use rune::{
     AnyWindowSpec, App, AppSpec, MacWindowOptions, RunOptions, Tray, TrayEvent, TrayIcon, TrayItem,
