@@ -50,12 +50,7 @@ fn version_label() -> String {
     }
 }
 fn configure(picker: Root) -> Root {
-    let interval = if rune::tooling::is_headless() {
-        0.5
-    } else {
-        objc2_app_kit::NSEvent::doubleClickInterval()
-    };
-    picker.configured(version_label(), interval)
+    picker.configured(version_label())
 }
 
 fn main() {

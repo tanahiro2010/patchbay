@@ -37,7 +37,6 @@ fn control_index(direction: Direction) -> usize {
 
 pub struct Model {
     pub version: String,
-    double_click_interval: f64,
     devices: Vec<Device>,
     pub selected: usize,
     pub drop_target: Option<(String, bool)>,
@@ -66,7 +65,6 @@ impl Model {
     fn empty() -> Self {
         Self {
             version: String::new(),
-            double_click_interval: 0.5,
             devices: Vec::new(),
             selected: 0,
             drop_target: None,
@@ -278,9 +276,8 @@ impl Root {
         picker
     }
 
-    pub fn configured(mut self, version: String, double_click_interval: f64) -> Self {
+    pub fn configured(mut self, version: String) -> Self {
         self.model.version = version;
-        self.model.double_click_interval = double_click_interval;
         self
     }
 
@@ -1155,7 +1152,7 @@ impl Model {
         } else {
             tx.ui.push(UiEffect::Focus(DEVICE_LIST.into(), false));
             // Rune also dispatches a single press for each half of a double-click.
-            let deadline = tx.frame.now + self.double_click_interval;
+            let deadline = tx.frame.now + tx.frame.double_click_interval;
             self.pending_selection = Some((key.to_owned(), deadline));
             tx.ui.push(UiEffect::WakeAt(deadline));
         }
@@ -1623,6 +1620,25 @@ mod tests {
                 "stop display"
             ]
         );
+    }
+
+    #[test]
+    fn each_pointer_click_uses_its_frames_double_click_interval() {
+        let mut picker = Root::preview();
+        let key = "device-Output-AirPods Pro";
+        for (now, interval, deadline) in [(1.0, 0.75, 1.75), (2.0, 0.25, 2.25)] {
+            let (_, ui) = picker.dispatch(
+                Msg::SelectAfterClick(key.into()),
+                Frame {
+                    now,
+                    double_click_interval: interval,
+                    pointer: true,
+                    ..Frame::default()
+                },
+            );
+            assert_eq!(picker.model.pending_selection, Some((key.into(), deadline)));
+            assert!(ui.contains(&UiEffect::WakeAt(deadline)));
+        }
     }
 
     #[test]

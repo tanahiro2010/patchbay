@@ -34,6 +34,11 @@ pub fn input(event: &rune::KeyEvent) -> KeyInput {
 pub fn send(picker: &mut Root, tx: &mut Tx, msg: Msg) -> bool {
     let frame = Frame {
         now: tx.clock(),
+        double_click_interval: if rune::tooling::is_headless() {
+            0.5
+        } else {
+            objc2_app_kit::NSEvent::doubleClickInterval()
+        },
         repeat: tx.key_repeat(),
         by_keys: tx.by_keys(),
         focused: tx.focused(),

@@ -18,6 +18,7 @@ pub enum UiEffect {
 #[derive(Default)]
 pub struct Frame<'a> {
     pub now: f64,
+    pub double_click_interval: f64,
     pub by_keys: bool,
     pub repeat: bool,
     pub focused: Option<&'a str>,
