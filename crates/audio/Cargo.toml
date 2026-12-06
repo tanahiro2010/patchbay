@@ -6,5 +6,8 @@ rust-version = "1.100"
 publish = false
 license = "MIT"
 
+[lints]
+workspace = true
+
 [dependencies]
 device-switcher-display = { path = "../display" }

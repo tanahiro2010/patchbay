@@ -28,6 +28,16 @@ let
     else
       baseDeps;
 
+  layerDummySrc = craneLib.mkDummySrc {
+    inherit (commonArgs) src;
+    cleanCargoTomlFilter =
+      path:
+      lib.take 2 path == [
+        "workspace"
+        "lints"
+      ]
+      || craneLib.filters.cargoTomlDefault path;
+  };
   sourceFor =
     files:
     let
@@ -39,7 +49,7 @@ let
       };
     in
     runCommand "source" { } ''
-      cp -R ${dummySrc} "$out"
+      cp -R ${layerDummySrc} "$out"
       chmod -R u+w "$out"
       cp -R ${realSource}/. "$out"
     '';
