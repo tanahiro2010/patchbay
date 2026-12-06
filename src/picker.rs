@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::{
     Arc, Weak,
     atomic::{AtomicBool, AtomicU8, Ordering},
@@ -12,7 +13,7 @@ use crate::activity::{MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 use crate::audio::{self, Device, Direction};
 use crate::bluetooth::{Action, Connections, Status};
 use crate::displays::{self, DisplayPanel};
-use crate::priorities::{Priorities, priority_uid};
+use crate::priorities::{Priorities, PriorityFile, priorities_path, priority_uid};
 
 pub const WIDTH: f32 = 360.0;
 pub const DEVICE_LIST: &str = "audio-devices";
@@ -206,6 +207,7 @@ pub struct Picker {
     pub selected: usize,
     pub drop_target: Option<String>,
     pub priorities: Priorities,
+    pub priority_file: PriorityFile,
     pub problem: Option<String>,
     pub airpods_status: Option<(u32, String)>,
     controls: [ControlSlot; 2],
@@ -223,23 +225,24 @@ pub struct Picker {
 
 impl Picker {
     pub fn new(handle: AppHandle<Self>, alerts: Arc<AtomicU8>) -> Self {
-        let (priorities, problem) = match Priorities::load() {
-            Ok(priorities) => (priorities, None),
-            Err(problem) => (Priorities::default(), Some(problem)),
-        };
         let mut picker = Self {
             handle: Some(handle),
             live_audio: true,
-            priorities,
             alerts,
-            ..Self::empty()
+            ..Self::with_priorities(priorities_path())
         };
         picker.refresh();
         picker.publish_alerts();
-        if problem.is_some() {
-            picker.problem = problem;
-        }
         picker
+    }
+
+    fn with_priorities(path: Result<PathBuf, String>) -> Self {
+        let (priority_file, priorities) = PriorityFile::load(path);
+        Self {
+            priorities,
+            priority_file,
+            ..Self::empty()
+        }
     }
 
     fn empty() -> Self {
@@ -251,6 +254,7 @@ impl Picker {
             selected: 0,
             drop_target: None,
             priorities: Priorities::default(),
+            priority_file: PriorityFile::InMemory,
             problem: None,
             airpods_status: None,
             controls: [ControlSlot::default(), ControlSlot::default()],
@@ -379,7 +383,11 @@ impl Picker {
         let status_changed = self.bluetooth.observe(&devices);
         let mut priorities = self.priorities.clone();
         if priorities.remember_bluetooth(&devices) {
-            self.save(priorities);
+            if self.priority_file.allows_automatic_save() {
+                self.save(priorities);
+            } else {
+                self.priorities = priorities;
+            }
         }
         if self.live_audio
             && let Ok(paired) = audio::paired_devices()
@@ -754,9 +762,7 @@ impl Picker {
     }
 
     fn save(&mut self, priorities: Priorities) -> bool {
-        if self.live_audio
-            && let Err(error) = priorities.save()
-        {
+        if let Err(error) = self.priority_file.save(&priorities) {
             self.problem = Some(error);
             return false;
         }
@@ -1154,6 +1160,53 @@ pub fn device_key(device: &Device) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreadable_priorities_survive_discovery_and_are_preserved_on_explicit_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("priorities.json");
+        let original = br#"{"output":["speakers","headset"]"#;
+        std::fs::write(&path, original).unwrap();
+        let old_backup = dir.path().join("priorities.json.bad-1");
+        std::fs::write(&old_backup, b"older backup").unwrap();
+        let mut picker = Picker::with_priorities(Ok(path.clone()));
+        picker.update_devices(Picker::preview().devices);
+        assert!(picker.priority_file.load_error().is_some());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(dir.path().read_dir().unwrap().count(), 2);
+
+        picker.toggle_compact_rows();
+        assert!(Priorities::load(&path).unwrap().compact_rows);
+        assert!(picker.priority_file.load_error().is_none());
+        assert_eq!(std::fs::read(&old_backup).unwrap(), b"older backup");
+        assert_eq!(
+            std::fs::read(dir.path().join("priorities.json.bad-2")).unwrap(),
+            original
+        );
+        let saved = std::fs::read(&path).unwrap();
+        let mut devices = picker.devices.clone();
+        let headset = devices.iter_mut().find(|device| device.bluetooth).unwrap();
+        headset.name = "Renamed headset".into();
+        picker.update_devices(devices);
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
+        picker.toggle_compact_rows();
+        assert!(!Priorities::load(&path).unwrap().compact_rows);
+        assert_eq!(dir.path().read_dir().unwrap().count(), 3);
+    }
+
+    #[test]
+    fn failed_backup_preserves_the_load_error_and_leaves_settings_unmodified() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("priorities.json");
+        std::fs::create_dir(&path).unwrap();
+        let mut picker = Picker::with_priorities(Ok(path.clone()));
+        picker.toggle_compact_rows();
+        assert!(path.is_dir());
+        assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+        assert!(!picker.priorities.compact_rows);
+        assert!(picker.priority_file.load_error().is_some());
+        assert!(picker.problem.is_some());
+    }
 
     #[test]
     fn restores_first_available_output_when_system_selects_a_lower_priority() {

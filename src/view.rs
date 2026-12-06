@@ -929,6 +929,9 @@ fn audio_section(picker: &Picker, palette: &Palette) -> El {
         palette,
         Picker::toggle_audio,
     ));
+    if let Some(error) = picker.priority_file.load_error() {
+        section = section.child(label(error, 11.0, 600.0, palette.warning));
+    }
     if !picker.audio_open {
         return section;
     }

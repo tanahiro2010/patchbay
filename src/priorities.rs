@@ -9,6 +9,51 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+pub enum PriorityFile {
+    InMemory,
+    Ready(PathBuf),
+    Unavailable(String),
+    LoadFailed { path: PathBuf, error: String },
+    Recovered(PathBuf),
+}
+
+impl PriorityFile {
+    pub fn load(path: Result<PathBuf, String>) -> (Self, Priorities) {
+        let path = match path {
+            Ok(path) => path,
+            Err(error) => return (Self::Unavailable(error), Priorities::default()),
+        };
+        match Priorities::load(&path) {
+            Ok(priorities) => (Self::Ready(path), priorities),
+            Err(error) => (Self::LoadFailed { path, error }, Priorities::default()),
+        }
+    }
+
+    pub fn load_error(&self) -> Option<&str> {
+        match self {
+            Self::LoadFailed { error, .. } | Self::Unavailable(error) => Some(error),
+            _ => None,
+        }
+    }
+
+    pub fn allows_automatic_save(&self) -> bool {
+        matches!(self, Self::Ready(_) | Self::InMemory)
+    }
+
+    pub fn save(&mut self, priorities: &Priorities) -> Result<(), String> {
+        match self {
+            Self::InMemory => Ok(()),
+            Self::Unavailable(error) => Err(error.clone()),
+            Self::Ready(path) | Self::Recovered(path) => priorities.save(path, false),
+            Self::LoadFailed { path, .. } => {
+                priorities.save(path, true)?;
+                *self = Self::Recovered(path.clone());
+                Ok(())
+            }
+        }
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Priorities {
@@ -51,9 +96,8 @@ impl Default for Priorities {
 }
 
 impl Priorities {
-    pub fn load() -> Result<Self, String> {
-        let path = priorities_path()?;
-        let bytes = match fs::read(&path) {
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(Self::default());
@@ -67,8 +111,7 @@ impl Priorities {
             .map_err(|error| format!("Could not parse audio priorities: {error}"))
     }
 
-    pub fn save(&self) -> Result<(), String> {
-        let path = priorities_path()?;
+    fn save(&self, path: &Path, preserve_original: bool) -> Result<(), String> {
         let directory = path
             .parent()
             .ok_or_else(|| "Audio priorities path has no parent directory".to_owned())?;
@@ -77,7 +120,7 @@ impl Priorities {
 
         let bytes = serde_json::to_vec_pretty(self)
             .map_err(|error| format!("Could not serialise audio priorities: {error}"))?;
-        let (mut temporary_file, temporary_path) = create_temporary_file(&path)?;
+        let (mut temporary_file, temporary_path) = create_temporary_file(path)?;
 
         let result = (|| {
             temporary_file
@@ -87,7 +130,10 @@ impl Priorities {
                 .sync_all()
                 .map_err(|error| format!("Could not sync audio priorities: {error}"))?;
             drop(temporary_file);
-            fs::rename(&temporary_path, &path)
+            if preserve_original {
+                preserve_unreadable_file(path)?;
+            }
+            fs::rename(&temporary_path, path)
                 .map_err(|error| format!("Could not replace audio priorities: {error}"))
         })();
 
@@ -227,7 +273,7 @@ impl Priorities {
     }
 }
 
-fn priorities_path() -> Result<PathBuf, String> {
+pub fn priorities_path() -> Result<PathBuf, String> {
     let home = env::var_os("HOME")
         .ok_or_else(|| "Could not locate the home directory for audio priorities".to_owned())?;
     Ok(PathBuf::from(home)
@@ -239,6 +285,24 @@ fn priorities_path() -> Result<PathBuf, String> {
 
 fn default_notify_input() -> bool {
     true
+}
+
+fn preserve_unreadable_file(path: &Path) -> Result<(), String> {
+    for number in 1..=u64::MAX {
+        let backup = path.with_added_extension(format!("bad-{number}"));
+        // A hard link keeps the original intact until the atomic replacement succeeds.
+        match fs::hard_link(path, backup) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!(
+                    "Could not preserve unreadable audio priorities: {error}"
+                ));
+            }
+        }
+    }
+    Err("Could not allocate a backup for unreadable audio priorities".into())
 }
 
 fn create_temporary_file(path: &Path) -> Result<(File, PathBuf), String> {
