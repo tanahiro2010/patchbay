@@ -1,7 +1,7 @@
 #!/usr/bin/env nix
 #! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
 
-use ./bundle.nu [copy-bundle plist-value]
+use ./bundle.nu [copy-bundle stamp-version]
 
 const SETTINGS = path self ../packaging/dmg/settings.py
 const ENTITLEMENTS = path self ../packaging/Entitlements.plist
@@ -24,10 +24,17 @@ def main [
     } else {
         $app | path expand
     }
-    let revision = plist-value $built DeviceSwitcherNightlyRevision
+    let plist = ^/usr/bin/plutil -convert json -o - ($built | path join Contents Info.plist) | from json
+    let revision = $plist.DeviceSwitcherNightlyRevision? | default ''
     if ($channel == nightly) != ($revision != '') {
         error make {msg: $'The app bundle does not match the ($channel) channel'}
     }
+    let build = if $build == null {
+        ^git rev-list --count HEAD | str trim | into int
+    } else {
+        $build
+    }
+    let version = open --raw VERSION | str trim
     let out = $out | path expand
     mkdir $out
     let scratch = mktemp --directory
@@ -36,9 +43,7 @@ def main [
     let dmg = $scratch | path join Device-Switcher-macos-arm64.dmg
     let failure = try {
         copy-bundle $built $bundle
-        if $build != null {
-            ^/usr/bin/plutil -replace CFBundleVersion -string ($build | into string) ($bundle | path join Contents Info.plist)
-        }
+        stamp-version ($bundle | path join Contents Info.plist) $version $build $revision
         let signing = if $identity == '-' { [] } else { [--timestamp --options runtime] }
         ^/usr/bin/codesign --force ...$signing --sign $identity ($bundle | path join Contents Helpers m1ddc)
         ^/usr/bin/codesign --force ...$signing --entitlements $ENTITLEMENTS --sign $identity $bundle

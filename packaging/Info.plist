@@ -13,11 +13,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>@version@</string>
+	<string></string>
 	<key>CFBundleVersion</key>
-	<string>@version@</string>
-	<key>DeviceSwitcherNightlyRevision</key>
-	<string>@nightlyRev@</string>
+	<string></string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>LSUIElement</key>

@@ -23,7 +23,14 @@ const VERSION: &str = include_str!("../VERSION");
 const ID: &str = "com.ryoppippi.audio-switcher";
 
 fn version_label() -> String {
-    match option_env!("DEVICE_SWITCHER_NIGHTLY_REV") {
+    use objc2_foundation::{NSBundle, NSString};
+
+    let revision = NSBundle::mainBundle()
+        .objectForInfoDictionaryKey(&NSString::from_str("DeviceSwitcherNightlyRevision"))
+        .and_then(|value| value.downcast::<NSString>().ok())
+        .map(|value| value.to_string())
+        .filter(|value| !value.is_empty());
+    match revision {
         Some(rev) => format!("Nightly {rev}"),
         None => format!("Version {}", VERSION.trim()),
     }

@@ -13,6 +13,7 @@
   stdenvNoCC,
 }:
 {
+  build ? 0,
   nightlyRev ? null,
   tooling ? false,
 }:
@@ -64,12 +65,7 @@ let
       inherit (artifacts) cargoArtifacts;
       cargoExtraArgs =
         "--locked --package device-switcher" + lib.optionalString tooling " --features rune/tooling";
-      env = {
-        NIX_LDFLAGS = "-dead_strip_dylibs";
-      }
-      // lib.optionalAttrs (nightlyRev != null) {
-        DEVICE_SWITCHER_NIGHTLY_REV = nightlyRev;
-      };
+      env.NIX_LDFLAGS = "-dead_strip_dylibs";
       passthru = artifacts // {
         inherit commonArgs licences;
       };
@@ -94,11 +90,19 @@ let
       '';
   plist = stdenvNoCC.mkDerivation {
     name = "device-switcher-Info.plist";
+    nativeBuildInputs = [ nushell ];
     dontUnpack = true;
     installPhase = ''
-      substitute ${./packaging/Info.plist} "$out" \
-        --subst-var-by version "${version}" \
-        --subst-var-by nightlyRev "${if nightlyRev == null then "" else nightlyRev}"
+      install -m 644 ${./packaging/Info.plist} "$out"
+      nu --no-config-file -c '
+        use ${./scripts/bundle.nu} stamp-version
+        stamp-version $env.out "${version}" ${toString build} "${
+          if nightlyRev == null then "" else nightlyRev
+        }"
+      '
+    ''
+    + lib.optionalString (nightlyRev != null) ''
+      /usr/bin/plutil -insert DeviceSwitcherNightlyRevision -string "${nightlyRev}" "$out"
     '';
   };
   nightlyIcon =

@@ -19,10 +19,11 @@ ci-check:
 
 ci-build:
     nix build --no-link {{ check_prefix }}clippy {{ check_prefix }}tests {{ check_prefix }}hawk {{ check_prefix }}picker
+    nix build --no-link {{ check_prefix }}stable-identity {{ check_prefix }}changelogithub
     nix build .#app
 
 [script("nu", "--no-config-file")]
-bundle-archive out="target/Device-Switcher.app.tar.gz":
+bundle-archive out="target/Device-Switcher.app.tar.gz": build
     def main [out: path] { ^nu --no-config-file scripts/bundle-archive.nu $out }
 
 [script("nu", "--no-config-file")]

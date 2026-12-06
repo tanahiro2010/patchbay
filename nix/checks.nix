@@ -18,7 +18,17 @@
     in
     {
       checks = {
-        inherit (config.packages) app;
+        inherit (config.packages) app app-stable changelogithub;
+        stable-identity =
+          pkgs.runCommand "device-switcher-stable-identity" { nativeBuildInputs = [ pkgs.nushell ]; }
+            ''
+              nu --no-config-file -c '
+                use std/assert
+                let plist = ^/usr/bin/plutil -convert json -o - ${config.packages.app-stable}/Contents/Info.plist | from json
+                assert ("DeviceSwitcherNightlyRevision" not-in ($plist | columns))
+              '
+              touch "$out"
+            '';
         inherit (config.packages.device-switcher) licences;
         picker =
           pkgs.runCommand "device-switcher-picker-fixtures" { nativeBuildInputs = [ pkgs.nushell ]; }
