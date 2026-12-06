@@ -1,6 +1,6 @@
-use super::{ModeInfo, Resolution};
+use super::{ModeInfo, ModeList, Resolution, mode_list};
 
-pub const FIXTURE_ULTRAWIDE: [ModeInfo; 15] = [
+pub(super) const FIXTURE_ULTRAWIDE: [ModeInfo; 15] = [
     mode(21, (1280, 533), (2560, 1066), 120_000, 0x3, true),
     mode(22, (1280, 533), (2560, 1066), 120_000, 0x3, true),
     mode(39, (1536, 640), (3072, 1280), 120_000, 0x3, true),
@@ -18,10 +18,22 @@ pub const FIXTURE_ULTRAWIDE: [ModeInfo; 15] = [
     mode(230, (640, 360), (1280, 720), 60_000, 0x1, false),
 ];
 
-pub const FIXTURE_DESK: [ModeInfo; 2] = [
+const FIXTURE_DESK: [ModeInfo; 2] = [
     mode(109, (2560, 1440), (2560, 1440), 60_000, 0x3, true),
     mode(110, (2560, 1440), (2560, 1440), 60_000, 0x3, true),
 ];
+
+pub fn ultrawide() -> ModeList {
+    fixture_list(&FIXTURE_ULTRAWIDE, 120)
+}
+
+pub fn desk() -> ModeList {
+    fixture_list(&FIXTURE_DESK, 109)
+}
+
+fn fixture_list(modes: &[ModeInfo], current_id: i32) -> ModeList {
+    mode_list(modes, modes.iter().find(|mode| mode.id == current_id))
+}
 
 pub(super) const fn mode(
     id: i32,

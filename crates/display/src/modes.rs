@@ -1,26 +1,26 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-pub const VALID: u32 = 0x1;
-pub const SAFE: u32 = 0x2;
-pub const DEFAULT: u32 = 0x4;
-pub const REQUIRES_PAN: u32 = 0x20;
-pub const INTERLACED: u32 = 0x40;
-pub const NEVER_SHOW: u32 = 0x80;
-pub const STRETCHED: u32 = 0x800;
-pub const TELEVISION: u32 = 0x10_0000;
-pub const NATIVE: u32 = 0x200_0000;
+const VALID: u32 = 0x1;
+const SAFE: u32 = 0x2;
+const DEFAULT: u32 = 0x4;
+const REQUIRES_PAN: u32 = 0x20;
+const INTERLACED: u32 = 0x40;
+const NEVER_SHOW: u32 = 0x80;
+const STRETCHED: u32 = 0x800;
+const TELEVISION: u32 = 0x10_0000;
+const NATIVE: u32 = 0x200_0000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Resolution {
-    pub width: u32,
-    pub height: u32,
-    pub pixel_width: u32,
-    pub pixel_height: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) pixel_width: u32,
+    pub(crate) pixel_height: u32,
 }
 
 impl Resolution {
-    pub fn hidpi(&self) -> bool {
+    fn hidpi(&self) -> bool {
         self.width.checked_mul(2) == Some(self.pixel_width)
             && self.height.checked_mul(2) == Some(self.pixel_height)
     }
@@ -71,19 +71,19 @@ impl Resolution {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ModeInfo {
-    pub id: i32,
-    pub resolution: Resolution,
-    pub refresh_mhz: u32,
-    pub flags: u32,
-    pub desktop: bool,
+pub(crate) struct ModeInfo {
+    pub(crate) id: i32,
+    pub(crate) resolution: Resolution,
+    pub(crate) refresh_mhz: u32,
+    pub(crate) flags: u32,
+    pub(crate) desktop: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModeTarget {
     pub resolution: Resolution,
     pub refresh_mhz: u32,
-    pub id: i32,
+    id: i32,
 }
 
 impl From<ModeInfo> for ModeTarget {
@@ -99,10 +99,10 @@ impl From<ModeInfo> for ModeTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModeChoice {
     pub target: ModeTarget,
-    pub default: bool,
-    pub native: bool,
-    pub low_resolution: bool,
-    pub current: bool,
+    default: bool,
+    native: bool,
+    low_resolution: bool,
+    current: bool,
 }
 
 impl ModeChoice {
@@ -220,7 +220,7 @@ fn representative(modes: &[&ModeInfo], current: Option<&ModeInfo>) -> Option<Mod
         .map(|mode| **mode)
 }
 
-pub fn mode_list(modes: &[ModeInfo], current: Option<&ModeInfo>) -> ModeList {
+pub(crate) fn mode_list(modes: &[ModeInfo], current: Option<&ModeInfo>) -> ModeList {
     let curated = curate(modes, current);
     let mut groups = BTreeMap::<_, Vec<_>>::new();
     for mode in curated.modes {
@@ -252,7 +252,8 @@ pub fn mode_list(modes: &[ModeInfo], current: Option<&ModeInfo>) -> ModeList {
     }
 }
 
-pub fn find(
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn find(
     modes: &[ModeInfo],
     resolution: Resolution,
     current: Option<&ModeInfo>,

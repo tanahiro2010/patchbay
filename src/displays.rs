@@ -2,8 +2,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Duration;
 
-use device_switcher_display::modes::fixtures::{FIXTURE_DESK, FIXTURE_ULTRAWIDE};
-use device_switcher_display::modes::{ModeList, ModeTarget, Resolution, mode_list};
+use device_switcher_display::modes::{ModeList, ModeTarget, Resolution, fixtures};
 use device_switcher_display::{self as display, Display, Screen};
 use rune::AppHandle;
 
@@ -71,24 +70,18 @@ impl DisplayPanel {
             })
             .collect(),
             screens: [
-                (
-                    1001,
-                    "studio",
-                    "Editing Monitor",
-                    &FIXTURE_ULTRAWIDE[..],
-                    120,
-                ),
-                (1002, "desk", "Desk Monitor", &FIXTURE_DESK[..], 109),
+                (1001, "studio", "Editing Monitor", fixtures::ultrawide()),
+                (1002, "desk", "Desk Monitor", fixtures::desk()),
             ]
             .into_iter()
-            .map(|(id, uuid, name, modes, current)| ScreenEntry {
+            .map(|(id, uuid, name, modes)| ScreenEntry {
                 screen: Screen {
                     id,
                     uuid: uuid.to_owned(),
                     name: name.to_owned(),
                     builtin: false,
                 },
-                modes: mode_list(modes, modes.iter().find(|mode| mode.id == current)),
+                modes,
                 pending: None,
             })
             .collect(),
