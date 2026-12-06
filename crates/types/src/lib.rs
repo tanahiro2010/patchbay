@@ -1,5 +1,7 @@
 pub mod airpods;
 mod bluetooth;
+pub mod display;
+pub mod modes;
 pub use bluetooth::{BluetoothDevice, address_from_audio_uid, canonical_address};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -67,4 +69,11 @@ impl<T> Control<T> {
 pub struct Controls {
     pub volume: Control<f32>,
     pub muted: Control<bool>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ClickPoint {
+    pub x: f64,
+    pub y: f64,
 }

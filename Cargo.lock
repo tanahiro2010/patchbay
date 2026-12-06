@@ -694,6 +694,7 @@ version = "0.0.0"
 dependencies = [
  "device-switcher-audio",
  "device-switcher-display",
+ "device-switcher-types",
  "libc",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -709,7 +710,6 @@ dependencies = [
 name = "device-switcher-audio"
 version = "0.0.0"
 dependencies = [
- "device-switcher-display",
  "device-switcher-types",
 ]
 

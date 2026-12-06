@@ -3,12 +3,7 @@ use std::ptr;
 
 use rune::{Align, AppHandle, Display, DisplayTarget, OverlayPlacement, ScreenEdge, Tray};
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct ClickPoint {
-    x: f64,
-    y: f64,
-}
+pub use device_switcher_types::ClickPoint;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {

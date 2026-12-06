@@ -4,12 +4,13 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-pub mod modes;
+pub use device_switcher_types::display::{Display, Screen};
+pub use device_switcher_types::modes;
 mod remembered_audio;
 
 use remembered_audio::RememberedAudio;
 
-const BUILTIN_PREFIX: &str = "builtin:";
+use device_switcher_types::display::BUILTIN_PREFIX;
 static DDC_COMMAND: Mutex<()> = Mutex::new(());
 static MAXIMA: LazyLock<Mutex<Maxima>> = LazyLock::new(|| Mutex::new(Maxima::default()));
 static AUDIO_LEVELS: LazyLock<Mutex<RememberedAudio>> = LazyLock::new(Mutex::default);
@@ -54,27 +55,6 @@ fn record_write<T>(result: Result<T, String>) -> Result<T, String> {
         WRITE_GENERATION.fetch_add(1, Ordering::Release);
     }
     result
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Display {
-    pub uuid: String,
-    pub name: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Screen {
-    pub id: u32,
-    pub uuid: String,
-    pub name: String,
-    pub builtin: bool,
-}
-
-impl Screen {
-    pub fn owns(&self, display: &Display) -> bool {
-        self.uuid.eq_ignore_ascii_case(&display.uuid)
-            || display.uuid == format!("{BUILTIN_PREFIX}{}", self.id)
-    }
 }
 
 pub fn screens(_displays: &[Display]) -> Vec<Screen> {
@@ -957,12 +937,12 @@ mod builtin {
         unsafe {
             ModeInfo {
                 id: CGDisplayModeGetIODisplayModeID(mode),
-                resolution: Resolution {
-                    width: CGDisplayModeGetWidth(mode) as u32,
-                    height: CGDisplayModeGetHeight(mode) as u32,
-                    pixel_width: CGDisplayModeGetPixelWidth(mode) as u32,
-                    pixel_height: CGDisplayModeGetPixelHeight(mode) as u32,
-                },
+                resolution: Resolution::new(
+                    CGDisplayModeGetWidth(mode) as u32,
+                    CGDisplayModeGetHeight(mode) as u32,
+                    CGDisplayModeGetPixelWidth(mode) as u32,
+                    CGDisplayModeGetPixelHeight(mode) as u32,
+                ),
                 refresh_mhz: (CGDisplayModeGetRefreshRate(mode) * 1000.0).round() as u32,
                 flags: CGDisplayModeGetIOFlags(mode),
                 desktop: CGDisplayModeIsUsableForDesktopGUI(mode),

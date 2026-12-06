@@ -1,4 +1,5 @@
 mod activity;
+mod audio;
 mod bluetooth;
 mod device_kind;
 mod displays;
@@ -20,7 +21,6 @@ use std::{
     },
 };
 
-use device_switcher_audio as audio;
 use picker::Picker;
 use rune::{
     AnyWindowSpec, App, AppSpec, MacWindowOptions, RunOptions, Tray, TrayEvent, TrayItem, TraySpec,

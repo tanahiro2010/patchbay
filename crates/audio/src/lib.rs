@@ -563,7 +563,11 @@ fn probe_property_access(
     }
 }
 
-pub fn set_volume(device: &Device, value: f32) -> Result<(), String> {
+pub fn set_volume(
+    device: &Device,
+    value: f32,
+    fallback: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
     if !value.is_finite() || !(0.0..=1.0).contains(&value) {
         return Err("Volume must be between 0 and 1".to_owned());
     }
@@ -572,35 +576,17 @@ pub fn set_volume(device: &Device, value: f32) -> Result<(), String> {
     let address = property_address(PROPERTY_VOLUME_SCALAR, device.direction.scope());
     match property_is_settable(device.id, &address) {
         Ok(true) => set_property_value(device.id, &address, &value),
-        Ok(false) | Err(_) if device.direction == Direction::Output => {
-            let display = monitor_for_audio(device)?;
-            device_switcher_display::set_volume(&display, value)
-        }
+        Ok(false) | Err(_) if device.direction == Direction::Output => fallback(),
         Ok(false) => Err(format!("{} volume control cannot be changed", device.name)),
         Err(error) => Err(error),
     }
 }
 
-pub fn external_controls(device: &Device) -> Option<Controls> {
-    if device.direction != Direction::Output || !device_is_current(device) {
-        return None;
-    }
-    let display = monitor_for_audio(device).ok()?;
-    let volume = device_switcher_display::volume(&display);
-    let muted = device_switcher_display::muted(&display);
-    (volume.is_available() || muted.is_available()).then_some(Controls { volume, muted })
-}
-
-pub fn monitor_for_audio(device: &Device) -> Result<device_switcher_display::Display, String> {
-    device_switcher_display::display_for_audio(&device.name).ok_or_else(|| {
-        format!(
-            "Could not resolve {} to a controllable display",
-            device.name
-        )
-    })
-}
-
-pub fn set_muted(device: &Device, muted: bool) -> Result<(), String> {
+pub fn set_muted(
+    device: &Device,
+    muted: bool,
+    fallback: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
     ensure_current_device(device)?;
 
     let address = property_address(PROPERTY_MUTE, device.direction.scope());
@@ -609,10 +595,7 @@ pub fn set_muted(device: &Device, muted: bool) -> Result<(), String> {
             let value = u32::from(muted);
             set_property_value(device.id, &address, &value)
         }
-        Ok(false) | Err(_) if device.direction == Direction::Output => {
-            let display = monitor_for_audio(device)?;
-            device_switcher_display::set_muted(&display, muted)
-        }
+        Ok(false) | Err(_) if device.direction == Direction::Output => fallback(),
         Ok(false) => Err(format!("{} mute control cannot be changed", device.name)),
         Err(error) => Err(error),
     }

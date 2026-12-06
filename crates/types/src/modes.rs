@@ -13,13 +13,22 @@ const NATIVE: u32 = 0x200_0000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Resolution {
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) pixel_width: u32,
-    pub(crate) pixel_height: u32,
+    width: u32,
+    height: u32,
+    pixel_width: u32,
+    pixel_height: u32,
 }
 
 impl Resolution {
+    pub fn new(width: u32, height: u32, pixel_width: u32, pixel_height: u32) -> Self {
+        Self {
+            width,
+            height,
+            pixel_width,
+            pixel_height,
+        }
+    }
+
     fn hidpi(&self) -> bool {
         self.width.checked_mul(2) == Some(self.pixel_width)
             && self.height.checked_mul(2) == Some(self.pixel_height)
@@ -71,12 +80,12 @@ impl Resolution {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ModeInfo {
-    pub(crate) id: i32,
-    pub(crate) resolution: Resolution,
-    pub(crate) refresh_mhz: u32,
-    pub(crate) flags: u32,
-    pub(crate) desktop: bool,
+pub struct ModeInfo {
+    pub id: i32,
+    pub resolution: Resolution,
+    pub refresh_mhz: u32,
+    pub flags: u32,
+    pub desktop: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,7 +229,7 @@ fn representative(modes: &[&ModeInfo], current: Option<&ModeInfo>) -> Option<Mod
         .map(|mode| **mode)
 }
 
-pub(crate) fn mode_list(modes: &[ModeInfo], current: Option<&ModeInfo>) -> ModeList {
+pub fn mode_list(modes: &[ModeInfo], current: Option<&ModeInfo>) -> ModeList {
     let curated = curate(modes, current);
     let mut groups = BTreeMap::<_, Vec<_>>::new();
     for mode in curated.modes {
@@ -252,8 +261,7 @@ pub(crate) fn mode_list(modes: &[ModeInfo], current: Option<&ModeInfo>) -> ModeL
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
-pub(crate) fn find(
+pub fn find(
     modes: &[ModeInfo],
     resolution: Resolution,
     current: Option<&ModeInfo>,

@@ -11,4 +11,3 @@ workspace = true
 
 [dependencies]
 device-switcher-types = { path = "../types" }
-device-switcher-display = { path = "../display" }

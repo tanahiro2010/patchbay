@@ -25,6 +25,7 @@ license = "MIT"
 workspace = true
 
 [dependencies]
+device-switcher-types = { path = "crates/types" }
 device-switcher-audio = { path = "crates/audio" }
 device-switcher-display = { path = "crates/display" }
 libc = "0.2"
