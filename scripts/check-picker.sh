@@ -15,15 +15,17 @@ jq -e '
 
 cat > "$scratch/drag.json" <<'JSON'
 {"events": [
-  {"t": 0.10, "type": "drag", "key": "grip-device-Output-AirPods Pro", "to": "device-Output-Studio Display", "dur": 0.30},
-  {"t": 0.60, "type": "drag", "key": "grip-device-Output-MacBook Pro Speakers", "to": "device-Input-USB Audio Interface", "dur": 0.30},
-  {"t": 1.00, "type": "tap", "key": "grip-device-Output-MacBook Pro Speakers"},
+  {"t": 0.10, "type": "drag", "key": "device-Output-AirPods Pro", "to": "device-Output-Studio Display", "dur": 0.30},
+  {"t": 0.60, "type": "drag", "key": "device-Output-MacBook Pro Speakers", "to": "device-Input-USB Audio Interface", "dur": 0.30},
+  {"t": 1.00, "type": "tap", "key": "device-Output-MacBook Pro Speakers"},
   {"t": 1.20, "type": "key", "name": "t", "cmd": true},
-  {"t": 1.50, "type": "drag", "key": "grip-device-Output-AirPods Pro", "to": "device-Output-MacBook Pro Speakers", "dur": 0.30}
+  {"t": 1.50, "type": "drag", "key": "device-Output-AirPods Pro", "to": "device-Output-MacBook Pro Speakers", "dur": 0.30},
+  {"t": 2.15, "type": "tap", "key": "device-Output-Studio Display"},
+  {"t": 2.25, "type": "key", "name": "Enter"}
 ]}
 JSON
 
-cargo run --locked -- --window picker --script "$scratch/drag.json" --at 2.05 --size 360x600 \
+cargo run --locked -- --window picker --script "$scratch/drag.json" --at 2.40 --size 360x600 \
   --tree "$scratch/drag-result.json" --tree-at 0.50,1.15,1.35,1.90
 
 jq -e '
@@ -51,7 +53,6 @@ jq -e -s '
 
 cat > "$scratch/keys.json" <<'JSON'
 {"events": [
-  {"t": 0.35, "type": "type", "text": "pro output"},
   {"t": 0.70, "type": "key", "name": "ArrowDown"},
   {"t": 0.90, "type": "key", "name": "k", "cmd": true},
   {"t": 1.10, "type": "key", "name": "j", "cmd": true},
@@ -68,17 +69,17 @@ cargo run --locked -- --window picker --script "$scratch/keys.json" --at 2.45 --
 jq -e -s '
   map([.elements[] | select(.key != null and (.key | startswith("device-Output-"))) | .key]) ==
   [
-    ["device-Output-MacBook Pro Speakers", "device-Output-AirPods Pro"],
-    ["device-Output-AirPods Pro", "device-Output-MacBook Pro Speakers"]
+    ["device-Output-MacBook Pro Speakers", "device-Output-AirPods Pro", "device-Output-Studio Display"],
+    ["device-Output-AirPods Pro", "device-Output-MacBook Pro Speakers", "device-Output-Studio Display"]
   ]
 ' "$scratch/picker.0.json" "$scratch/picker.1.json"
 
 jq -e '
   [.elements[] | select(.key != null and (.key | startswith("device-Output-")))] as $outputs |
-  ($outputs | map(.key)) == ["device-Output-MacBook Pro Speakers", "device-Output-AirPods Pro"] and
+  ($outputs | map(.key)) == ["device-Output-MacBook Pro Speakers", "device-Output-AirPods Pro", "device-Output-Studio Display"] and
   ($outputs[0].label | endswith(", current")) and
   ($outputs[1].label | endswith(", current") | not) and
-  ([.elements[] | select(.key != null and (.key | startswith("device-Input-")))] | length == 0) and
+  any(.elements[]; .key == "device-Input-MacBook Pro Microphone") and
   any(.elements[]; .key == "settings-options") and
   any(.accessibility | .. | objects; .name == "Microphone activity" and (.states | index("unchecked") != null))
 ' "$scratch/picker.json"

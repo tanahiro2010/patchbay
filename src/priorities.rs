@@ -109,7 +109,7 @@ impl Priorities {
         &mut self,
         devices: &[Device],
         direction: Direction,
-        affected: &[&Device],
+        affected: &[Device],
         towards_end: bool,
     ) {
         let mut affected_order = unique_uids(affected.iter().map(|device| device.uid.as_str()));
@@ -280,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_between_visible_devices_keeps_filtered_and_disconnected_slots() {
+    fn moving_devices_keeps_disconnected_slots() {
         let mut priorities = Priorities {
             output: vec![
                 "speaker-a".to_owned(),
@@ -296,19 +296,14 @@ mod tests {
             device("speaker-a", "A", Direction::Output, 1),
             device("microphone", "Mic", Direction::Input, 4),
         ];
-        priorities.move_group(
-            &devices,
-            Direction::Output,
-            &[&devices[0], &devices[2]],
-            true,
-        );
+        priorities.move_group(&devices, Direction::Output, &devices[..3], true);
 
         assert_eq!(
             priorities.output,
             vec![
-                "speaker-a".to_owned(),
-                "disconnected-a".to_owned(),
                 "speaker-new".to_owned(),
+                "disconnected-a".to_owned(),
+                "speaker-a".to_owned(),
                 "disconnected-b".to_owned(),
                 "speaker-b".to_owned(),
             ]

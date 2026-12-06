@@ -1,6 +1,6 @@
 use rune::{
     Color, Cursor, Cx, El, Phase, Pick, ScrollSpec, SystemMaterial, TextStyle, Transition, col, el,
-    row, spacer, text, text_input,
+    row, spacer, text,
 };
 
 use crate::audio::{Device, Direction};
@@ -190,12 +190,23 @@ fn device_row(device: &Device, index: usize, picker: &Picker, palette: &Palette)
     let selected = index == picker.selected;
     let drop_target = picker.drop_target.as_deref() == Some(&key);
     let status = if device.active { ", current" } else { "" };
-    let grip = el()
-        .key(format!("grip-{key}"))
-        .size(16.0, 28.0)
-        .center()
+    let mut line = row()
+        .key(&key)
+        .data(DeviceRow(key.clone()))
+        .role("button")
+        .label(format!(
+            "{} {}{status}",
+            device.name,
+            device.direction.label()
+        ))
+        .focusable(true)
+        .on_press(move |picker: &mut Picker| picker.select_row(index))
+        .on_focus_change(move |picker: &mut Picker, focused, _| {
+            if focused {
+                picker.select_row(index);
+            }
+        })
         .cursor(Cursor::Grab)
-        .child(label("⠿", 16.0, 600.0, palette.secondary))
         .on_drag({
             let source = key.clone();
             move |picker: &mut Picker, drag, tx| {
@@ -225,18 +236,7 @@ fn device_row(device: &Device, index: usize, picker: &Picker, palette: &Palette)
                     },
                 );
             }
-        });
-    let mut line = row()
-        .key(&key)
-        .data(DeviceRow(key.clone()))
-        .role("button")
-        .label(format!(
-            "{} {}{status}",
-            device.name,
-            device.direction.label()
-        ))
-        .focusable(true)
-        .on_press(move |picker: &mut Picker| picker.choose(index))
+        })
         .w_full()
         .h(ROW_HEIGHT)
         .px(11.0)
@@ -278,10 +278,10 @@ fn device_row(device: &Device, index: usize, picker: &Picker, palette: &Palette)
     if device.active {
         line = line.child(label("Current", 11.0, 650.0, palette.accent));
     }
-    if selected {
+    if selected && !picker.priorities.automatic {
         line = line.child(keycap("↵", palette));
     }
-    line.child(grip)
+    line
 }
 
 fn controls(picker: &Picker, palette: &Palette) -> El {
@@ -362,12 +362,7 @@ fn small_button(
         .child(label(title, 12.0, 650.0, palette.text))
 }
 
-fn device_section(
-    picker: &Picker,
-    results: &[&Device],
-    direction: Direction,
-    palette: &Palette,
-) -> El {
+fn device_section(picker: &Picker, direction: Direction, palette: &Palette) -> El {
     let title = match direction {
         Direction::Output => "OUTPUT",
         Direction::Input => "INPUT",
@@ -382,7 +377,8 @@ fn device_section(
                 700.0,
                 palette.secondary,
             )));
-    for (index, device) in results
+    for (index, device) in picker
+        .devices()
         .iter()
         .enumerate()
         .filter(|(_, device)| device.direction == direction)
@@ -391,13 +387,8 @@ fn device_section(
         section = section.child(device_row(device, index, picker, palette));
     }
     if !found {
-        let empty = if picker.query.text.trim().is_empty() {
-            "No devices"
-        } else {
-            "No matches"
-        };
         section = section.child(el().h(ROW_HEIGHT).px(11.0).center_y().child(label(
-            empty,
+            "No devices",
             13.0,
             500.0,
             palette.secondary,
@@ -408,23 +399,12 @@ fn device_section(
 
 pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
     let palette = Palette::new(cx);
-    let search = text_input(&picker.query, TextStyle::new(16.0, 500.0))
-        .key("device-search")
-        .label("Search audio devices")
-        .single_line()
-        .color(palette.text)
-        .placeholder("Search audio devices…", palette.secondary)
-        .on_edit(|picker: &mut Picker| &mut picker.query)
-        .on_input_key(Picker::key)
-        .on_input_change(Picker::edited)
-        .grow(1.0);
-
-    let results = picker.results();
-    let outputs = results
+    let devices = picker.devices();
+    let outputs = devices
         .iter()
         .filter(|device| device.direction == Direction::Output)
         .count();
-    let rows = outputs.max(1) + (results.len() - outputs).max(1);
+    let rows = outputs.max(1) + (devices.len() - outputs).max(1);
     let height =
         2.0 * HEADING_HEIGHT + SECTION_GAP + rows.min(MAX_VISIBLE_ROWS) as f32 * ROW_HEIGHT;
 
@@ -447,17 +427,12 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
                 .child(label(crate::TITLE, 18.0, 650.0, palette.text)),
         )
         .child(
-            row()
-                .h(43.0)
-                .px(13.0)
-                .center_y()
-                .radius(9.0)
-                .fill(palette.field)
-                .border(1.0, palette.border)
-                .child(search),
-        )
-        .child(
             el().key(DEVICE_LIST)
+                .label("Audio devices")
+                .focusable(true)
+                .autofocus()
+                .no_focus_ring()
+                .on_key(Picker::key)
                 .w_full()
                 .h(height)
                 .scroll(ScrollSpec::default())
@@ -465,20 +440,22 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
                     col()
                         .w_full()
                         .gap(SECTION_GAP)
-                        .child(device_section(
-                            picker,
-                            &results,
-                            Direction::Output,
-                            &palette,
-                        ))
-                        .child(device_section(picker, &results, Direction::Input, &palette)),
+                        .child(device_section(picker, Direction::Output, &palette))
+                        .child(device_section(picker, Direction::Input, &palette)),
                 ),
         );
-    if !results.is_empty() {
+    if !devices.is_empty() {
         panel = panel.child(controls(picker, &palette));
     }
     if let Some(message) = &picker.problem {
         panel = panel.child(label(message.clone(), 11.0, 600.0, palette.warning));
+    }
+    let mut navigation = row()
+        .gap(10.0)
+        .center_y()
+        .child(hint("↑↓ ←→", "Select", &palette));
+    if !picker.priorities.automatic {
+        navigation = navigation.child(hint("↵", "Switch", &palette));
     }
     panel
         .child(el().w_full().h(1.0).fill(palette.border))
@@ -486,14 +463,7 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
         .child(
             col()
                 .gap(5.0)
-                .child(
-                    row()
-                        .gap(10.0)
-                        .center_y()
-                        .child(hint("↑↓ ←→", "Select", &palette))
-                        .child(hint("↵", "Switch", &palette))
-                        .child(hint("⌘J/K", "Reorder", &palette)),
-                )
+                .child(navigation.child(hint("⌘J/K", "Reorder", &palette)))
                 .child(
                     row()
                         .gap(10.0)
@@ -504,5 +474,4 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
                         .child(keycap("Esc", &palette)),
                 ),
         )
-        .on_key(Picker::key)
 }

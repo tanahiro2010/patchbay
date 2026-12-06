@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
-use rune::{AppHandle, Curve, Easing, Key, KeyEvent, TextEdit, Tray, Tx};
+use rune::{AppHandle, Curve, Easing, Key, KeyEvent, Tray, Tx};
 
 use crate::activity::{MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 use crate::audio::{self, Device, Direction};
@@ -16,7 +16,6 @@ pub struct Picker {
     handle: Option<AppHandle<Self>>,
     tray: Weak<Tray>,
     devices: Vec<Device>,
-    pub query: TextEdit,
     pub selected: usize,
     pub drop_target: Option<String>,
     pub priorities: Priorities,
@@ -53,7 +52,6 @@ impl Picker {
             handle: None,
             tray: Weak::new(),
             devices: Vec::new(),
-            query: TextEdit::new(""),
             selected: 0,
             drop_target: None,
             priorities: Priorities::default(),
@@ -90,29 +88,17 @@ impl Picker {
             .collect(),
             ..Self::empty()
         };
-        picker.query.focused = true;
         picker.update_controls();
         picker
     }
 
-    pub fn results(&self) -> Vec<&Device> {
-        let query = self.query.text.to_lowercase();
-        self.devices
-            .iter()
-            .filter(|device| {
-                let search = format!(
-                    "{} {}",
-                    device.name.to_lowercase(),
-                    device.direction.label().to_lowercase()
-                );
-                query.split_whitespace().all(|word| search.contains(word))
-            })
-            .collect()
+    pub fn devices(&self) -> &[Device] {
+        &self.devices
     }
 
     pub fn refresh(&mut self, apply_automatic: bool) {
         let selected = self
-            .results()
+            .devices()
             .get(self.selected)
             .map(|device| (device.uid.clone(), device.direction));
         let mut devices = match audio::devices() {
@@ -147,14 +133,14 @@ impl Picker {
     }
 
     fn reselect(&mut self, selected: Option<(&str, Direction)>) {
-        let results = self.results();
+        let devices = self.devices();
         self.selected = selected
             .and_then(|(uid, direction)| {
-                results
+                devices
                     .iter()
                     .position(|device| device.uid == uid && device.direction == direction)
             })
-            .unwrap_or_else(|| self.selected.min(results.len().saturating_sub(1)));
+            .unwrap_or_else(|| self.selected.min(devices.len().saturating_sub(1)));
         self.update_controls();
     }
 
@@ -167,14 +153,12 @@ impl Picker {
         if self.handle.is_some() {
             self.refresh(true);
         }
-        self.query = TextEdit::new("");
-        self.query.focused = true;
         self.selected = self
             .devices
             .iter()
             .position(|device| device.direction == Direction::Output && device.active)
             .unwrap_or(0);
-        tx.focus("device-search", false);
+        tx.focus(DEVICE_LIST, false);
         self.reveal_selected(tx);
         self.update_controls();
         if let Some(handle) = &self.handle {
@@ -191,29 +175,23 @@ impl Picker {
         }
     }
 
-    pub fn edited(&mut self, tx: &mut Tx) {
-        self.selected = 0;
-        self.reveal_selected(tx);
-        self.update_controls();
-    }
-
     fn move_selection(&mut self, delta: isize) {
         self.selected = self
             .selected
             .saturating_add_signed(delta)
-            .min(self.results().len().saturating_sub(1));
+            .min(self.devices().len().saturating_sub(1));
         self.update_controls();
     }
 
     fn reveal_selected(&self, tx: &mut Tx) {
-        if let Some(device) = self.results().get(self.selected) {
+        if let Some(device) = self.devices().get(self.selected) {
             tx.scroll_into_view_in(DEVICE_LIST, device_key(device));
         }
     }
 
     fn select_direction(&mut self, direction: Direction) {
         if let Some(index) = self
-            .results()
+            .devices()
             .iter()
             .position(|device| device.direction == direction)
         {
@@ -248,18 +226,18 @@ impl Picker {
         let Some(target) = target.filter(|target| *target != source) else {
             return;
         };
-        let results = self.results();
+        let devices = self.devices();
         let (Some(from), Some(to)) = (
-            results
+            devices
                 .iter()
                 .position(|device| device_key(device) == source),
-            results
+            devices
                 .iter()
                 .position(|device| device_key(device) == target),
         ) else {
             return;
         };
-        if results[from].direction != results[to].direction {
+        if devices[from].direction != devices[to].direction {
             return;
         }
         if finished {
@@ -271,8 +249,8 @@ impl Picker {
     }
 
     fn move_priority(&mut self, from: usize, to: usize, tx: &mut Tx) {
-        let results = self.results();
-        let (Some(source), Some(target)) = (results.get(from), results.get(to)) else {
+        let devices = self.devices();
+        let (Some(source), Some(target)) = (devices.get(from), devices.get(to)) else {
             return;
         };
         if source.direction != target.direction || from == to {
@@ -283,7 +261,7 @@ impl Picker {
         priorities.move_group(
             &self.devices,
             direction,
-            &results[from.min(to)..=from.max(to)],
+            &devices[from.min(to)..=from.max(to)],
             from < to,
         );
         if self.save(priorities) {
@@ -393,9 +371,14 @@ impl Picker {
         true
     }
 
-    pub fn choose(&mut self, index: usize) {
-        let results = self.results();
-        let Some(device) = results.get(index) else {
+    pub fn select_row(&mut self, index: usize) {
+        self.selected = index;
+        self.update_controls();
+    }
+
+    fn choose(&mut self, index: usize) {
+        let devices = self.devices();
+        let Some(device) = devices.get(index) else {
             return;
         };
         if self.handle.is_some() {
@@ -411,7 +394,7 @@ impl Picker {
     }
 
     fn update_controls(&mut self) {
-        self.controls = match (self.handle.is_some(), self.results().get(self.selected)) {
+        self.controls = match (self.handle.is_some(), self.devices().get(self.selected)) {
             (true, Some(device)) => audio::controls(device),
             (false, Some(_)) => audio::Controls {
                 volume: Some(0.65),
@@ -433,7 +416,7 @@ impl Picker {
             self.controls.volume = Some(value);
             return;
         }
-        if let Some(device) = self.results().get(self.selected) {
+        if let Some(device) = self.devices().get(self.selected) {
             self.problem = audio::set_volume(device, value).err();
             self.update_controls();
         }
@@ -447,24 +430,22 @@ impl Picker {
             self.controls.muted = Some(!muted);
             return;
         }
-        if let Some(device) = self.results().get(self.selected) {
+        if let Some(device) = self.devices().get(self.selected) {
             self.problem = audio::set_muted(device, !muted).err();
             self.update_controls();
         }
     }
 
     pub fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if self.query.is_composing() {
-            return false;
-        }
         match event.key {
-            Key::Left | Key::Right if self.query.text.is_empty() && !event.mods.cmd => {
+            Key::Left | Key::Right if !event.mods.cmd => {
                 let direction = if event.key == Key::Left {
                     Direction::Output
                 } else {
                     Direction::Input
                 };
                 self.select_direction(direction);
+                tx.focus(DEVICE_LIST, true);
                 self.reveal_selected(tx);
             }
             Key::Up | Key::Down | Key::Command('j' | 'k') => {
@@ -478,6 +459,7 @@ impl Picker {
                 } else {
                     self.move_selection(delta);
                 }
+                tx.focus(DEVICE_LIST, true);
                 self.reveal_selected(tx);
             }
             Key::Command('m') if !tx.key_repeat() => self.toggle_mute(),
@@ -485,12 +467,14 @@ impl Picker {
             Key::Command('=') => self.adjust_volume(0.05),
             Key::Command('i') if !tx.key_repeat() => self.toggle_input_alert(),
             Key::Command('o') if !tx.key_repeat() => self.toggle_output_alert(),
-            Key::Enter if !tx.key_repeat() && self.query.focused => self.choose(self.selected),
-            Key::Enter if !self.query.focused => return false,
-            Key::Enter => {}
+            Key::Enter if tx.focused().is_none() || tx.focus_within(DEVICE_LIST) => {
+                if !self.priorities.automatic && !tx.key_repeat() {
+                    self.choose(self.selected);
+                }
+            }
             Key::Escape if self.settings_open => {
                 self.settings_open = false;
-                tx.focus("device-search", true);
+                tx.focus(DEVICE_LIST, true);
             }
             Key::Escape => self.dismiss(),
             Key::Command(',') if !tx.key_repeat() => self.toggle_settings(tx),

@@ -6,13 +6,13 @@ A keyboard-first macOS menu bar app for switching audio devices and seeing which
 
 ## Switch and adjust
 
-Click the menu bar icon to open the picker beneath it. Speakers, headphones and other outputs are listed above microphones. Type a device name or a term such as `input` or `output` to filter both lists.
+Click the menu bar icon to open the picker beneath it. Speakers, headphones and other outputs are listed above microphones.
 
 | Keys | Action |
 | --- | --- |
-| ↑ / ↓ | Move through the results |
-| ← / → | Jump to outputs or inputs when the search is empty |
-| Return | Set the selected device as the macOS default for its direction |
+| ↑ / ↓ | Move through the device list |
+| ← / → | Jump to outputs or inputs |
+| Return | Set the selected device as the macOS default when automatic switching is off |
 | ⌘K / ⌘J or ⌘↑ / ⌘↓ | Move the selected device up or down in its priority list |
 | ⌘− / ⌘= | Lower or raise its level by 5% |
 | ⌘M | Toggle its hardware mute |
@@ -21,7 +21,7 @@ Click the menu bar icon to open the picker beneath it. Speakers, headphones and 
 
 Level and mute controls are available when the device exposes writable CoreAudio controls for that direction. Apps with their own device selection can continue to use a different device.
 
-Drag a row by its grip to change its priority within the output or input list.
+Click a row to select it, or drag it up or down to change its priority within its list.
 
 ## Settings and activity
 
