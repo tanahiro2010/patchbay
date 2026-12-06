@@ -6,8 +6,6 @@ check_prefix := ".#checks.aarch64-darwin."
 default:
     @just --list
 
-mod website
-
 build:
     nix build .#app
 
