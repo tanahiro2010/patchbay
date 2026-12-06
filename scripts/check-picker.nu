@@ -168,6 +168,7 @@ def check-redesign [picker: list<string>, dir: path] {
     )
     assert equal (selected $graphite) $SPEAKERS
     assert (not (current $graphite $SPEAKERS))
+    assert equal (a11y-element $graphite $SPEAKERS).description 'Available. Press Return to switch'
     for direction in [Input Output] {
         let group = a11y-element $graphite $'list-($direction)'
         let radios = $group.children | where role == radio-button
@@ -181,8 +182,6 @@ def check-redesign [picker: list<string>, dir: path] {
     for obsolete in [
         'Device Switcher'
         Current
-        Connect
-        Retry
         '↩'
         '↑↓ ←→'
         '⌘J/K'
@@ -200,7 +199,11 @@ def check-redesign [picker: list<string>, dir: path] {
     )
     let failure = a11y-element $states 'device-Output-Bluetooth:08-00-27-10-20-31'
     assert ($failure.value | str starts-with "Couldn't connect: ")
-    assert equal (a11y-element $states $MIC).value 'Lid closed'
+    assert equal $failure.description $failure.value
+    assert (not (text-is $states Retry))
+    let mic = a11y-element $states $MIC
+    assert equal $mic.value 'Lid closed'
+    assert equal $mic.description 'Lid closed. MacBook lid is closed'
     assert equal (element $states $MIC).opacity 1
     assert equal (a11y-element $states $AIRPODS).value 'In use, hidden'
     assert (text-is $states Hidden)
@@ -467,6 +470,8 @@ def check-picker [picker: list<string>, dir: path] {
     let disconnected = frame $dir bluetooth 0
     let connecting = frame $dir bluetooth 1
     sony-state $disconnected 'Not connected'
+    assert (not (text-is $disconnected Connect))
+    assert equal (a11y-element $disconnected $SONY_OUTPUT).description 'Not connected. Double-click or press Return to connect'
     sony-state $connecting Connecting
     sony-state $bluetooth Available
     for tree in [$disconnected $connecting $bluetooth] {

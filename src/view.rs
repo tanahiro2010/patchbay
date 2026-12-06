@@ -684,14 +684,30 @@ fn device_row(
         _ => palette.label,
     };
     let invalid = matches!(state, RowState::Failed(..));
+    let connection_help = if device.available {
+        "Press Return to switch"
+    } else {
+        "Double-click or press Return to connect"
+    };
+    let help = status
+        .map(|(_, _, help)| help)
+        .filter(|help| !help.is_empty())
+        .unwrap_or(connection_help);
+    let description = if invalid {
+        value.clone()
+    } else {
+        format!("{value}. {help}")
+    };
     let mut line = row()
         .key(&key)
         .data(DeviceRow(key.clone()))
         .role("radio")
         .label(format!("{} {}", device.name, device.direction.label()))
         .checked(device.active)
-        .description(&value)
+        .description(description)
         .a11y_value(value)
+        .help(help)
+        .help_keys([HelpKey::text("↩")])
         .position_in_set(rank, count)
         .busy(busy)
         .invalid(invalid)
@@ -829,12 +845,6 @@ fn device_row(
     if selected && palette.increased_contrast {
         line = line.border(1.0, palette.label.alpha(0.35));
     }
-    let connection_help = if device.available {
-        "Press Return to switch"
-    } else {
-        "Double-click or press Return to connect"
-    };
-    line = line.help(connection_help).help_keys([HelpKey::text("↩")]);
     if let Some((text, colour, help)) = status {
         let status = label(text, 11.0, if invalid { 600.0 } else { 500.0 }, colour)
             .max_w(120.0)
@@ -844,9 +854,6 @@ fn device_row(
         } else {
             status.help(help)
         });
-        if !help.is_empty() {
-            line = line.help(help);
-        }
     }
     if hidden {
         line = line.child(
