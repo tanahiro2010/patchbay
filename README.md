@@ -2,7 +2,7 @@
 
 A keyboard-first macOS menu bar app for switching audio devices and seeing which hardware is actually in use. Built in Rust with [Rune](https://github.com/anomalyco/rune) and CoreAudio.
 
-![Device Switcher with the output and input lists stacked vertically](media/picker.png)
+![Device Switcher with the output and input lists stacked vertically](docs/images/picker.png)
 
 ## Switch and adjust
 
@@ -27,11 +27,11 @@ Drag a row by its grip to change its priority within the output or input list.
 
 Expand **Settings** below the device lists for the toggles. Turn **Auto-switch by priority** on to switch to the first available device in each list. Reordering, connecting or disconnecting a device reapplies the priority for that list. **Current** shows the macOS default device, which you can also change manually. Priority is saved by device identity, so unplugging a device preserves its place.
 
-![The Settings accordion expanded, with toggles for device activity](media/settings.png)
+![The Settings accordion expanded, with toggles for device activity](docs/images/settings.png)
 
 **Microphone activity** is on by default. **Audio output activity** is optional. A brief popup appears under the menu bar icon when a device starts being used. Audio alerts use the active process routes reported by CoreAudio. The app reads activity metadata without opening capture streams.
 
-![Microphone activity popup identifying the USB Audio Interface](media/activity.png)
+![Microphone activity popup identifying the USB Audio Interface](docs/images/activity.png)
 
 ### AirPods Stereo HFP
 
@@ -48,7 +48,7 @@ nix build .#app
 open "$(realpath result)"
 ```
 
-Use `nix develop` for development. The Blacksmith workflow runs formatting checks, Rust tests, the keyboard E2E against fixture devices, and builds a zipped app bundle.
+Use `nix develop` for development. The Blacksmith workflow runs formatting checks, Rust tests, pointer and keyboard E2E tests against fixture devices, and builds a zipped app bundle.
 
 ```sh
 nix develop --command cargo test --locked
