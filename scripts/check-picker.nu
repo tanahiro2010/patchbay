@@ -9,16 +9,34 @@ const SPEAKERS = 'device-Output-MacBook Pro Speakers'
 const STUDIO = 'device-Output-Studio Display'
 const MIC = 'device-Input-MacBook Pro Microphone'
 
-def main [binary?: path] {
+def main [binary?: path, --release: path] {
     let picker = if $binary == null {
         [cargo run --locked --]
     } else {
         [
+            timeout
+            30s
             ($binary | path expand)
         ]
     }
     let scratch = mktemp --directory
     let failure = try {
+        if $release != null {
+            for args in [
+                [
+                    --window
+                    picker
+                    --tree
+                    ($scratch | path join release.json)
+                ]
+                [--fixture-audio]
+                [--list-windows]
+            ] {
+                let result = ^timeout 10s $release ...$args | complete
+                assert equal $result.exit_code 1
+                assert ($result.stderr | str contains 'this build has no agent tooling')
+            }
+        }
         check-picker $picker $scratch
         null
     } catch {|err| $err }
@@ -103,6 +121,8 @@ def sony-connect-buttons [tree: record]: nothing -> int {
 }
 
 def check-picker [picker: list<string>, dir: path] {
+    let fixture = ^($picker | first) ...($picker | skip 1) --fixture-audio | from json
+    assert (has-key $fixture $AIRPODS)
     let sections = render $picker $dir sections
     let output = (element $sections $AIRPODS).rect
     let input = (element $sections $MIC).rect

@@ -24,9 +24,9 @@ The Rune fixture suite checks layout, drag and keyboard ordering, visibility, vo
 nix build --no-link .#checks.aarch64-darwin.picker
 ```
 
-This check builds a separate executable with Rune's offscreen tooling enabled. For iteration from the development shell, run `nu scripts/check-picker.nu` against the debug build. The README screenshots come from Rune fixtures.
+This check builds a separate executable with Rune's offscreen tooling enabled. For iteration from the development shell, run `nu scripts/check-picker.nu` against the debug build. With tooling enabled, `--fixture-audio` writes the picker tree to standard output. Use `--window picker --tree FILE` to save it. The packaged release reports a tooling error for offscreen commands. The README screenshots come from Rune fixtures.
 
-Native E2E drives the packaged nightly bundle with `agent-desktop` and `--fixture-audio`. Grant Accessibility and Screen Recording access on the test Mac. Close any running Device Switcher copy before running the native test. CI uses a separate Blacksmith job and links the screenshots, recording and accessibility logs from the pull request.
+Native E2E drives the packaged nightly bundle with `agent-desktop` and `--e2e-window`. This mode opens one fixture picker with no menu bar item or hardware watchers and quits after 90 seconds if the driver exits early. Grant Accessibility and Screen Recording access on the test Mac. Close any running Device Switcher copy before running the native test. CI uses a separate Blacksmith job and links the screenshots, recording and accessibility logs from the pull request.
 
 ```nu
 nix shell --inputs-from . llm-agents#agent-desktop nixpkgs#ffmpeg nixpkgs#coreutils --command just e2e result --record

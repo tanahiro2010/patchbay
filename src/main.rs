@@ -1,6 +1,7 @@
 mod activity;
 mod bluetooth;
 mod displays;
+mod launch;
 mod picker;
 mod priorities;
 mod tray_anchor;
@@ -40,10 +41,7 @@ fn version_label() -> String {
     }
 }
 fn main() {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    let fixture = args.iter().any(|argument| argument == "--fixture-audio");
-    // Rune skips process arguments in release builds without tooling.
-    let headless = rune::tooling::Args::parse_from(args.clone()).headless();
+    let launch = launch::mode(std::env::args().skip(1).collect());
     let picker = App::new(AppSpec {
         on_key: Some(Picker::key),
         scenes: &[
@@ -70,6 +68,21 @@ fn main() {
     });
     let picker_options = WindowOptions::launcher_panel().macos(|mac| mac.corner_radius(23.0));
 
+    if launch == launch::Mode::E2eWindow {
+        let handle = picker.handle();
+        let picker = picker.init(move || Picker::fixture(handle));
+        let handle = picker.handle();
+        handle.update(Picker::open);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(90));
+            handle.quit();
+        });
+        rune::run_windows_with_args(RunOptions { accessory: true }, [], move |_| {
+            [WindowSpec::from_app("picker", picker).configured_options(picker_options)]
+        });
+        return;
+    }
+
     let popup = App::new(AppSpec::new(
         "Device Activity",
         (activity::WIDTH, 59.0),
@@ -95,7 +108,11 @@ fn main() {
             .level(25),
     );
 
-    if headless {
+    if let launch::Mode::Tooling(args) = launch {
+        if !rune::tooling::Args::parse_from(args.clone()).headless() {
+            eprintln!("Expected a headless Rune command such as --tree FILE or --snap FILE");
+            std::process::exit(2);
+        }
         let popup = popup.init(activity::Popup::preview);
         rune::run_windows_with_args(RunOptions::default(), args, |_| -> [AnyWindowSpec; 2] {
             [
@@ -115,13 +132,7 @@ fn main() {
     let picker = picker.init({
         let handle = picker_handle.clone();
         let alerts = alerts.clone();
-        move || {
-            if fixture {
-                Picker::fixture(handle)
-            } else {
-                Picker::new(handle, alerts)
-            }
-        }
+        move || Picker::new(handle, alerts)
     });
     let resources = Rc::new(RefCell::new(None));
     let runtime_resources = resources.clone();
@@ -138,36 +149,27 @@ fn main() {
             };
             let anchor = tray.as_ref().map(Arc::downgrade).unwrap_or_default();
             picker_handle.update(move |picker, _| picker.connect_tray(anchor));
-            let (monitor, watcher, lid_watcher) = if fixture {
-                (None, None, None)
-            } else {
-                let monitor = activity::Monitor::start(
-                    alerts,
-                    tray.clone(),
-                    popup_handle,
-                    picker_handle.clone(),
-                )
-                .inspect_err(|error| eprintln!("Audio activity monitor unavailable: {error}"))
-                .ok();
-                let queued = Arc::new(AtomicBool::new(false));
-                let refresh = move || {
-                    if !queued.swap(true, Ordering::AcqRel) {
-                        let queued = queued.clone();
-                        picker_handle.update_if(move |picker, tx| {
-                            queued.store(false, Ordering::Release);
-                            picker.audio_changed(tx)
-                        });
-                    }
-                };
-                let watcher = audio::watch(refresh.clone())
-                    .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))
+            let monitor =
+                activity::Monitor::start(alerts, tray.clone(), popup_handle, picker_handle.clone())
+                    .inspect_err(|error| eprintln!("Audio activity monitor unavailable: {error}"))
                     .ok();
-                let lid_watcher = device_switcher_display::LidWatcher::new(refresh.clone())
-                    .inspect_err(|error| eprintln!("Lid updates unavailable: {error}"))
-                    .ok();
-                refresh();
-                (monitor, watcher, lid_watcher)
+            let queued = Arc::new(AtomicBool::new(false));
+            let refresh = move || {
+                if !queued.swap(true, Ordering::AcqRel) {
+                    let queued = queued.clone();
+                    picker_handle.update_if(move |picker, tx| {
+                        queued.store(false, Ordering::Release);
+                        picker.audio_changed(tx)
+                    });
+                }
             };
+            let watcher = audio::watch(refresh.clone())
+                .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))
+                .ok();
+            let lid_watcher = device_switcher_display::LidWatcher::new(refresh.clone())
+                .inspect_err(|error| eprintln!("Lid updates unavailable: {error}"))
+                .ok();
+            refresh();
             runtime_resources.replace(Some((monitor, watcher, lid_watcher, tray)));
 
             [

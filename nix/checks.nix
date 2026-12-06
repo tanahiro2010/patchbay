@@ -31,9 +31,15 @@
             '';
         inherit (config.packages.device-switcher) licences;
         picker =
-          pkgs.runCommand "device-switcher-picker-fixtures" { nativeBuildInputs = [ pkgs.nushell ]; }
+          pkgs.runCommand "device-switcher-picker-fixtures"
+            {
+              nativeBuildInputs = [
+                pkgs.nushell
+                pkgs.coreutils
+              ];
+            }
             ''
-              nu --no-config-file ${pickerSources}/check-picker.nu ${pkgs.lib.getExe config.packages.device-switcher-fixtures}
+              nu --no-config-file ${pickerSources}/check-picker.nu ${pkgs.lib.getExe config.packages.device-switcher-fixtures} --release ${pkgs.lib.getExe config.packages.device-switcher}
               touch "$out"
             '';
         tests = craneLib.cargoTest (

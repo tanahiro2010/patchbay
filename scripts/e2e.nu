@@ -51,10 +51,9 @@ def run-picker [app: path, context: record] {
     if (running $context.executable) {
         error make {msg: 'Device Switcher started before the fixture could launch'}
     }
-    ^open -na $app --args --fixture-audio
+    ^open -na $app --args --e2e-window
     let failure = try {
         wait-for $context.executable true
-        ^open -a $app
         picker audio $context
         picker settings $context
         null
