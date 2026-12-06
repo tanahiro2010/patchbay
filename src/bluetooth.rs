@@ -30,7 +30,7 @@ impl Request {
 
 pub enum Status<'a> {
     Idle,
-    Pending,
+    Pending(Action),
     Failed(&'a str),
 }
 
@@ -105,16 +105,15 @@ impl Connections {
         else {
             return Status::Idle;
         };
+        let Some(error) = &operation.error else {
+            return Status::Pending(operation.request.action);
+        };
         match operation.request.action {
-            Action::Connect(_) if device.available => Status::Idle,
-            Action::Disconnect if !device.available => Status::Idle,
-            _ => match (&operation.error, operation.request.action) {
-                (Some(_), Action::Connect(direction)) if device.direction != direction => {
-                    Status::Idle
-                }
-                (Some(error), _) => Status::Failed(error),
-                (None, _) => Status::Pending,
-            },
+            Action::Connect(direction) if !device.available && device.direction == direction => {
+                Status::Failed(error)
+            }
+            Action::Disconnect if device.available => Status::Failed(error),
+            _ => Status::Idle,
         }
     }
 }
@@ -149,7 +148,7 @@ mod tests {
         assert!(!connections.observe(&[route(Direction::Input, true)]));
         assert!(matches!(
             connections.status(&route(Direction::Output, false)),
-            Status::Pending
+            Status::Pending(Action::Connect(Direction::Output))
         ));
         assert!(connections.observe(&[route(Direction::Output, true)]));
         let next = connections
@@ -163,6 +162,26 @@ mod tests {
         ));
         assert!(!connections.observe(&[route(Direction::Input, true)]));
         assert!(connections.observe(&[]));
+    }
+
+    #[test]
+    fn pending_operation_is_visible_on_every_route_of_its_address() {
+        for action in [Action::Connect(Direction::Input), Action::Disconnect] {
+            let mut connections = Connections::default();
+            connections.start(ADDRESS.into(), action).unwrap();
+            for direction in [Direction::Input, Direction::Output] {
+                for available in [false, true] {
+                    assert!(
+                        matches!(connections.status(&route(direction, available)), Status::Pending(pending) if pending == action)
+                    );
+                }
+            }
+            let other = Device {
+                uid: "08-00-27-10-20-31:output".into(),
+                ..route(Direction::Output, true)
+            };
+            assert!(matches!(connections.status(&other), Status::Idle));
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@ use rune::{
 };
 
 use crate::audio::{Device, Direction};
-use crate::bluetooth::Status;
+use crate::bluetooth::{Action, Status};
 use crate::displays;
 use crate::picker::{AUDIO_HEADER, DEVICE_LIST, Picker, device_key};
 
@@ -370,7 +370,6 @@ fn device_row(
     let key = device_key(device);
     let available = device.available;
     let bluetooth = picker.bluetooth_status(device);
-    let pending = matches!(bluetooth, Status::Pending);
     let selected = index == picker.selected;
     let drop_target = picker.drop_target.as_deref() == Some(&key);
     let (spacing, rank_size) = if picker.priorities.compact_rows {
@@ -384,11 +383,10 @@ fn device_row(
         } else {
             ", connection failed"
         }
-    } else if pending {
-        if available {
-            ", disconnecting"
-        } else {
-            ", connecting"
+    } else if let Status::Pending(action) = bluetooth {
+        match action {
+            Action::Connect(_) => ", connecting",
+            Action::Disconnect => ", disconnecting",
         }
     } else if !available {
         ", disconnected"
@@ -513,25 +511,24 @@ fn device_row(
             .grow(1.0)
             .shrink(),
         );
+    if let Status::Pending(action) = bluetooth {
+        let text = match action {
+            Action::Connect(_) => "Connecting…",
+            Action::Disconnect => "Disconnecting…",
+        };
+        return line.child(label(text, 11.0, 500.0, palette.secondary));
+    }
     if !device.available {
         let target = key.clone();
-        let (button_text, help, colour) = match bluetooth {
-            Status::Pending => (
-                "Connecting…",
-                "Waiting for macOS to expose the audio route",
-                palette.secondary,
-            ),
-            Status::Failed(error) => ("Connect", error, palette.warning),
-            Status::Idle => (
-                "Connect",
+        let (help, colour) = if let Status::Failed(error) = bluetooth {
+            line = line.child(label("Failed", 11.0, 600.0, palette.warning));
+            (error, palette.warning)
+        } else {
+            (
                 "Double-click or press Return to reconnect",
                 palette.secondary,
-            ),
+            )
         };
-        let action_name = format!("{button_text} {}", device.name);
-        if matches!(bluetooth, Status::Failed(_)) {
-            line = line.child(label("Failed", 11.0, 600.0, palette.warning));
-        }
         return line
             .help(help)
             .on_double_press(move |picker: &mut Picker| {
@@ -540,9 +537,8 @@ fn device_row(
             .child(
                 el().key(format!("connect-{key}"))
                     .role("button")
-                    .label(action_name)
+                    .label(format!("Connect {}", device.name))
                     .focusable(true)
-                    .disabled(pending)
                     .on_press(move |picker: &mut Picker| {
                         picker.set_bluetooth_connection(&key, true)
                     })
@@ -551,11 +547,8 @@ fn device_row(
                     .center()
                     .radius(6.0)
                     .fill(palette.field)
-                    .child(label(button_text, 11.0, 600.0, colour)),
+                    .child(label("Connect", 11.0, 600.0, colour)),
             );
-    }
-    if pending {
-        return line.child(label("Disconnecting…", 11.0, 500.0, palette.secondary));
     }
     if picker.lid_blocks(device) {
         line = line.opacity(0.5).help("MacBook lid is closed");
