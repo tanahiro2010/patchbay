@@ -29,7 +29,10 @@ let
       pname = "device-switcher-hardware";
       src = hardwareWorkspace;
       cargoArtifacts = dependencyArtifacts;
-      buildPhaseCargoCommand = "cargoWithProfile build --offline --locked --package device-switcher-audio";
+      buildPhaseCargoCommand = ''
+        touch crates/display/src/lib.rs crates/audio/src/lib.rs
+        cargoWithProfile build --offline --locked --package device-switcher-audio
+      '';
       doInstallCargoArtifacts = true;
     }
   );
