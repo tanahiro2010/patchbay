@@ -1069,7 +1069,7 @@ impl Picker {
         let label = tray_label(output);
         let shown = self.tray_shown.as_ref();
         if shown.is_none_or(|(previous, _)| *previous != glyph)
-            && let Err(error) = tray.set_icon(glyph.render())
+            && let Err(error) = tray.set_icon(crate::tray_icon::render(glyph))
         {
             self.problem = Some(format!("Could not update the menu bar icon: {error}"));
             return;

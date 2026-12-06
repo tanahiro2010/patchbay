@@ -1,6 +1,7 @@
 mod activity;
 mod audio;
 mod displays;
+mod icons;
 mod instance;
 mod launch;
 mod media_keys;
@@ -18,14 +19,13 @@ use std::{
     },
 };
 
-use device_switcher_core::{bluetooth, device_kind, priorities};
+use device_switcher_core::{TITLE, bluetooth, device_kind, priorities};
 use picker::Picker;
 use rune::{
     AnyWindowSpec, App, AppSpec, MacWindowOptions, RunOptions, Tray, TrayEvent, TrayItem, TraySpec,
     WindowOptions, WindowSpec,
 };
 
-const TITLE: &str = "Device Switcher";
 const VERSION: &str = include_str!("../VERSION");
 const ID: &str = "com.ryoppippi.audio-switcher";
 
@@ -230,7 +230,7 @@ fn main() {
 }
 
 fn install_tray(handle: rune::AppHandle<Picker>) -> Result<Tray, rune::TrayError> {
-    let spec = TraySpec::new(ID, TITLE, tray_icon::TrayGlyph::Mark.render())
+    let spec = TraySpec::new(ID, TITLE, tray_icon::render(tray_icon::TrayGlyph::Mark))
         .tooltip(TITLE)
         .menu(vec![
             TrayItem::action("open", "Open Device Switcher"),

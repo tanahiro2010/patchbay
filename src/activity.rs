@@ -11,52 +11,15 @@ use std::{
 use rune::{AppHandle, Cx, El, Transition, Tray, col, el};
 
 use crate::audio::airpods::{Status, StereoHfp};
-use crate::audio::{self, ActiveRoute, Direction};
+use crate::audio::{self, Direction};
 use crate::picker::Picker;
 use crate::view::{Palette, activity_disc, glass, label};
+use device_switcher_core::activity::activity_change;
+pub use device_switcher_core::activity::{MIC_ALERT, OUTPUT_ALERT, Popup, STEREO_HFP};
 
 pub const WIDTH: f32 = 310.0;
-pub const MIC_ALERT: u8 = 1;
-pub const OUTPUT_ALERT: u8 = 2;
-pub const STEREO_HFP: u8 = 8;
 const SAMPLE: Duration = Duration::from_millis(500);
 const POPUP_DURATION: Duration = Duration::from_secs(4);
-
-#[derive(Default)]
-pub struct Popup {
-    input: String,
-    output: String,
-    sequence: u64,
-}
-
-impl Popup {
-    pub fn preview() -> Self {
-        Self {
-            input: "USB Audio Interface".to_owned(),
-            ..Self::default()
-        }
-    }
-
-    fn new(routes: &[ActiveRoute]) -> Self {
-        let names = |direction| {
-            let mut names = routes
-                .iter()
-                .filter(|route| route.direction == direction)
-                .map(|route| route.name.as_str());
-            let mut label = names.by_ref().take(3).collect::<Vec<_>>().join(" · ");
-            let remaining = names.count();
-            if remaining > 0 {
-                label.push_str(&format!(" +{remaining}"));
-            }
-            label
-        };
-        Self {
-            input: names(Direction::Input),
-            output: names(Direction::Output),
-            ..Self::default()
-        }
-    }
-}
 
 pub fn view(popup: &Popup, cx: &mut Cx<Popup>) -> El {
     let palette = Palette::new(cx, None);
@@ -205,56 +168,5 @@ impl Drop for Monitor {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
-    }
-}
-
-fn activity_change(previous: &[ActiveRoute], current: &[ActiveRoute]) -> Option<Popup> {
-    let directions = [Direction::Input, Direction::Output].map(|direction| {
-        current.iter().any(|route| {
-            route.direction == direction
-                && !previous
-                    .iter()
-                    .any(|old| old.id == route.id && old.direction == direction)
-        })
-    });
-    if !directions.into_iter().any(|changed| changed) {
-        return None;
-    }
-    let mut popup = Popup::new(current);
-    if !directions[0] {
-        popup.input.clear();
-    }
-    if !directions[1] {
-        popup.output.clear();
-    }
-    Some(popup)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn route(id: u32, name: &str, direction: Direction) -> ActiveRoute {
-        ActiveRoute {
-            id,
-            name: name.to_owned(),
-            direction,
-        }
-    }
-
-    #[test]
-    fn shows_actual_input_on_first_use_and_route_change() {
-        let original = route(1, "MacBook Pro Microphone", Direction::Input);
-        let usb = route(2, "USB Microphone", Direction::Input);
-        let output = route(3, "Studio Display", Direction::Output);
-        let current = [original.clone(), output.clone()];
-        let first = activity_change(&[], &current).unwrap();
-        assert_eq!(first.input, "MacBook Pro Microphone");
-        assert_eq!(first.output, "Studio Display");
-        assert!(activity_change(&current, &current).is_none());
-        let next = activity_change(&current, &[usb, output]).unwrap();
-        assert_eq!(next.input, "USB Microphone");
-        assert!(next.output.is_empty());
-        assert!(activity_change(&current, &[]).is_none());
     }
 }
