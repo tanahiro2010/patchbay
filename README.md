@@ -4,6 +4,17 @@ A keyboard-first macOS menu bar app for switching audio devices and seeing which
 
 ![Device Switcher with the input and output lists stacked vertically](docs/images/picker.png)
 
+## Install
+
+Requires an Apple silicon Mac running macOS 26 or later and GitHub access to this private repository.
+
+```sh
+gh auth setup-git
+brew tap x-ryoppippi/device-switcher https://github.com/x-ryoppippi/device-switcher.git
+brew trust --cask x-ryoppippi/device-switcher/device-switcher
+brew install --cask x-ryoppippi/device-switcher/device-switcher
+```
+
 ## Switch and adjust
 
 Click the menu bar icon to open the picker beneath it. Available microphones are listed above speakers, headphones and other outputs.
