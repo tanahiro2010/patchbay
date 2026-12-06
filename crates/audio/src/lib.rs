@@ -426,18 +426,6 @@ pub fn active_routes(input: bool, output: bool) -> Result<Vec<ActiveRoute>, Stri
     Ok(routes)
 }
 
-pub fn controls(device: &Device) -> Controls {
-    let mut controls = native_controls(device);
-    if device.direction == Direction::Output
-        && (controls.volume.is_none() || controls.muted.is_none())
-        && let Some(better_display) = better_display_controls(device)
-    {
-        controls.volume = controls.volume.or(better_display.volume);
-        controls.muted = controls.muted.or(better_display.muted);
-    }
-    controls
-}
-
 pub fn native_controls(device: &Device) -> Controls {
     if !device_is_current(device) {
         return Controls {
