@@ -81,13 +81,22 @@ fn duplicates_collapse() {
 
 #[test]
 fn keeps_current_refresh() {
+    let list = mode_list(&FIXTURE_ULTRAWIDE, Some(dell_mode(123)));
+    let choice = list.current_choice().unwrap();
+    assert_eq!(choice.target.resolution, dell_mode(120).resolution);
+    assert_eq!(choice.target.id, 123);
+    assert_eq!(choice.target.refresh_mhz, 60_000);
+    assert!(choice.default);
+
     let current = ModeInfo {
         refresh_mhz: 59_940,
         ..*dell_mode(123)
     };
     let list = mode_list(&FIXTURE_ULTRAWIDE, Some(&current));
-    assert_eq!(list.current_choice().unwrap().target.id, 123);
-    assert!(list.current_choice().unwrap().default);
+    let choice = list.current_choice().unwrap();
+    assert_eq!(choice.target.id, 123);
+    assert_eq!(choice.target.refresh_mhz, 59_940);
+    assert!(choice.default);
     assert_eq!(
         find(
             &FIXTURE_ULTRAWIDE,
