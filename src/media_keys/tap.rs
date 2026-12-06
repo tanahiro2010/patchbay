@@ -315,13 +315,11 @@ impl Context {
                 };
                 if self.shared.actions.try_send(queued).is_ok() {
                     self.shared.wake();
-                    ptr::null_mut()
-                } else {
-                    if phase == Phase::Down {
-                        self.latch.pass(key);
-                    }
-                    event
+                } else if phase == Phase::Down {
+                    self.latch.pass(key);
+                    return event;
                 }
+                ptr::null_mut()
             }
         }
     }
