@@ -62,7 +62,39 @@ pub fn lid_is_closed() -> bool {
 }
 
 #[cfg(target_os = "macos")]
-pub use builtin::LidWatcher;
+pub use builtin::{DisplayWatcher, LidWatcher, main_display_id};
+
+#[cfg(target_os = "macos")]
+pub fn ddc_display_ids() -> Vec<(u32, Display)> {
+    let Ok((output, builtin_uuids)) = external_display_listing() else {
+        return Vec::new();
+    };
+    let displays = output
+        .lines()
+        .filter_map(parse_display_line)
+        .filter(|display| !builtin_uuids.contains(&display.uuid.to_ascii_uppercase()))
+        .collect::<Vec<_>>();
+    join_ddc(&builtin::ddc_candidates(), &displays)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn join_ddc(ids: &[(u32, String)], displays: &[Display]) -> Vec<(u32, Display)> {
+    ids.iter()
+        .filter(|(id, uuid)| {
+            ids.iter()
+                .filter(|(other, candidate)| id == other || uuid.eq_ignore_ascii_case(candidate))
+                .count()
+                == 1
+        })
+        .filter_map(|(id, uuid)| {
+            let mut matches = displays
+                .iter()
+                .filter(|display| display.uuid.eq_ignore_ascii_case(uuid));
+            let display = matches.next()?;
+            matches.next().is_none().then(|| (*id, display.clone()))
+        })
+        .collect()
+}
 
 pub fn display_for_audio(name: &str) -> Option<Display> {
     let displays = try_displays().ok()?;
@@ -197,6 +229,11 @@ fn control_maximum(
 }
 
 fn try_displays() -> Result<Vec<Display>, String> {
+    let (output, builtin_uuids) = external_display_listing()?;
+    Ok(parse_external_displays(&output, builtin_uuids))
+}
+
+fn external_display_listing() -> Result<(String, HashSet<String>), String> {
     let output = run(&["display", "list"])?;
     #[cfg(target_os = "macos")]
     let builtin_uuids = builtin::online_builtin_ids()
@@ -205,7 +242,7 @@ fn try_displays() -> Result<Vec<Display>, String> {
         .collect();
     #[cfg(not(target_os = "macos"))]
     let builtin_uuids = HashSet::new();
-    Ok(parse_external_displays(&output, builtin_uuids))
+    Ok((output, builtin_uuids))
 }
 
 fn resolve_display(display: &Display) -> Result<Display, String> {
@@ -368,8 +405,10 @@ fn executable() -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 mod builtin {
+    use std::collections::HashMap;
     use std::ffi::{CStr, c_char, c_void};
-    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
     type DisplayId = u32;
     type CfIndex = isize;
@@ -377,6 +416,8 @@ mod builtin {
     type CfDictionaryRef = *const c_void;
     type GetBrightness = unsafe extern "C" fn(DisplayId, *mut f32) -> i32;
     type SetBrightness = unsafe extern "C" fn(DisplayId, f32) -> i32;
+    type CanChangeBrightness = unsafe extern "C" fn(DisplayId) -> bool;
+    type ReconfigurationCallback = unsafe extern "C" fn(DisplayId, u32, *mut c_void);
 
     const MAX_DISPLAYS: u32 = 32;
     const RTLD_LAZY: i32 = 1;
@@ -396,6 +437,15 @@ mod builtin {
         fn CGDisplayIsBuiltin(display: DisplayId) -> i32;
         fn CGDisplayIsActive(display: DisplayId) -> i32;
         fn CGDisplayIOServicePort(display: DisplayId) -> u32;
+        fn CGMainDisplayID() -> DisplayId;
+        fn CGDisplayRegisterReconfigurationCallback(
+            callback: ReconfigurationCallback,
+            context: *mut c_void,
+        ) -> i32;
+        fn CGDisplayRemoveReconfigurationCallback(
+            callback: ReconfigurationCallback,
+            context: *mut c_void,
+        ) -> i32;
     }
 
     #[link(name = "ColorSync", kind = "framework")]
@@ -470,12 +520,69 @@ mod builtin {
     }
 
     struct DisplayServices {
-        get_brightness: GetBrightness,
-        set_brightness: SetBrightness,
+        get_brightness: Option<GetBrightness>,
+        set_brightness: Option<SetBrightness>,
+        can_change_brightness: Option<CanChangeBrightness>,
         _handle: usize,
     }
 
     static DISPLAY_SERVICES: OnceLock<Option<DisplayServices>> = OnceLock::new();
+
+    type ChangeHandler = Arc<dyn Fn(bool) + Send + Sync>;
+    static NEXT_WATCHER_ID: AtomicUsize = AtomicUsize::new(1);
+    static DISPLAY_WATCHERS: LazyLock<Mutex<HashMap<usize, ChangeHandler>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+
+    pub struct DisplayWatcher(usize);
+
+    impl DisplayWatcher {
+        pub fn new(on_change: impl Fn(bool) + Send + Sync + 'static) -> Result<Self, String> {
+            let id = NEXT_WATCHER_ID
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+                .map_err(|_| "Display watcher identifier space is exhausted".to_owned())?;
+            DISPLAY_WATCHERS
+                .lock()
+                .map_err(|_| "Display watcher registry is unavailable".to_owned())?
+                .insert(id, Arc::new(on_change));
+            let status = unsafe {
+                CGDisplayRegisterReconfigurationCallback(display_changed, id as *mut c_void)
+            };
+            if status != 0 {
+                remove_display_handler(id);
+                return Err(format!(
+                    "Could not watch display changes (CoreGraphics status {status})"
+                ));
+            }
+            Ok(Self(id))
+        }
+    }
+
+    impl Drop for DisplayWatcher {
+        fn drop(&mut self) {
+            remove_display_handler(self.0);
+            unsafe {
+                CGDisplayRemoveReconfigurationCallback(display_changed, self.0 as *mut c_void)
+            };
+        }
+    }
+
+    fn remove_display_handler(id: usize) {
+        if let Ok(mut watchers) = DISPLAY_WATCHERS.lock() {
+            watchers.remove(&id);
+        }
+    }
+
+    unsafe extern "C" fn display_changed(_: DisplayId, flags: u32, context: *mut c_void) {
+        let _ = std::panic::catch_unwind(|| {
+            let callback = DISPLAY_WATCHERS
+                .lock()
+                .ok()
+                .and_then(|watchers| watchers.get(&(context as usize)).cloned());
+            if let Some(callback) = callback {
+                callback(flags & 1 != 0);
+            }
+        });
+    }
 
     pub struct LidWatcher {
         port: *mut c_void,
@@ -571,6 +678,26 @@ mod builtin {
     }
 
     pub fn online_builtin_ids() -> Vec<DisplayId> {
+        online_display_ids()
+            .into_iter()
+            .filter(|id| unsafe { CGDisplayIsBuiltin(*id) != 0 })
+            .collect()
+    }
+
+    pub(super) fn ddc_candidates() -> Vec<(DisplayId, String)> {
+        online_display_ids()
+            .into_iter()
+            .filter(|id| unsafe { CGDisplayIsBuiltin(*id) == 0 && CGDisplayIsActive(*id) != 0 })
+            .filter(|id| !macos_controls_brightness(*id))
+            .filter_map(|id| display_uuid(id).map(|uuid| (id, uuid)))
+            .collect()
+    }
+
+    pub fn main_display_id() -> DisplayId {
+        unsafe { CGMainDisplayID() }
+    }
+
+    fn online_display_ids() -> Vec<DisplayId> {
         let mut display_ids = [0; MAX_DISPLAYS as usize];
         let mut count = 0;
         let status =
@@ -578,14 +705,10 @@ mod builtin {
         if status != 0 {
             return Vec::new();
         }
-        display_ids[..count.min(MAX_DISPLAYS) as usize]
-            .iter()
-            .copied()
-            .filter(|id| unsafe { CGDisplayIsBuiltin(*id) != 0 })
-            .collect()
+        display_ids[..count.min(MAX_DISPLAYS) as usize].to_vec()
     }
 
-    pub fn display_uuid(id: DisplayId) -> Option<String> {
+    pub(crate) fn display_uuid(id: DisplayId) -> Option<String> {
         unsafe {
             let uuid = CGDisplayCreateUUIDFromDisplayID(id);
             if uuid.is_null() {
@@ -706,12 +829,12 @@ mod builtin {
     }
 
     pub fn brightness(id: DisplayId) -> Option<f32> {
-        let services = display_services()?;
+        let get_brightness = display_services()?.get_brightness?;
         if !active_display_ids().contains(&id) {
             return None;
         }
         let mut value = 0.0;
-        let status = unsafe { (services.get_brightness)(id, &mut value) };
+        let status = unsafe { get_brightness(id, &mut value) };
         (status == 0 && value.is_finite() && (0.0..=1.0).contains(&value)).then_some(value)
     }
 
@@ -719,14 +842,28 @@ mod builtin {
         if !active_display_ids().contains(&id) {
             return Err("Built-in display is no longer active".to_owned());
         }
-        let services = display_services()
+        let set_brightness = display_services()
+            .and_then(|services| services.set_brightness)
             .ok_or_else(|| "DisplayServices brightness is unavailable".to_owned())?;
-        let status = unsafe { (services.set_brightness)(id, value) };
+        let status = unsafe { set_brightness(id, value) };
         if status == 0 {
             Ok(())
         } else {
             Err(format!("DisplayServices rejected brightness ({status})"))
         }
+    }
+
+    fn macos_controls_brightness(id: DisplayId) -> bool {
+        let Some(services) = display_services() else {
+            return true;
+        };
+        if let Some(can_change) = services.can_change_brightness {
+            return unsafe { can_change(id) };
+        }
+        services.get_brightness.is_none_or(|get_brightness| {
+            let mut value = 0.0;
+            unsafe { get_brightness(id, &mut value) == 0 }
+        })
     }
 
     fn display_services() -> Option<&'static DisplayServices> {
@@ -740,16 +877,18 @@ mod builtin {
                 }
                 let get_brightness = dlsym(handle, c"DisplayServicesGetBrightness".as_ptr());
                 let set_brightness = dlsym(handle, c"DisplayServicesSetBrightness".as_ptr());
-                if get_brightness.is_null() || set_brightness.is_null() {
-                    return None;
-                }
+                let can_change_brightness =
+                    dlsym(handle, c"DisplayServicesCanChangeBrightness".as_ptr());
                 Some(DisplayServices {
-                    get_brightness: std::mem::transmute::<*mut c_void, GetBrightness>(
-                        get_brightness,
-                    ),
-                    set_brightness: std::mem::transmute::<*mut c_void, SetBrightness>(
-                        set_brightness,
-                    ),
+                    get_brightness: (!get_brightness.is_null())
+                        .then(|| std::mem::transmute::<*mut c_void, GetBrightness>(get_brightness)),
+                    set_brightness: (!set_brightness.is_null())
+                        .then(|| std::mem::transmute::<*mut c_void, SetBrightness>(set_brightness)),
+                    can_change_brightness: (!can_change_brightness.is_null()).then(|| {
+                        std::mem::transmute::<*mut c_void, CanChangeBrightness>(
+                            can_change_brightness,
+                        )
+                    }),
                     _handle: handle as usize,
                 })
             })
@@ -763,6 +902,34 @@ mod tests {
 
     const DELL_UUID: &str = "5F129C20-8DDC-4167-B365-41567CECAD93";
     const SECOND_UUID: &str = "A0B1C2D3-0001-0002-0003-010203040506";
+
+    #[test]
+    fn joins_only_unique_display_ids_and_uuids_case_insensitively() {
+        let display = Display {
+            uuid: DELL_UUID.into(),
+            name: "Dell".into(),
+        };
+        let candidates = [(1, DELL_UUID.to_ascii_lowercase()), (2, SECOND_UUID.into())];
+        assert_eq!(
+            join_ddc(&candidates, std::slice::from_ref(&display)),
+            [(1, display.clone())]
+        );
+        assert!(join_ddc(&candidates, &[display.clone(), display.clone()]).is_empty());
+        assert!(
+            join_ddc(
+                &[candidates[0].clone(), (2, DELL_UUID.into())],
+                std::slice::from_ref(&display)
+            )
+            .is_empty()
+        );
+        assert!(
+            join_ddc(
+                &[candidates[0].clone(), (1, SECOND_UUID.into())],
+                &[display]
+            )
+            .is_empty()
+        );
+    }
 
     #[test]
     fn a_failed_operation_invalidates_only_its_cached_maximum() {
