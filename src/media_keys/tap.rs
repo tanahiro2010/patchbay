@@ -1,99 +1,76 @@
 use std::ffi::c_void;
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::ptr;
-use std::sync::Arc;
+use std::ptr::{self, NonNull};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, SyncSender};
+use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 use std::thread::{self, JoinHandle};
 
+use device_switcher_callback::{self as callback, Missed, Unregister};
 use objc2::rc::autoreleasepool;
-use objc2_app_kit::NSEvent;
-use objc2_core_graphics::{CGError, CGEvent, CGGetDisplaysWithPoint};
+use objc2_app_kit::{NSEvent, NSEventType};
+use objc2_core_foundation::{
+    CFMachPort, CFRetained, CFRunLoop, CFRunLoopActivity, CFRunLoopObserver,
+    CFRunLoopObserverContext, CFRunLoopSource, kCFRunLoopCommonModes,
+};
+use objc2_core_graphics::{
+    CGError, CGEvent, CGEventMask, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement,
+    CGEventTapProxy, CGEventType, CGGetDisplaysWithPoint,
+};
 
 use super::{QueuedAction, Shared, access};
 use device_switcher_core::media_keys::policy::{self, Latch, Phase, Verdict};
 
-type TapCallback =
-    unsafe extern "C-unwind" fn(*mut c_void, u32, *mut c_void, *mut c_void) -> *mut c_void;
-type ObserverCallback = unsafe extern "C" fn(*mut c_void, usize, *mut c_void);
-type Ready = Result<(usize, usize), TapError>;
-
-#[repr(C)]
-struct ObserverContext {
-    version: isize,
-    info: *mut c_void,
-    retain: *const c_void,
-    release: *const c_void,
-    copy_description: *const c_void,
-}
+const SYSTEM_DEFINED: CGEventType = CGEventType(NSEventType::SystemDefined.0 as u32);
 
 #[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
+unsafe extern "C-unwind" {
+    // Disabled-tap notifications may have a null event; the generated callback requires NonNull.
     fn CGEventTapCreate(
-        tap: u32,
-        place: u32,
-        options: u32,
-        mask: u64,
-        callback: TapCallback,
-        user: *mut c_void,
-    ) -> *mut c_void;
-    fn CGEventTapEnable(tap: *mut c_void, enable: bool);
-    fn CGEventGetFlags(event: *mut c_void) -> u64;
+        tap: CGEventTapLocation,
+        place: CGEventTapPlacement,
+        options: CGEventTapOptions,
+        mask: CGEventMask,
+        callback: unsafe extern "C-unwind" fn(
+            CGEventTapProxy,
+            CGEventType,
+            *mut CGEvent,
+            *mut c_void,
+        ) -> *mut CGEvent,
+        info: *mut c_void,
+    ) -> Option<NonNull<CFMachPort>>;
 }
-
-#[link(name = "CoreFoundation", kind = "framework")]
-unsafe extern "C" {
-    fn CFMachPortCreateRunLoopSource(
-        allocator: *const c_void,
-        port: *mut c_void,
-        order: isize,
-    ) -> *mut c_void;
-    fn CFMachPortInvalidate(port: *mut c_void);
-    fn CFRunLoopGetCurrent() -> *mut c_void;
-    fn CFRunLoopRun();
-    fn CFRunLoopStop(run_loop: *mut c_void);
-    fn CFRunLoopAddSource(run_loop: *mut c_void, source: *mut c_void, mode: *const c_void);
-    fn CFRunLoopSourceInvalidate(source: *mut c_void);
-    fn CFRunLoopObserverCreate(
-        allocator: *const c_void,
-        activities: usize,
-        repeats: u8,
-        order: isize,
-        callback: ObserverCallback,
-        context: *mut ObserverContext,
-    ) -> *mut c_void;
-    fn CFRunLoopAddObserver(run_loop: *mut c_void, observer: *mut c_void, mode: *const c_void);
-    fn CFRunLoopObserverInvalidate(observer: *mut c_void);
-    fn CFRetain(value: *const c_void) -> *const c_void;
-    fn CFRelease(value: *const c_void);
-    static kCFRunLoopCommonModes: *const c_void;
-}
-
-const SESSION_TAP: u32 = 1;
-const HEAD_INSERT: u32 = 0;
-const ACTIVE: u32 = 0;
-const SYSTEM_DEFINED: u32 = 14;
-const RUN_LOOP_ENTRY: usize = 1;
-const DISABLED_BY_TIMEOUT: u32 = 0xffff_fffe;
-const DISABLED_BY_USER_INPUT: u32 = 0xffff_ffff;
 
 pub enum TapError {
     NotTrusted,
     Create,
 }
 
+#[derive(Clone)]
+struct TapControl {
+    run_loop: CFRetained<CFRunLoop>,
+    port: CFRetained<CFMachPort>,
+}
+
+// The receiving thread only enables the event tap or stops its run loop.
+unsafe impl Send for TapControl {}
+
+type Ready = Result<TapControl, TapError>;
+
 pub struct Tap {
-    run_loop: *mut c_void,
-    port: *mut c_void,
+    control: TapControl,
     thread: Option<JoinHandle<()>>,
 }
 
 struct Context {
     shared: Arc<Shared>,
+    running: Mutex<Option<RunningTap>>,
+}
+
+struct RunningTap {
+    control: TapControl,
+    ready: Option<SyncSender<Ready>>,
     latch: Latch,
     revisions: [u64; 5],
-    port: *mut c_void,
-    ready: Option<SyncSender<Ready>>,
 }
 
 impl Tap {
@@ -104,9 +81,8 @@ impl Tap {
             .spawn(move || run(shared, ready))
             .map_err(|_| TapError::Create)?;
         match started.recv().unwrap_or(Err(TapError::Create)) {
-            Ok((run_loop, port)) => Ok(Self {
-                run_loop: run_loop as *mut c_void,
-                port: port as *mut c_void,
+            Ok(control) => Ok(Self {
+                control,
                 thread: Some(thread),
             }),
             Err(error) => {
@@ -117,150 +93,195 @@ impl Tap {
     }
 
     pub fn enable(&self) {
-        unsafe { CGEventTapEnable(self.port, true) };
+        CGEvent::tap_enable(&self.control.port, true);
     }
 }
 
 impl Drop for Tap {
     fn drop(&mut self) {
-        unsafe {
-            CGEventTapEnable(self.port, false);
-            CFRunLoopStop(self.run_loop);
-        }
+        CGEvent::tap_enable(&self.control.port, false);
+        self.control.run_loop.stop();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
-        unsafe {
-            CFRelease(self.port);
-            CFRelease(self.run_loop);
-        }
+    }
+}
+
+struct EventTap {
+    port: CFRetained<CFMachPort>,
+    source: CFRetained<CFRunLoopSource>,
+    observer: CFRetained<CFRunLoopObserver>,
+}
+
+impl Unregister for EventTap {
+    fn unregister(self, _: *mut c_void) {
+        self.observer.invalidate();
+        self.source.invalidate();
+        self.port.invalidate();
+    }
+}
+
+impl EventTap {
+    fn install(info: *mut c_void) -> Result<Self, TapError> {
+        let raw = unsafe {
+            CGEventTapCreate(
+                CGEventTapLocation::SessionEventTap,
+                CGEventTapPlacement::HeadInsertEventTap,
+                CGEventTapOptions::Default,
+                1 << SYSTEM_DEFINED.0,
+                event_tapped,
+                info,
+            )
+        };
+        let port = unsafe {
+            CFRetained::from_raw(raw.ok_or_else(|| {
+                if access::trusted() {
+                    TapError::Create
+                } else {
+                    TapError::NotTrusted
+                }
+            })?)
+        };
+        let Some(source) = CFMachPort::new_run_loop_source(None, Some(&port), 0) else {
+            port.invalidate();
+            return Err(TapError::Create);
+        };
+        let mut observer_context = CFRunLoopObserverContext {
+            version: 0,
+            info,
+            retain: None,
+            release: None,
+            copyDescription: None,
+        };
+        let Some(observer) = (unsafe {
+            CFRunLoopObserver::new(
+                None,
+                CFRunLoopActivity::Entry.bits(),
+                false,
+                0,
+                Some(run_loop_entered),
+                &mut observer_context,
+            )
+        }) else {
+            source.invalidate();
+            port.invalidate();
+            return Err(TapError::Create);
+        };
+        Ok(Self {
+            port,
+            source,
+            observer,
+        })
     }
 }
 
 fn run(shared: Arc<Shared>, ready: SyncSender<Ready>) {
-    let context = Box::into_raw(Box::new(Context {
-        shared,
-        latch: Latch::default(),
-        revisions: [0; 5],
-        port: ptr::null_mut(),
-        ready: Some(ready),
-    }));
-    unsafe {
-        let port = CGEventTapCreate(
-            SESSION_TAP,
-            HEAD_INSERT,
-            ACTIVE,
-            1 << SYSTEM_DEFINED,
-            event_tapped,
-            context.cast(),
-        );
-        if port.is_null() {
-            if let Some(ready) = (*context).ready.take() {
-                let _ = ready.send(Err(if access::trusted() {
-                    TapError::Create
-                } else {
-                    TapError::NotTrusted
-                }));
-            }
-            drop(Box::from_raw(context));
-            return;
-        }
-        (*context).port = port;
-        let source = CFMachPortCreateRunLoopSource(ptr::null(), port, 0);
-        if !source.is_null() {
-            run_source(source, context.cast());
-            CFRunLoopSourceInvalidate(source);
-            CFRelease(source);
-        }
-        CFMachPortInvalidate(port);
-        CFRelease(port);
-        drop(Box::from_raw(context));
-    }
-}
-
-unsafe fn run_source(source: *mut c_void, data: *mut c_void) {
-    let mut observer_context = ObserverContext {
-        version: 0,
-        info: data,
-        retain: ptr::null(),
-        release: ptr::null(),
-        copy_description: ptr::null(),
+    let Some(run_loop) = CFRunLoop::current() else {
+        return;
     };
-    unsafe {
-        let observer = CFRunLoopObserverCreate(
-            ptr::null(),
-            RUN_LOOP_ENTRY,
-            0,
-            0,
-            run_loop_entered,
-            &mut observer_context,
-        );
-        if observer.is_null() {
-            return;
+    let context = Context {
+        shared,
+        running: Mutex::new(None),
+    };
+    let registration = callback::register_with_context(context, |registration| {
+        let tap = EventTap::install(registration.user_info())?;
+        let control = TapControl {
+            run_loop: run_loop.clone(),
+            port: tap.port.clone(),
+        };
+        *registration
+            .context()
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(RunningTap {
+            control,
+            ready: Some(ready.clone()),
+            latch: Latch::default(),
+            revisions: [0; 5],
+        });
+        let mode = unsafe { kCFRunLoopCommonModes };
+        run_loop.add_source(Some(&tap.source), mode);
+        run_loop.add_observer(Some(&tap.observer), mode);
+        Ok(tap)
+    });
+    match registration {
+        Ok(_registration) => CFRunLoop::run(),
+        Err(error) => {
+            let _ = ready.send(Err(error));
         }
-        let run_loop = CFRunLoopGetCurrent();
-        CFRunLoopAddSource(run_loop, source, kCFRunLoopCommonModes);
-        CFRunLoopAddObserver(run_loop, observer, kCFRunLoopCommonModes);
-        CFRunLoopRun();
-        CFRunLoopObserverInvalidate(observer);
-        CFRelease(observer);
     }
 }
 
-unsafe extern "C" fn run_loop_entered(_: *mut c_void, _: usize, data: *mut c_void) {
-    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
-        let context = &mut *data.cast::<Context>();
-        if let Some(ready) = context.ready.take() {
+unsafe extern "C-unwind" fn run_loop_entered(
+    _: *mut CFRunLoopObserver,
+    _: CFRunLoopActivity,
+    info: *mut c_void,
+) {
+    let _ = callback::dispatch(info, |context: &Context| {
+        let mut guard = context
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(state) = guard.as_mut()
+            && let Some(ready) = state.ready.take()
+        {
             // CFRunLoopStop needs an active invocation of CFRunLoopRun.
-            let run_loop = CFRetain(CFRunLoopGetCurrent());
-            let port = CFRetain(context.port);
-            if ready.send(Ok((run_loop as usize, port as usize))).is_err() {
-                CFRunLoopStop(run_loop.cast_mut());
-                CFRelease(port);
-                CFRelease(run_loop);
+            if ready.send(Ok(state.control.clone())).is_err() {
+                state.control.run_loop.stop();
             }
         }
-    }));
+    });
 }
 
 unsafe extern "C-unwind" fn event_tapped(
-    _: *mut c_void,
-    kind: u32,
-    event: *mut c_void,
-    data: *mut c_void,
-) -> *mut c_void {
-    let context = unsafe { &mut *data.cast::<Context>() };
-    match catch_unwind(AssertUnwindSafe(|| context.event(kind, event))) {
+    _: CGEventTapProxy,
+    kind: CGEventType,
+    event: *mut CGEvent,
+    info: *mut c_void,
+) -> *mut CGEvent {
+    let delivery = callback::dispatch(info, |context: &Context| {
+        let mut guard = match context.running.try_lock() {
+            Ok(state) => state,
+            Err(TryLockError::Poisoned(error)) => error.into_inner(),
+            Err(TryLockError::WouldBlock) => return event,
+        };
+        guard
+            .as_mut()
+            .map_or(event, |state| state.event(&context.shared, kind, event))
+    });
+    match delivery {
         Ok(result) => result,
-        Err(_) => {
-            context.shared.poisoned.store(true, Ordering::Release);
-            context.shared.wake();
+        Err(Missed::Unregistered) => event,
+        Err(Missed::Panicked) => {
+            let _ = callback::dispatch(info, |context: &Context| {
+                context.shared.poisoned.store(true, Ordering::Release);
+                context.shared.wake();
+            });
             event
         }
     }
 }
 
-impl Context {
-    fn event(&mut self, kind: u32, event: *mut c_void) -> *mut c_void {
+impl RunningTap {
+    fn event(&mut self, shared: &Shared, kind: CGEventType, event: *mut CGEvent) -> *mut CGEvent {
         match kind {
-            DISABLED_BY_TIMEOUT => {
-                if !self.shared.poisoned.load(Ordering::Acquire) {
-                    unsafe { CGEventTapEnable(self.port, true) };
+            CGEventType::TapDisabledByTimeout => {
+                if !shared.poisoned.load(Ordering::Acquire) {
+                    CGEvent::tap_enable(&self.control.port, true);
                 }
                 return event;
             }
-            DISABLED_BY_USER_INPUT => {
-                self.shared.tap_disabled.store(true, Ordering::Release);
-                self.shared.disarm();
-                self.shared.wake();
+            CGEventType::TapDisabledByUserInput => {
+                shared.tap_disabled.store(true, Ordering::Release);
+                shared.disarm();
+                shared.wake();
                 return event;
             }
-            SYSTEM_DEFINED if !event.is_null() && !self.shared.poisoned.load(Ordering::Acquire) => {
-            }
+            SYSTEM_DEFINED if !event.is_null() && !shared.poisoned.load(Ordering::Acquire) => {}
             _ => return event,
         }
         let decoded = autoreleasepool(|_| {
-            let event = unsafe { &*event.cast::<CGEvent>() };
+            let event = unsafe { &*event };
             let event = NSEvent::eventWithCGEvent(event)?;
             policy::decode(event.subtype().0, event.data1())
         });
@@ -272,19 +293,19 @@ impl Context {
         let mut gate = None;
         let index = key as usize;
         if phase == Phase::Down {
-            step = policy::modifiers(unsafe { CGEventGetFlags(event) });
+            step = policy::modifiers(CGEvent::flags(unsafe { event.as_ref() }).bits());
             if step.is_some() && key.is_brightness() {
                 match cursor_display(event) {
                     Ok(display) => cursor = display,
                     Err(()) => step = None,
                 }
             }
-            gate = self.shared.gate.try_read().ok();
+            gate = shared.gate.try_read().ok();
         }
         let armed = gate
             .as_deref()
             .and_then(Option::as_ref)
-            .filter(|state| self.shared.is_current(state));
+            .filter(|state| shared.is_current(state));
         if let Some(state) = armed {
             self.revisions[index] = state.revision;
         }
@@ -294,7 +315,7 @@ impl Context {
             step,
             cursor,
             armed.map(|state| &state.gate),
-            self.shared.reconfiguring.load(Ordering::Acquire),
+            shared.reconfiguring.load(Ordering::Acquire),
             &mut self.latch,
         );
         match verdict {
@@ -305,8 +326,8 @@ impl Context {
                     revision: self.revisions[index],
                     action,
                 };
-                if self.shared.actions.try_send(queued).is_ok() {
-                    self.shared.wake();
+                if shared.actions.try_send(queued).is_ok() {
+                    shared.wake();
                 } else if phase == Phase::Down {
                     self.latch.pass(key);
                     return event;
@@ -317,12 +338,12 @@ impl Context {
     }
 }
 
-fn cursor_display(event: *mut c_void) -> Result<Option<u32>, ()> {
+fn cursor_display(event: *mut CGEvent) -> Result<Option<u32>, ()> {
     let mut displays = [0; 2];
     let mut count = 0;
     let status = unsafe {
         CGGetDisplaysWithPoint(
-            CGEvent::location(event.cast::<CGEvent>().as_ref()),
+            CGEvent::location(event.as_ref()),
             2,
             displays.as_mut_ptr(),
             &mut count,

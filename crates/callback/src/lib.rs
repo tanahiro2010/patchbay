@@ -54,13 +54,18 @@ pub trait Unregister {
 /// Keeps the context available until the native subscription has been removed.
 pub struct Registration<T, H: Unregister> {
     entry: Entry,
-    _context: std::marker::PhantomData<Arc<T>>,
+    context: Arc<T>,
     handle: Option<H>,
 }
 
 impl<T, H: Unregister> Registration<T, H> {
+    /// Borrow the context shared with in-flight deliveries.
+    pub fn context(&self) -> &T {
+        &self.context
+    }
+
     /// Return the opaque token to pass to the native API.
-    fn user_info(&self) -> *mut c_void {
+    pub fn user_info(&self) -> *mut c_void {
         self.entry.user_info()
     }
 }
@@ -79,13 +84,23 @@ pub fn register<T: Send + Sync + 'static, H: Unregister, E>(
     context: T,
     subscribe: impl FnOnce(*mut c_void) -> Result<H, E>,
 ) -> Result<Registration<T, H>, E> {
-    let entry = Entry::insert(Arc::new(context));
-    let handle = subscribe(entry.user_info())?;
-    Ok(Registration {
-        entry,
-        _context: std::marker::PhantomData,
-        handle: Some(handle),
-    })
+    register_with_context(context, |registration| subscribe(registration.user_info()))
+}
+
+/// Like [`register`], with access to the context so setup can store handles returned
+/// by the native API before scheduling delivery.
+pub fn register_with_context<T: Send + Sync + 'static, H: Unregister, E>(
+    context: T,
+    subscribe: impl FnOnce(&Registration<T, H>) -> Result<H, E>,
+) -> Result<Registration<T, H>, E> {
+    let context = Arc::new(context);
+    let mut registration = Registration {
+        entry: Entry::insert(context.clone()),
+        context,
+        handle: None,
+    };
+    registration.handle = Some(subscribe(&registration)?);
+    Ok(registration)
 }
 
 /// The callback could not complete.
@@ -150,7 +165,12 @@ mod tests {
     #[test]
     fn delivery_and_removal_order() {
         let removals = Cell::new(0);
-        let reg = register(42u32, |info| {
+        let reg = register_with_context(42u32, |registration| {
+            let info = registration.user_info();
+            assert_eq!(
+                dispatch(info, |x: &u32| ptr::eq(x, registration.context())),
+                Ok(true)
+            );
             assert_eq!(dispatch(info, |x: &u32| x + 1), Ok(43));
             Ok::<_, ()>(Remove(|info| {
                 assert_eq!(dispatch(info, |x: &u32| *x), Ok(42));
