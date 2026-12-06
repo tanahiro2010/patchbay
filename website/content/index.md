@@ -77,9 +77,9 @@ shortcuts:
 
 ## Install
 
-Download **Device-Switcher-macos-arm64** from a successful main-branch [CI run](https://github.com/x-ryoppippi/device-switcher/actions/workflows/ci.yml). You need an Apple silicon Mac running macOS 26 or later and GitHub access to the private repository.
+Download the signed and notarised DMG or ZIP from the [nightly prerelease](https://github.com/x-ryoppippi/device-switcher/releases/tag/nightly). You need an Apple silicon Mac running macOS 26 or later and GitHub access to the private repository.
 
-Extract the nightly app, move it to Applications, and click the menu bar icon to open the picker. The first stable version will ship through the [release workflow](https://github.com/x-ryoppippi/device-switcher/blob/main/docs/releasing.md).
+Move the app to Applications and click the menu bar icon to open the picker. For an unsigned fallback, download **Device-Switcher-macos-arm64** from a successful main-branch [CI run](https://github.com/x-ryoppippi/device-switcher/actions/workflows/ci.yml).
 
 ## Displays and Bluetooth
 

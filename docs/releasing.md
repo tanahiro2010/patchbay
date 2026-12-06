@@ -1,6 +1,6 @@
 # Releasing
 
-Device Switcher is in nightly development. CI produces downloadable nightly builds for repository members. Signed releases become available after the repository owner configures Apple signing.
+Device Switcher has Developer ID signing and notarisation configured. The rolling nightly prerelease is the download channel for repository members until the owner merges tagpr's `0.1.0` release PR.
 
 ## Nightly channel
 
@@ -8,7 +8,7 @@ Device Switcher is in nightly development. CI produces downloadable nightly buil
 
 ## Stable channel
 
-tagpr runs on main through the release GitHub App. `VERSION` starts at the unreleased baseline `0.0.0`. Its post-version hook makes the first release PR propose `0.1.0`, and subsequent PRs use tagpr's usual increment rules. The release PR is reviewed through CI. Upon merge, tagpr creates the corresponding `v` tag and the same workflow packages the stable app. Settings shows the version from `VERSION`.
+tagpr runs on main through the release GitHub App. `VERSION` starts at the unreleased baseline `0.0.0`. Its post-version hook makes the first release PR propose `0.1.0`, and subsequent PRs use tagpr's usual increment rules. Once CI passes and the owner merges the release PR, tagpr creates the corresponding `v` tag and the same workflow packages the stable app. Settings shows the version from `VERSION`.
 
 For local packaging, `just package-release nightly` creates ad-hoc-signed ZIP and DMG files under `dist`. `just package-release stable` selects the stable build. CI adds Developer ID signing and notarisation.
 
@@ -21,8 +21,8 @@ For local packaging, `just package-release nightly` creates ad-hoc-signed ZIP an
 
 ## Signing and notarisation
 
-Configure `DEVELOPER_ID_P12` (base64-encoded Developer ID Application certificate and key), `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY` (the App Store Connect API key's .p8 contents), `NOTARY_KEY_ID` and `NOTARY_ISSUER`. Verify them before merging the first release PR. The packaging workflow skips with a notice when any signing secret is missing. An App-enabled tagpr run can still create the version tag.
+The repository has `DEVELOPER_ID_P12` (base64-encoded Developer ID Application certificate and key), `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY` (the App Store Connect API key's `.p8` contents), `NOTARY_KEY_ID` and `NOTARY_ISSUER`. The packaging workflow skips with a notice if any signing secret is missing. An App-enabled tagpr run can still create the version tag.
 
 ## Distribution
 
-Download published ZIP and DMG files from the private repository's Releases page once publication is configured. The previous Homebrew cask depended on a deleted Git tag. A future cask can use the first stable release's signed artefact after private repository download access is verified.
+Download the signed and notarised ZIP and DMG from the [nightly prerelease](https://github.com/x-ryoppippi/device-switcher/releases/tag/nightly). Stable downloads will appear on the private repository's Releases page after the first versioned release. The previous Homebrew cask depended on a deleted Git tag. A future cask can use the first stable release's signed artefact after private repository download access is verified.

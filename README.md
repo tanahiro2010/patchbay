@@ -8,9 +8,9 @@ A keyboard-first macOS menu bar app for switching audio devices and seeing which
 
 Requires an Apple silicon Mac running macOS 26 or later and GitHub access to this private repository.
 
-Download **Device-Switcher-macos-arm64** from a successful main-branch [CI run](https://github.com/x-ryoppippi/device-switcher/actions/workflows/ci.yml). Extract the app and move it to Applications. Settings shows **Nightly** and the commit it was built from. You can also [build from source](docs/development.md).
+Download the signed and notarised DMG or ZIP from the [nightly prerelease](https://github.com/x-ryoppippi/device-switcher/releases/tag/nightly). Move the app to Applications. Settings shows **Nightly** and the commit it was built from.
 
-Signed nightlies and the first stable release will use the [release workflow](docs/releasing.md) once signing is configured.
+For an unsigned fallback, download **Device-Switcher-macos-arm64** from a successful main-branch [CI run](https://github.com/x-ryoppippi/device-switcher/actions/workflows/ci.yml). You can also [build from source](docs/development.md).
 
 ## Switch and adjust
 
