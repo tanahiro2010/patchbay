@@ -25,12 +25,15 @@ def main [
 
     for file in [$executable $helper_path] {
         let linkage = ^/usr/bin/otool -L $file | complete
-        if $linkage.exit_code != 0 {
-            error make {
-                msg: $'Could not inspect linkage for ($file): ($linkage.stderr | str trim)'
-            }
+        let lines = $linkage.stdout | lines
+        let header = $lines | get 0? | default ''
+        # otool can report a non-object file on stdout with exit status zero.
+        if $linkage.exit_code != 0 or not ($header | str ends-with ':') {
+            let diagnostic = [$linkage.stderr $linkage.stdout] | str join | str trim
+            error make {msg: $'Could not inspect linkage for ($file): ($diagnostic)'}
         }
-        if ($linkage.stdout | lines | skip 1 | any {|line| $line | str contains '/nix/store/' }) {
+        let libraries = $lines | where {|line| $line | str starts-with (char tab) }
+        if ($libraries | any {|line| $line | str contains '/nix/store/' }) {
             error make {msg: $'($file) links to the Nix store'}
         }
     }
