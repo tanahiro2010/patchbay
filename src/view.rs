@@ -5,7 +5,6 @@ use rune::{
     el, icon, row, spacer, text,
 };
 
-use crate::audio::{Device, Direction};
 use crate::bluetooth::Action;
 use crate::device_kind::DeviceKind;
 use crate::displays;
@@ -13,6 +12,7 @@ use crate::icons::{DISPLAY, LAPTOP, audio_glyph, kind_glyph};
 use crate::media_keys::KeyAccess;
 use crate::picker::{AUDIO_HEADER, DEVICE_LIST, Picker, RowState, device_key};
 use crate::priorities::MenuBarIcon;
+use device_switcher_types::{Device, Direction, address_from_audio_uid};
 
 const ROW_HEIGHT: f32 = 28.0;
 const COMPACT_ROW_HEIGHT: f32 = 24.0;
@@ -435,7 +435,7 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
     }
     section.child(body.child(shortcuts_reference(picker, palette)).child(
         row().h(24.0).px(8.0).center_y().justify_end().child(label(
-            crate::version_label(),
+            picker.version.clone(),
             11.0,
             400.0,
             palette.tertiary,
@@ -625,7 +625,7 @@ fn shortcuts_reference(picker: &Picker, palette: &Palette) -> El {
         picker.shortcuts_open,
         None,
         palette,
-        |picker, _| picker.shortcuts_open = !picker.shortcuts_open,
+        |picker, _| picker.toggle_shortcuts(),
     ));
     if !picker.shortcuts_open {
         return section;
@@ -836,7 +836,7 @@ fn device_row(
                     return;
                 }
                 if drag.cancelled() {
-                    picker.drop_target = None;
+                    picker.cancel_drop();
                     return;
                 }
                 let source = source.clone();
@@ -975,7 +975,7 @@ fn device_menu(picker: &Picker, key: &str) -> Option<PopupMenu> {
     let device = devices[rank];
     let mut menu = PopupMenu::new();
     if device.bluetooth
-        && crate::audio::address_from_audio_uid(&device.uid).is_some()
+        && address_from_audio_uid(&device.uid).is_some()
         && !matches!(
             picker.row_state(device),
             RowState::Connecting | RowState::Disconnecting

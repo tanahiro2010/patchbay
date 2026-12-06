@@ -3,12 +3,12 @@ use std::ptr;
 
 use rune::{Align, AppHandle, Display, DisplayTarget, OverlayPlacement, ScreenEdge, Tray};
 
-pub use device_switcher_types::ClickPoint;
+use crate::ffi::CGEventGetLocation;
+use device_switcher_types::ClickPoint;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventCreate(source: *const c_void) -> *const c_void;
-    pub(crate) fn CGEventGetLocation(event: *const c_void) -> ClickPoint;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]

@@ -10,7 +10,8 @@ use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSEvent;
 use objc2_core_graphics::CGEvent;
 
-use crate::tray_anchor::{CGEventGetLocation, ClickPoint};
+use crate::ffi::CGEventGetLocation;
+use device_switcher_types::ClickPoint;
 
 use super::policy::{self, Latch, Phase, Verdict};
 use super::{QueuedAction, Shared, access};

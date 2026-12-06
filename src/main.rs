@@ -1,6 +1,8 @@
-mod activity;
+mod activity_monitor;
+mod activity_view;
 mod audio;
 mod displays;
+mod ffi;
 mod icons;
 mod instance;
 mod launch;
@@ -19,7 +21,7 @@ use std::{
     },
 };
 
-use device_switcher_core::{TITLE, bluetooth, device_kind, priorities};
+use device_switcher_core::{TITLE, activity::Popup, bluetooth, device_kind, priorities};
 use picker::Picker;
 use rune::{
     AnyWindowSpec, App, AppSpec, MacWindowOptions, RunOptions, Tray, TrayEvent, TrayItem, TraySpec,
@@ -48,28 +50,21 @@ fn main() {
         on_key: Some(Picker::key),
         poll: Some(Picker::poll),
         scenes: &[
-            ("settings", |picker| {
-                picker.preview_bluetooth();
-                picker.priorities.audio_open = false;
-                picker.settings_open = true;
-                picker.visibility_open = true;
-                picker.shortcuts_open = true;
-            }),
-            ("displays", |picker| {
-                picker.priorities.audio_open = false;
-                picker.priorities.displays_open = true;
-            }),
+            ("settings", Picker::preview_settings),
+            ("displays", Picker::preview_displays),
             ("bluetooth", Picker::preview_bluetooth),
             ("graphite", Picker::preview_graphite),
             ("states", Picker::preview_states),
             ("unknown-ddc-volume", Picker::preview_unknown_ddc_volume),
             ("full", Picker::preview_full),
-            ("cmd-held", |picker| {
-                picker.preview_graphite();
-                picker.show_shortcuts = true;
-            }),
+            ("cmd-held", Picker::preview_shortcuts),
         ],
-        ..AppSpec::new(TITLE, (picker::WIDTH, 400.0), Picker::preview, view::view)
+        ..AppSpec::new(
+            TITLE,
+            (picker::WIDTH, 400.0),
+            || Picker::preview().with_version(version_label()),
+            view::view,
+        )
     })
     .windowless()
     .tab_visits_controls(true)
@@ -88,7 +83,7 @@ fn main() {
 
     if launch == launch::Mode::E2eWindow {
         let handle = picker.handle();
-        let picker = picker.init(move || Picker::fixture(handle));
+        let picker = picker.init(move || Picker::fixture(handle).with_version(version_label()));
         picker.handle().update(Picker::open);
         rune::run_windows_with_args(RunOptions { accessory: true }, [], move |_| {
             [WindowSpec::from_app("picker", picker).configured_options(picker_options)]
@@ -98,9 +93,9 @@ fn main() {
 
     let popup = App::new(AppSpec::new(
         "Device Activity",
-        (activity::WIDTH, 59.0),
-        activity::Popup::default,
-        activity::view,
+        (activity_view::WIDTH, 59.0),
+        Popup::default,
+        activity_view::view,
     ))
     .windowless()
     .fit_content_height();
@@ -138,8 +133,9 @@ fn main() {
                         std::process::exit(2);
                     })
             });
-        let picker = picker.init(move || Picker::preview_with_accent(accent));
-        let popup = popup.init(activity::Popup::preview);
+        let picker =
+            picker.init(move || Picker::preview_with_accent(accent).with_version(version_label()));
+        let popup = popup.init(Popup::preview);
         rune::run_windows_with_args(RunOptions::default(), args, |_| -> [AnyWindowSpec; 2] {
             [
                 WindowSpec::from_app("picker", picker)
@@ -170,7 +166,7 @@ fn main() {
     let picker = picker.init({
         let handle = picker_handle.clone();
         let alerts = alerts.clone();
-        move || Picker::new(handle, alerts)
+        move || Picker::new(handle, alerts).with_version(version_label())
     });
     let resources = Rc::new(RefCell::new(None));
     let runtime_resources = resources.clone();
@@ -187,10 +183,14 @@ fn main() {
             };
             let anchor = tray.as_ref().map(Arc::downgrade).unwrap_or_default();
             picker_handle.update(move |picker, _| picker.connect_tray(anchor));
-            let monitor =
-                activity::Monitor::start(alerts, tray.clone(), popup_handle, picker_handle.clone())
-                    .inspect_err(|error| eprintln!("Audio activity monitor unavailable: {error}"))
-                    .ok();
+            let monitor = activity_monitor::Monitor::start(
+                alerts,
+                tray.clone(),
+                popup_handle,
+                picker_handle.clone(),
+            )
+            .inspect_err(|error| eprintln!("Audio activity monitor unavailable: {error}"))
+            .ok();
             let media_keys = media_keys::MediaKeys::start(picker_handle.clone());
             let keys = media_keys.handle();
             picker_handle.update({

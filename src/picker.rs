@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use rune::{AppHandle, Curve, Easing, Key, KeyEvent, Mods, Tray, Tx};
 
-use crate::activity::{MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 use crate::audio::{self, Control, Device, Direction};
 use crate::bluetooth::{Action, Connections, Request, Status};
 use crate::displays::{self, DisplayPanel};
@@ -17,6 +16,7 @@ use crate::media_keys::policy::{Gate, Latch, MediaKey, Phase, Verdict};
 use crate::media_keys::{self, KeyAccess, Outcome, policy};
 use crate::priorities::{MenuBarIcon, Priorities, PriorityFile, priorities_path, priority_uid};
 use crate::tray_icon::{TrayGlyph, tray_glyph, tray_label};
+use device_switcher_core::activity::{MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 
 pub const WIDTH: f32 = 360.0;
 pub const DEVICE_LIST: &str = "audio-devices";
@@ -223,6 +223,7 @@ fn start_external_writer(
 }
 
 pub struct Picker {
+    pub version: String,
     handle: Option<AppHandle<Self>>,
     live_audio: bool,
     tray: Weak<Tray>,
@@ -283,6 +284,7 @@ impl Picker {
 
     fn empty() -> Self {
         Self {
+            version: String::new(),
             handle: None,
             live_audio: false,
             tray: Weak::new(),
@@ -395,6 +397,37 @@ impl Picker {
                 supports_stereo_hfp: false,
             });
         }
+    }
+
+    pub fn with_version(mut self, version: String) -> Self {
+        self.version = version;
+        self
+    }
+
+    pub fn preview_settings(&mut self) {
+        self.preview_bluetooth();
+        self.priorities.audio_open = false;
+        self.settings_open = true;
+        self.visibility_open = true;
+        self.shortcuts_open = true;
+    }
+
+    pub fn preview_displays(&mut self) {
+        self.priorities.audio_open = false;
+        self.priorities.displays_open = true;
+    }
+
+    pub fn preview_shortcuts(&mut self) {
+        self.preview_graphite();
+        self.show_shortcuts = true;
+    }
+
+    pub fn toggle_shortcuts(&mut self) {
+        self.shortcuts_open = !self.shortcuts_open;
+    }
+
+    pub fn cancel_drop(&mut self) {
+        self.drop_target = None;
     }
 
     pub fn preview_bluetooth(&mut self) {
@@ -584,7 +617,7 @@ impl Picker {
         self.open_at(tx, None);
     }
 
-    pub fn open_at(&mut self, tx: &mut Tx, click: Option<crate::tray_anchor::ClickPoint>) {
+    pub fn open_at(&mut self, tx: &mut Tx, click: Option<device_switcher_types::ClickPoint>) {
         self.problem = None;
         self.shown = true;
         for slot in &mut self.controls {
