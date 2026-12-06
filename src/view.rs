@@ -609,10 +609,10 @@ fn visibility_switch(device: &Device, picker: &Picker, palette: &Palette) -> El 
     let direction = device.direction;
     let title = format!("{} {}", device.name, direction.label().to_ascii_lowercase());
     let visible = !picker.is_hidden(device);
-    let (fill, colour) = if visible {
-        (palette.in_use, palette.on_in_use)
+    let colour = if visible {
+        palette.control_on
     } else {
-        (palette.well, palette.tertiary)
+        palette.tertiary
     };
 
     el().key(format!("visible-{key}"))
@@ -627,13 +627,7 @@ fn visibility_switch(device: &Device, picker: &Picker, palette: &Palette) -> El 
         .radius(6.0)
         .hover_fill(palette.hover)
         .press_fill(palette.press)
-        .child(
-            el().size(22.0, 18.0)
-                .center()
-                .radius(5.0)
-                .fill(fill)
-                .child(glyph(audio_glyph(direction, !visible), 12.0, colour)),
-        )
+        .child(glyph(audio_glyph(direction, !visible), 13.0, colour))
 }
 
 fn shortcuts_reference(picker: &Picker, palette: &Palette) -> El {
