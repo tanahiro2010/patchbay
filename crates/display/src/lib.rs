@@ -1338,7 +1338,7 @@ mod tests {
         );
     }
 
-    const DELL_UUID: &str = "5F129C20-8DDC-4167-B365-41567CECAD93";
+    const DELL_UUID: &str = "00000000-0000-4000-8000-000000000001";
     const SECOND_UUID: &str = "A0B1C2D3-0001-0002-0003-010203040506";
 
     #[test]
@@ -1463,7 +1463,7 @@ mod tests {
     #[test]
     fn parses_only_display_records_with_valid_uuids() {
         let output = format!(
-            "[1] DELL U5226KW ({DELL_UUID})\n[2] Office (wide) ({SECOND_UUID})\n[3] invalid (not-a-uuid)\n[4] (null) (37D8832A-2D66-02CA-B9F7-8F30A301B230)\n"
+            "[1] DELL U5226KW ({DELL_UUID})\n[2] Office (wide) ({SECOND_UUID})\n[3] invalid (not-a-uuid)\n[4] (null) (00000000-0000-4000-8000-000000000004)\n"
         );
         assert_eq!(
             parse_external_displays(&output, HashSet::new()),
