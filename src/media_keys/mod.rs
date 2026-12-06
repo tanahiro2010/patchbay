@@ -206,7 +206,13 @@ type Steps = Vec<(bool, Step)>;
 #[derive(Default)]
 struct AudioSteps {
     volume: Steps,
-    mute: bool,
+    toggle_mute: bool,
+}
+
+impl AudioSteps {
+    fn muted_after(&self, muted: bool) -> bool {
+        (self.volume.is_empty() && muted) ^ self.toggle_mute
+    }
 }
 
 #[derive(Default)]
@@ -220,15 +226,12 @@ fn fold(actions: impl IntoIterator<Item = Action>) -> Batch {
     for action in actions {
         match action {
             Action::Volume { device, up, step } => {
-                batch
-                    .audio
-                    .entry(device)
-                    .or_default()
-                    .volume
-                    .push((up, step));
+                let steps = batch.audio.entry(device).or_default();
+                steps.volume.push((up, step));
+                steps.toggle_mute = false;
             }
             Action::ToggleMute { device } => {
-                batch.audio.entry(device).or_default().mute ^= true;
+                batch.audio.entry(device).or_default().toggle_mute ^= true;
             }
             Action::Brightness { display, up, step } => {
                 batch
@@ -241,7 +244,7 @@ fn fold(actions: impl IntoIterator<Item = Action>) -> Batch {
     }
     batch
         .audio
-        .retain(|_, steps| !steps.volume.is_empty() || steps.mute);
+        .retain(|_, steps| !steps.volume.is_empty() || steps.toggle_mute);
     batch
 }
 
@@ -535,6 +538,7 @@ impl Worker {
         if self.revision() != Some(revision) {
             return Ok(());
         }
+        let muted_after = route.muted.map(|muted| steps.muted_after(muted));
         let mut changed = false;
         if !steps.volume.is_empty() {
             if route.muted == Some(true) {
@@ -548,11 +552,11 @@ impl Worker {
                 changed = true;
             }
         }
-        if steps.mute
+        if let Some(muted) = muted_after
+            && route.muted != Some(muted)
             && self.revision() == Some(revision)
-            && let Some(muted) = route.muted
         {
-            route.set_muted(!muted)?;
+            route.set_muted(muted)?;
             changed = true;
         }
         if changed {
@@ -667,7 +671,33 @@ mod tests {
     #[test]
     fn mute_folds_by_parity() {
         assert!(fold([Action::ToggleMute { device: 1 }; 2]).audio.is_empty());
-        assert!(fold([Action::ToggleMute { device: 1 }; 3]).audio[&1].mute);
+        let batch = fold([Action::ToggleMute { device: 1 }; 3]);
+        assert!(batch.audio[&1].muted_after(false));
+        assert!(!batch.audio[&1].muted_after(true));
+    }
+
+    #[test]
+    fn only_mute_presses_after_the_last_volume_step_toggle_mute() {
+        let toggle = Action::ToggleMute { device: 1 };
+        let volume = Action::Volume {
+            device: 1,
+            up: true,
+            step: Step::Coarse,
+        };
+        for (actions, expected) in [
+            (&[toggle, volume][..], false),
+            (&[volume, toggle][..], true),
+            (&[toggle, volume, toggle][..], true),
+        ] {
+            let batch = fold(actions.iter().copied());
+            for initially_muted in [false, true] {
+                assert_eq!(
+                    batch.audio[&1].muted_after(initially_muted),
+                    expected,
+                    "{actions:?} with initially_muted={initially_muted}"
+                );
+            }
+        }
     }
 
     #[test]
