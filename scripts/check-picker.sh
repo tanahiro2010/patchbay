@@ -110,6 +110,22 @@ jq -e '
   any(.elements[]; .text != null and (.text | startswith("Version ")))
 ' "$scratch/visibility-result.json"
 
+cat > "$scratch/volume.json" <<'JSON'
+{"events": [
+  {"t": 0.10, "type": "drag", "key": "volume-slider", "dx": 22, "dur": 0.20},
+  {"t": 0.50, "type": "key", "name": "ArrowLeft"},
+  {"t": 0.70, "type": "key", "name": "m", "cmd": true}
+]}
+JSON
+
+cargo run --locked -- --window picker --script "$scratch/volume.json" --at 0.90 \
+  --tree "$scratch/volume-result.json" --tree-at 0.40
+
+jq -e 'any(.elements[]; .key == "volume-slider" and .role == "slider") and
+       any(.elements[]; .text == "74%")' "$scratch/volume-result.0.json"
+jq -e 'any(.elements[]; .text == "69%") and
+       any(.elements[]; .key == "mute" and .label == "Unmute selected device")' "$scratch/volume-result.json"
+
 cargo run --locked -- --window activity --tree "$scratch/activity.json" --snap "$scratch/activity.png"
 jq -e '
   [.elements[].text] | (index("MICROPHONE IN USE") != null) and (index("USB Audio Interface") != null)

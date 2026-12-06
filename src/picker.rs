@@ -444,7 +444,17 @@ impl Picker {
         let Some(level) = self.controls.volume else {
             return;
         };
-        let value = (level + delta).clamp(0.0, 1.0);
+        self.set_volume(level + delta);
+    }
+
+    pub fn set_volume(&mut self, value: f32) {
+        let value = value.clamp(0.0, 1.0);
+        let Some(current) = self.controls.volume else {
+            return;
+        };
+        if !value.is_finite() || value == current {
+            return;
+        }
         if self.handle.is_none() {
             self.controls.volume = Some(value);
             return;

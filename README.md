@@ -19,7 +19,7 @@ Click the menu bar icon to open the picker beneath it. Available speakers, headp
 | ⌘, | Expand or collapse Settings |
 | Esc | Close Settings or dismiss the picker |
 
-Level and mute controls are available when the device exposes writable CoreAudio controls for that direction. Apps with their own device selection can continue to use a different device.
+The volume slider and mute button are available when the device exposes writable CoreAudio controls for that direction. Apps with their own device selection can continue to use a different device.
 
 Click a row to select it, or drag it up or down to change its priority within its list.
 

@@ -1,6 +1,6 @@
 use rune::{
-    Color, Cursor, Cx, El, Phase, Pick, ScrollSpec, SystemMaterial, TextStyle, Transition, col, el,
-    row, spacer, text,
+    Color, Cursor, Cx, El, Key, Phase, Pick, ScrollSpec, SystemMaterial, TextStyle, Transition,
+    col, el, row, spacer, text,
 };
 
 use crate::audio::{Device, Direction};
@@ -348,27 +348,15 @@ fn controls(picker: &Picker, palette: &Palette) -> El {
     let level = picker.controls.volume;
     let muted = picker.controls.muted;
     if let Some(level) = level {
-        controls = controls
-            .child(small_button(
-                "quieter",
-                "−",
-                "Lower volume",
-                palette,
-                |picker| picker.adjust_volume(-0.05),
-            ))
-            .child(el().w(37.0).center().child(label(
-                format!("{:.0}%", level * 100.0),
-                12.0,
-                650.0,
-                palette.text,
-            )))
-            .child(small_button(
-                "louder",
-                "+",
-                "Raise volume",
-                palette,
-                |picker| picker.adjust_volume(0.05),
-            ));
+        controls =
+            controls
+                .child(volume_slider(level, palette))
+                .child(el().w(37.0).center().child(label(
+                    format!("{:.0}%", level * 100.0),
+                    12.0,
+                    650.0,
+                    palette.text,
+                )));
     }
     if let Some(muted) = muted {
         controls = controls.child(small_button(
@@ -392,6 +380,72 @@ fn controls(picker: &Picker, palette: &Palette) -> El {
         ));
     }
     controls
+}
+
+fn volume_slider(level: f32, palette: &Palette) -> El {
+    const WIDTH: f32 = 104.0;
+    const HEIGHT: f32 = 26.0;
+    const KNOB: f32 = 14.0;
+    const TRACK: f32 = 4.0;
+    let travel = WIDTH - KNOB;
+    let position = level * travel;
+    let track_y = (HEIGHT - TRACK) / 2.0;
+    el().key("volume-slider")
+        .role("slider")
+        .label("Volume")
+        .focusable(true)
+        .range_value(f64::from(level), 0.0, 1.0)
+        .range_step(0.05)
+        .a11y_value(format!("{:.0}%", level * 100.0))
+        .on_set_value(|picker: &mut Picker, value, _| picker.set_volume(value as f32))
+        .on_step(|picker: &mut Picker, steps, _| picker.adjust_volume(steps as f32 * 0.05))
+        .on_key(|picker: &mut Picker, event, _| {
+            if event.mods.cmd || event.mods.ctrl || event.mods.alt {
+                return false;
+            }
+            match event.key {
+                Key::Left | Key::Down => picker.adjust_volume(-0.05),
+                Key::Right | Key::Up => picker.adjust_volume(0.05),
+                Key::Home => picker.set_volume(0.0),
+                Key::End => picker.set_volume(1.0),
+                _ => return false,
+            }
+            true
+        })
+        .on_drag(move |picker: &mut Picker, drag, tx| {
+            if drag.phase == Phase::Down {
+                drag.data = picker.controls.volume.unwrap_or(level);
+            }
+            let value = if drag.cancelled() {
+                drag.data
+            } else {
+                (drag.x - KNOB / 2.0) / travel
+            };
+            picker.set_volume(value);
+            tx.instant();
+        })
+        .size(WIDTH, HEIGHT)
+        .child(
+            el().size(WIDTH, TRACK)
+                .absolute(0.0, track_y)
+                .radius(TRACK / 2.0)
+                .fill(palette.field)
+                .a11y_hidden(),
+        )
+        .child(
+            el().size(position + KNOB / 2.0, TRACK)
+                .absolute(0.0, track_y)
+                .radius(TRACK / 2.0)
+                .fill(palette.accent)
+                .a11y_hidden(),
+        )
+        .child(
+            el().size(KNOB, KNOB)
+                .absolute(position, (HEIGHT - KNOB) / 2.0)
+                .radius(KNOB / 2.0)
+                .fill(palette.text)
+                .a11y_hidden(),
+        )
 }
 
 fn small_button(
