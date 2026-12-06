@@ -1,6 +1,6 @@
 pub mod access;
 use device_switcher_core::media_keys::{AudioSteps, Steps, fold, stepped, stepped_volume};
-pub use device_switcher_core::media_keys::{INITIAL_VOLUME, KeyAccess, Outcome, TAP_ERROR, policy};
+pub use device_switcher_core::media_keys::{KeyAccess, Outcome, TAP_ERROR, policy};
 mod tap;
 
 use std::collections::HashMap;
@@ -14,8 +14,9 @@ use device_switcher_display::{self as display, Display, DisplayWatcher};
 use rune::AppHandle;
 
 use crate::audio::{self, Control, Device, Direction};
-use crate::messages::{Report, ReportSink};
-use crate::picker::Picker;
+use crate::messages::Report;
+use crate::picker::Root;
+use crate::ui::ReportSink;
 
 use self::access::TrustWatcher;
 use self::policy::{Action, Gate};
@@ -111,7 +112,7 @@ struct QueuedAction {
 }
 
 impl MediaKeys {
-    pub fn start(picker: AppHandle<Picker>) -> Self {
+    pub fn start(picker: AppHandle<Root>) -> Self {
         let (sender, commands) = mpsc::channel();
         let (action_sender, actions) = mpsc::sync_channel(128);
         let shared = Arc::new(Shared {
@@ -211,7 +212,7 @@ struct Route {
 
 struct Worker {
     shared: Arc<Shared>,
-    picker: AppHandle<Picker>,
+    picker: AppHandle<Root>,
     wanted: bool,
     tap: Option<Tap>,
     route: Option<Route>,
@@ -223,7 +224,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(shared: Arc<Shared>, picker: AppHandle<Picker>, watch_displays: bool) -> Self {
+    fn new(shared: Arc<Shared>, picker: AppHandle<Root>, watch_displays: bool) -> Self {
         Self {
             shared,
             picker,

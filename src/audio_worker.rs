@@ -10,10 +10,11 @@ use std::time::Duration;
 use crate::audio::{self, Device, Direction};
 use crate::bluetooth::{Action, Request};
 use crate::effects::{AudioReport, ExternalWrite};
-use crate::messages::{Report, ReportSink};
-use crate::picker::Picker;
+use crate::messages::Report;
+use crate::picker::Root;
+use crate::ui::ReportSink;
 
-pub fn bluetooth(handle: AppHandle<Picker>, address: String, request: Request) {
+pub fn bluetooth(handle: AppHandle<Root>, address: String, request: Request) {
     let connect = matches!(request.action, Action::Connect(_));
     thread::spawn(move || {
         let result = if connect {
@@ -38,7 +39,7 @@ pub fn bluetooth(handle: AppHandle<Picker>, address: String, request: Request) {
     });
 }
 pub fn poll_external_controls(
-    handle: AppHandle<Picker>,
+    handle: AppHandle<Root>,
     device: Device,
     identity: (u32, String),
     cancelled: Arc<AtomicBool>,
@@ -78,7 +79,7 @@ pub fn poll_external_controls(
 }
 
 pub fn start_external_writer(
-    handle: AppHandle<Picker>,
+    handle: AppHandle<Root>,
     device: Device,
     identity: (u32, String),
 ) -> Sender<ExternalWrite> {

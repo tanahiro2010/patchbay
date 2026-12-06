@@ -2,13 +2,20 @@ use device_switcher_core::bluetooth::Request;
 use device_switcher_core::{priorities::Priorities, tray::TrayGlyph};
 use device_switcher_types::{BluetoothDevice, ClickPoint, Device, Direction};
 
-pub enum Effect<'a> {
+pub enum Effect {
+    System(SystemEffect<'static>),
+    Audio(AudioEffect),
+    Display(crate::displays::DisplayEffect),
+}
+
+pub enum SystemEffect<'a> {
     SelectDefault(&'a Device),
     Bluetooth {
         address: String,
         request: Request,
         now: f64,
     },
+    MediaKeys(MediaKeys),
     Window(Window),
     SetTray(TrayGlyph, String),
     SetAlerts(u8),
@@ -24,15 +31,17 @@ pub enum Window {
 
 #[derive(Default)]
 pub struct Receipt {
+    pub access: Option<device_switcher_core::media_keys::KeyAccess>,
+    pub wake: Option<f64>,
     pub height: Option<f32>,
-    pub connection_due: Option<(String, Request, f64)>,
+    pub close_after_selection: bool,
 }
 
 pub trait Probe {
     fn native_controls(&self, device: &Device) -> device_switcher_types::Controls;
-    fn devices(&self) -> Result<Vec<Device>, String>;
-    fn paired_devices(&self) -> Result<Vec<BluetoothDevice>, String>;
-    fn lid_is_closed(&self) -> bool;
+    fn devices(&self) -> Option<Result<Vec<Device>, String>>;
+    fn paired_devices(&self) -> Option<Vec<BluetoothDevice>>;
+    fn lid_is_closed(&self) -> Option<bool>;
     fn default_device_id(&self, direction: Direction) -> Option<u32>;
 }
 
@@ -100,4 +109,45 @@ pub struct AudioReply {
     pub controls: [Controls; 2],
     pub problem: Option<Option<String>>,
     pub changed: bool,
+}
+
+pub enum MediaKeys {
+    SetWanted { on: bool, prompt: bool },
+    Allow(f64),
+    Recheck,
+}
+
+pub trait Platform: Probe {
+    fn perform(&mut self, effect: SystemEffect<'_>) -> Result<Receipt, String>;
+    fn audio_effect(&mut self, effect: AudioEffect) -> AudioReply;
+    fn display_effect(
+        &mut self,
+        effect: crate::displays::DisplayEffect,
+    ) -> Result<(), crate::displays::Write>;
+    fn preferences(&self) -> &device_switcher_core::priorities::PriorityFile;
+    fn poll_access(&mut self, _now: f64) -> Option<device_switcher_core::media_keys::KeyAccess> {
+        None
+    }
+    fn poll_devices(&mut self, _now: f64, _current: &[Device]) -> Option<Vec<Device>> {
+        None
+    }
+    fn scripted_key(
+        &mut self,
+        _event: &crate::frame::KeyInput,
+        _phase: device_switcher_core::media_keys::policy::Phase,
+        _model: &crate::picker::Model,
+    ) -> Option<ScriptAction> {
+        None
+    }
+    fn has_media_keys(&self) -> bool {
+        false
+    }
+}
+
+pub enum ScriptAction {
+    Handled(bool),
+    Outcome(device_switcher_core::media_keys::Outcome),
+    Devices(Vec<Device>),
+    ToggleLid,
+    ToggleCommand,
 }

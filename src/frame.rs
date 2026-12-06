@@ -52,7 +52,8 @@ pub struct KeyInput {
 }
 
 #[derive(Default)]
-pub struct Step<'a> {
+pub(crate) struct Step<'a> {
     pub frame: Frame<'a>,
     pub ui: Vec<UiEffect>,
+    pub effects: Vec<crate::effects::Effect>,
 }

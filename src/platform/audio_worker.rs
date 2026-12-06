@@ -1,9 +1,10 @@
-use super::Desktop;
+use super::MacPlatform;
 use crate::{
     audio::{self, Control, Device, Direction},
     audio_worker::{poll_external_controls, start_external_writer},
     effects::{AudioEffect, AudioReply, AudioReport, ExternalWrite, Probe, VolumeGesture},
-    messages::{Report, ReportSink},
+    messages::Report,
+    ui::ReportSink,
 };
 use std::sync::{
     Arc,
@@ -41,19 +42,8 @@ pub(super) struct AudioControls {
     problem: Option<Option<String>>,
 }
 
-impl Desktop {
-    pub fn audio_effect(&mut self, effect: AudioEffect) -> AudioReply {
-        #[cfg(test)]
-        self.performed.push(match &effect {
-            AudioEffect::Watch { .. } => "watch",
-            AudioEffect::Open => "start controls",
-            AudioEffect::Close => "stop controls",
-            AudioEffect::SetVolume(..) => "volume",
-            AudioEffect::ToggleMute(_) => "mute",
-            AudioEffect::FixtureControls(..) => "fixture controls",
-            AudioEffect::Report(_) => "audio report",
-            AudioEffect::HardwareVolume { .. } => "hardware volume",
-        });
+impl MacPlatform {
+    pub(super) fn apply_audio_effect(&mut self, effect: AudioEffect) -> AudioReply {
         let changed = self.apply_audio(effect);
         AudioReply {
             controls: self.audio.slots.each_ref().map(|s| s.controls),
@@ -250,18 +240,9 @@ impl Desktop {
                 slot.mute_writes_pending = 0;
                 slot.volume_revision.fetch_add(1, Ordering::Relaxed);
                 slot.mute_revision.fetch_add(1, Ordering::Relaxed);
-                slot.controls = if !self.live && device.is_some() {
-                    audio::Controls {
-                        volume: Control::Known(0.65),
-                        muted: Control::Known(false),
-                    }
-                } else {
-                    audio::Controls::default()
-                };
+                slot.controls = audio::Controls::default();
             }
-            if self.live
-                && let Some(device) = device.as_ref()
-            {
+            if let Some(device) = device.as_ref() {
                 let native = audio::native_controls(device);
                 let local_volume = (slot.volume_previewing || slot.volume_writes_pending > 0)
                     .then_some(slot.controls.volume);
@@ -284,8 +265,8 @@ impl Desktop {
                 if self.audio.shown
                     && slot.watcher.is_none()
                     && (native.volume.is_available() || native.muted.is_available())
-                    && let Some(handle) = self.handle.clone()
                 {
+                    let handle = self.handle.clone();
                     slot.watcher = audio::watch_controls(device, native, move || {
                         handle.report(Report::ControlsChanged);
                     })
@@ -295,8 +276,8 @@ impl Desktop {
                     && direction == Direction::Output
                     && (!native.volume.is_available() || !native.muted.is_available())
                     && !slot.external_attempted
-                    && let Some(handle) = self.handle.clone()
                 {
+                    let handle = self.handle.clone();
                     slot.external_attempted = true;
                     let cancelled = Arc::new(AtomicBool::new(false));
                     slot.external_cancelled = Some(cancelled.clone());
@@ -340,19 +321,13 @@ impl Desktop {
     }
 
     fn commit_volume(&mut self, direction: Direction, value: f32, original: Control<f32>) {
-        if !self.live {
-            return;
-        }
         let Some(device) = self.audio.devices[control_index(direction)].clone() else {
             return;
         };
         let uses_external =
             direction == Direction::Output && !self.native_controls(&device).volume.is_available();
         if uses_external {
-            let Some(handle) = self.handle.clone() else {
-                self.audio.slots[control_index(direction)].controls.volume = original;
-                return;
-            };
+            let handle = self.handle.clone();
             let identity = (device.id, device.uid.clone());
             let slot = &mut self.audio.slots[control_index(direction)];
             if slot.volume_writes_pending > 0 {
@@ -392,14 +367,10 @@ impl Desktop {
             return;
         }
         let next = !muted.value().unwrap_or(false);
-        if !self.live {
-            self.audio.slots[control_index(direction)].controls.muted = Control::Known(next);
-        } else if let Some(device) = self.audio.devices[control_index(direction)].clone() {
+        if let Some(device) = self.audio.devices[control_index(direction)].clone() {
             if direction == Direction::Output && !self.native_controls(&device).muted.is_available()
             {
-                let Some(handle) = self.handle.clone() else {
-                    return;
-                };
+                let handle = self.handle.clone();
                 let identity = (device.id, device.uid.clone());
                 let slot = &mut self.audio.slots[control_index(direction)];
                 slot.mute_revision.fetch_add(1, Ordering::Relaxed);

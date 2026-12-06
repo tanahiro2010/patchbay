@@ -5,10 +5,11 @@ use std::thread;
 use std::time::Duration;
 
 use crate::displays::Write;
-use crate::messages::{Report, ReportSink};
-use crate::picker::Picker;
+use crate::messages::Report;
+use crate::picker::Root;
+use crate::ui::ReportSink;
 
-pub fn start(handle: AppHandle<Picker>, session: u64) -> Sender<Write> {
+pub fn start(handle: AppHandle<Root>, session: u64) -> Sender<Write> {
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         let mut refresh = true;

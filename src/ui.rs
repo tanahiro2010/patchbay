@@ -1,6 +1,6 @@
 use crate::frame::{Frame, Key, KeyInput, Mods, Motion, UiEffect};
 use crate::messages::Msg;
-use crate::picker::Picker;
+use crate::picker::Root;
 use rune::{Curve, Easing, Tx};
 
 pub fn modifiers(mods: rune::Mods) -> Mods {
@@ -31,7 +31,7 @@ pub fn input(event: &rune::KeyEvent) -> KeyInput {
     }
 }
 
-pub fn send(picker: &mut Picker, tx: &mut Tx, msg: Msg) -> bool {
+pub fn send(picker: &mut Root, tx: &mut Tx, msg: Msg) -> bool {
     let frame = Frame {
         now: tx.clock(),
         repeat: tx.key_repeat(),
@@ -60,6 +60,15 @@ pub fn send(picker: &mut Picker, tx: &mut Tx, msg: Msg) -> bool {
     handled
 }
 
-pub fn open(picker: &mut Picker, tx: &mut Tx) {
+pub fn open(picker: &mut Root, tx: &mut Tx) {
     send(picker, tx, Msg::Open(None));
+}
+
+pub trait ReportSink {
+    fn report(&self, report: crate::messages::Report);
+}
+impl ReportSink for rune::AppHandle<Root> {
+    fn report(&self, report: crate::messages::Report) {
+        self.update_if(move |root, tx| send(root, tx, Msg::Report(report)));
+    }
 }

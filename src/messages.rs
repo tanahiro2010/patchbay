@@ -6,12 +6,26 @@ use device_switcher_types::{
     display::{Display, Screen},
     modes::{ModeList, ModeTarget},
 };
-use rune::AppHandle;
-
-use crate::picker::Picker;
 
 pub enum Msg {
     Report(Report),
+    Dismiss,
+    Setting(Setting),
+    SelectDevice(String),
+    ToggleVisibilityFor(String),
+    CancelPendingSelection,
+    CancelClick(String),
+    CancelDrop,
+    Mute(device_switcher_types::Direction),
+    Volume(
+        device_switcher_types::Direction,
+        f32,
+        crate::effects::VolumeGesture,
+    ),
+    AdjustVolume(device_switcher_types::Direction, f32),
+    Display(DisplayMsg),
+    TrayReady,
+    MediaKeysReady,
     Open(Option<device_switcher_types::ClickPoint>),
     Key(crate::frame::KeyInput),
     ListKey(crate::frame::KeyInput),
@@ -64,12 +78,30 @@ pub enum Report {
     Audio(crate::effects::AudioReport),
 }
 
-pub trait ReportSink {
-    fn report(&self, report: Report);
+pub enum DisplayMsg {
+    Select(String),
+    Set(String, f32),
+    Preview(String, f32),
+    Finish {
+        uuid: String,
+        level: f32,
+        original: f32,
+        cancelled: bool,
+    },
+    Choose(String, device_switcher_types::modes::Resolution),
 }
 
-impl ReportSink for AppHandle<Picker> {
-    fn report(&self, report: Report) {
-        self.update_if(move |picker, tx| crate::ui::send(picker, tx, Msg::Report(report)));
-    }
+#[derive(Clone, Copy)]
+pub enum Setting {
+    Automatic,
+    CompactRows,
+    InputAlert,
+    OutputAlert,
+    BluetoothDisconnection,
+    SkipClosedLidMic,
+    HardwareKeys,
+    StereoHfp,
+    Shortcuts,
+    LargerText(bool),
+    MenuBarIcon(device_switcher_core::priorities::MenuBarIcon),
 }

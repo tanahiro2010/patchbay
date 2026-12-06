@@ -5,6 +5,7 @@ mod audio_worker;
 mod display_worker;
 mod displays;
 mod effects;
+mod fake;
 mod ffi;
 mod frame;
 mod messages;
@@ -31,7 +32,7 @@ use std::{
 };
 
 use device_switcher_core::{TITLE, activity::Popup, bluetooth, device_kind, priorities};
-use picker::Picker;
+use picker::Root;
 use rune::{
     AnyWindowSpec, App, AppSpec, MacWindowOptions, RunOptions, Tray, TrayEvent, TrayItem, TraySpec,
     WindowOptions, WindowSpec,
@@ -53,7 +54,7 @@ fn version_label() -> String {
         None => format!("Version {}", VERSION.trim()),
     }
 }
-fn configure(picker: Picker) -> Picker {
+fn configure(picker: Root) -> Root {
     let interval = if rune::tooling::is_headless() {
         0.5
     } else {
@@ -68,19 +69,19 @@ fn main() {
         on_key: Some(|p, event, tx| send(p, tx, Msg::Key(ui::input(event)))),
         poll: Some(|p, now, tx| send(p, tx, Msg::Tick(now))),
         scenes: &[
-            ("settings", Picker::preview_settings),
-            ("displays", Picker::preview_displays),
-            ("bluetooth", Picker::preview_bluetooth),
-            ("graphite", Picker::preview_graphite),
-            ("states", Picker::preview_states),
-            ("unknown-ddc-volume", Picker::preview_unknown_ddc_volume),
-            ("full", Picker::preview_full),
-            ("cmd-held", Picker::preview_shortcuts),
+            ("settings", Root::preview_settings),
+            ("displays", Root::preview_displays),
+            ("bluetooth", Root::preview_bluetooth),
+            ("graphite", Root::preview_graphite),
+            ("states", Root::preview_states),
+            ("unknown-ddc-volume", Root::preview_unknown_ddc_volume),
+            ("full", Root::preview_full),
+            ("cmd-held", Root::preview_shortcuts),
         ],
         ..AppSpec::new(
             TITLE,
             (picker::WIDTH, 400.0),
-            || configure(Picker::preview()),
+            || configure(Root::preview()),
             view::view,
         )
     })
@@ -90,9 +91,9 @@ fn main() {
     .on_modifiers(|p, mods, tx| {
         send(p, tx, Msg::Modifiers(ui::modifiers(mods)));
     })
-    .on_focus(|picker, focused, _| {
+    .on_focus(|picker, focused, tx| {
         if !focused {
-            picker.dismiss();
+            send(picker, tx, Msg::Dismiss);
         }
     })
     .on_reopen(|picker, _, tx| {
@@ -103,7 +104,14 @@ fn main() {
 
     if launch == launch::Mode::E2eWindow {
         let handle = picker.handle();
-        let picker = picker.init(move || configure(Picker::fixture(handle)));
+        let picker = picker.init(move || {
+            configure(Root::preview_with(
+                None,
+                Some(Box::new(move |window| {
+                    platform::window_effect(&handle, None, window)
+                })),
+            ))
+        });
         picker.handle().update(ui::open);
         rune::run_windows_with_args(RunOptions { accessory: true }, [], move |_| {
             [WindowSpec::from_app("picker", picker).configured_options(picker_options)]
@@ -153,7 +161,7 @@ fn main() {
                         std::process::exit(2);
                     })
             });
-        let picker = picker.init(move || configure(Picker::preview_with_accent(accent)));
+        let picker = picker.init(move || configure(Root::preview_with(accent, None)));
         let popup = popup.init(Popup::preview);
         rune::run_windows_with_args(RunOptions::default(), args, |_| -> [AnyWindowSpec; 2] {
             [
@@ -182,10 +190,18 @@ fn main() {
         device_switcher_display::load_audio_levels(path.with_file_name("ddc-audio.json"));
     }
     let alerts = Arc::new(AtomicU8::new(0));
+    let services = Arc::new(platform::Services::default());
     let picker = picker.init({
         let handle = picker_handle.clone();
         let alerts = alerts.clone();
-        move || configure(Picker::new(handle, alerts))
+        let services = services.clone();
+        move || {
+            let (file, priorities) = priorities::PriorityFile::load(priorities::priorities_path());
+            configure(Root::live(
+                priorities,
+                Box::new(platform::MacPlatform::new(handle, services, alerts, file)),
+            ))
+        }
     });
     let resources = Rc::new(RefCell::new(None));
     let runtime_resources = resources.clone();
@@ -201,7 +217,10 @@ fn main() {
                 }
             };
             let anchor = tray.as_ref().map(Arc::downgrade).unwrap_or_default();
-            picker_handle.update(move |picker, _| picker.connect_tray(anchor));
+            let _ = services.tray.set(anchor);
+            picker_handle.update(|picker, tx| {
+                send(picker, tx, Msg::TrayReady);
+            });
             let monitor = activity_monitor::Monitor::start(
                 alerts,
                 tray.clone(),
@@ -212,9 +231,9 @@ fn main() {
             .ok();
             let media_keys = media_keys::MediaKeys::start(picker_handle.clone());
             let keys = media_keys.handle();
-            picker_handle.update({
-                let keys = keys.clone();
-                move |picker, _| picker.connect_media_keys(keys)
+            let _ = services.keys.set(keys.clone());
+            picker_handle.update(|picker, tx| {
+                send(picker, tx, Msg::MediaKeysReady);
             });
             let queued = Arc::new(AtomicBool::new(false));
             let refresh = move || {
@@ -248,7 +267,7 @@ fn main() {
     );
 }
 
-fn install_tray(handle: rune::AppHandle<Picker>) -> Result<Tray, rune::TrayError> {
+fn install_tray(handle: rune::AppHandle<Root>) -> Result<Tray, rune::TrayError> {
     let spec = TraySpec::new(ID, TITLE, tray_icon::render(tray_icon::TrayGlyph::Mark))
         .tooltip(TITLE)
         .menu(vec![

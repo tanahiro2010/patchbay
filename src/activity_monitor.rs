@@ -13,8 +13,9 @@ use rune::{AppHandle, Tray};
 use crate::activity_view::WIDTH;
 use crate::audio::airpods::{Status, StereoHfp};
 use crate::audio::{self, Direction};
-use crate::messages::{Report, ReportSink};
-use crate::picker::Picker;
+use crate::messages::Report;
+use crate::picker::Root;
+use crate::ui::ReportSink;
 use device_switcher_core::activity::activity_change;
 use device_switcher_core::activity::{MIC_ALERT, OUTPUT_ALERT, Popup, STEREO_HFP};
 
@@ -31,7 +32,7 @@ impl Monitor {
         alerts: Arc<AtomicU8>,
         tray: Option<Arc<Tray>>,
         popup: AppHandle<Popup>,
-        picker: AppHandle<Picker>,
+        picker: AppHandle<Root>,
     ) -> std::io::Result<Self> {
         let (stop, receiver) = mpsc::channel();
         let worker = thread::Builder::new()

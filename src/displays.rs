@@ -1,5 +1,3 @@
-use std::sync::mpsc::Sender;
-
 use device_switcher_types::display::{Display, Screen};
 use device_switcher_types::modes::{ModeList, ModeTarget, Resolution, fixtures};
 
@@ -21,6 +19,12 @@ pub struct ScreenEntry {
     pub pending: Option<Resolution>,
 }
 
+pub enum DisplayEffect {
+    Start(u64),
+    Stop,
+    Write(Write),
+}
+
 pub enum Write {
     Brightness(Display, f32),
     Mode {
@@ -40,19 +44,24 @@ pub struct DisplayPanel {
     pub applying: bool,
     selected: Option<String>,
     session: u64,
-    spawn_worker: Option<Box<dyn Fn(u64) -> Sender<Write>>>,
-    sender: Option<Sender<Write>>,
+    enabled: bool,
+    active: bool,
+    effects: Vec<DisplayEffect>,
 }
 
 impl DisplayPanel {
-    pub fn live(spawn: impl Fn(u64) -> Sender<Write> + 'static) -> Self {
+    pub(crate) fn live() -> Self {
         Self {
-            spawn_worker: Some(Box::new(spawn)),
+            enabled: true,
             ..Self::default()
         }
     }
 
-    pub fn fixture() -> Self {
+    pub(crate) fn take_effects(&mut self) -> Vec<DisplayEffect> {
+        std::mem::take(&mut self.effects)
+    }
+
+    pub(crate) fn fixture() -> Self {
         Self {
             ready: true,
             levels: [
@@ -91,20 +100,18 @@ impl DisplayPanel {
         }
     }
 
-    pub fn start(&mut self) {
-        let Some(spawn_worker) = &self.spawn_worker else {
-            return;
-        };
-        if self.sender.is_some() {
+    pub(crate) fn start(&mut self) {
+        if !self.enabled || self.active {
             return;
         }
         self.issue = None;
         self.ready = false;
         self.session += 1;
-        self.sender = Some(spawn_worker(self.session));
+        self.active = true;
+        self.effects.push(DisplayEffect::Start(self.session));
     }
 
-    pub fn refreshed(
+    pub(crate) fn refreshed(
         &mut self,
         session: u64,
         levels: Vec<(Display, f32)>,
@@ -113,7 +120,12 @@ impl DisplayPanel {
         self.session == session && (self.refresh(levels) | self.refresh_screens(screens))
     }
 
-    pub fn brightness_written(&mut self, session: u64, uuid: &str, result: Result<(), String>) {
+    pub(crate) fn brightness_written(
+        &mut self,
+        session: u64,
+        uuid: &str,
+        result: Result<(), String>,
+    ) {
         if self.session != session {
             return;
         }
@@ -124,21 +136,27 @@ impl DisplayPanel {
         self.send_requested(uuid);
     }
 
-    pub fn stop(&mut self) {
+    pub(crate) fn stop(&mut self) {
         self.session += 1;
-        let sender = self.sender.take();
+        let active = std::mem::take(&mut self.active);
         self.applying = false;
         for entry in &mut self.screens {
             entry.pending = None;
         }
         for entry in &mut self.levels {
             if let Some(value) = entry.requested.take()
-                && let Some(sender) = &sender
+                && active
             {
-                let _ = sender.send(Write::Brightness(entry.display.clone(), value));
+                self.effects.push(DisplayEffect::Write(Write::Brightness(
+                    entry.display.clone(),
+                    value,
+                )));
             }
             entry.previewing = false;
             entry.in_flight = false;
+        }
+        if active {
+            self.effects.push(DisplayEffect::Stop);
         }
     }
 
@@ -184,7 +202,7 @@ impl DisplayPanel {
         self.levels.iter().find(|entry| screen.owns(&entry.display))
     }
 
-    pub fn choose_resolution(&mut self, uuid: &str, resolution: Resolution) -> bool {
+    pub(crate) fn choose_resolution(&mut self, uuid: &str, resolution: Resolution) -> bool {
         if self.applying {
             return false;
         }
@@ -212,22 +230,16 @@ impl DisplayPanel {
             return false;
         };
         self.issue = None;
-        if let Some(sender) = &self.sender {
+        if self.active {
             let write = Write::Mode {
                 id: entry.screen.id,
                 uuid: entry.screen.uuid.clone(),
                 name: entry.screen.name.clone(),
                 resolution,
             };
-            if sender.send(write).is_err() {
-                self.issue = Some(format!(
-                    "{}: Display controls are unavailable",
-                    entry.screen.name
-                ));
-            } else {
-                entry.pending = Some(resolution);
-                self.applying = true;
-            }
+            self.effects.push(DisplayEffect::Write(write));
+            entry.pending = Some(resolution);
+            self.applying = true;
         } else {
             entry.modes = std::mem::take(&mut entry.modes).with_current(target);
         }
@@ -254,7 +266,7 @@ impl DisplayPanel {
         changed
     }
 
-    pub fn resolution_applied(
+    pub(crate) fn resolution_applied(
         &mut self,
         session: u64,
         uuid: &str,
@@ -291,7 +303,7 @@ impl DisplayPanel {
             .map(|entry| entry.level)
     }
 
-    pub fn key_applied(&mut self, uuid: &str, level: f32) -> bool {
+    pub(crate) fn key_applied(&mut self, uuid: &str, level: f32) -> bool {
         let Some(entry) = self.entry(uuid).filter(|entry| {
             !entry.previewing
                 && !entry.in_flight
@@ -304,11 +316,11 @@ impl DisplayPanel {
         true
     }
 
-    pub fn select(&mut self, uuid: &str) {
+    pub(crate) fn select(&mut self, uuid: &str) {
         self.selected = Some(uuid.to_owned());
     }
 
-    pub fn adjust_selected(&mut self, delta: f32) {
+    pub(crate) fn adjust_selected(&mut self, delta: f32) {
         let selected = self
             .selected
             .as_ref()
@@ -325,7 +337,7 @@ impl DisplayPanel {
             .find(|entry| entry.display.uuid == uuid)
     }
 
-    pub fn preview(&mut self, uuid: &str, level: f32) {
+    pub(crate) fn preview(&mut self, uuid: &str, level: f32) {
         self.select(uuid);
         if let Some(entry) = self.entry(uuid) {
             entry.previewing = true;
@@ -333,14 +345,14 @@ impl DisplayPanel {
         self.set(uuid, level);
     }
 
-    pub fn finish_drag(&mut self, uuid: &str, level: f32, original: f32, cancelled: bool) {
+    pub(crate) fn finish_drag(&mut self, uuid: &str, level: f32, original: f32, cancelled: bool) {
         if let Some(entry) = self.entry(uuid) {
             entry.previewing = false;
         }
         self.set(uuid, if cancelled { original } else { level });
     }
 
-    pub fn set(&mut self, uuid: &str, level: f32) {
+    pub(crate) fn set(&mut self, uuid: &str, level: f32) {
         if !level.is_finite() {
             return;
         }
@@ -356,23 +368,40 @@ impl DisplayPanel {
         self.send_requested(uuid);
     }
 
+    pub(crate) fn write_failed(&mut self, write: Write) {
+        if !self.active {
+            return;
+        }
+        match write {
+            Write::Brightness(display, _) => {
+                if let Some(entry) = self.entry(&display.uuid) {
+                    entry.in_flight = false;
+                }
+                self.issue = Some("Display controls are unavailable".into());
+            }
+            Write::Mode { uuid, name, .. } => {
+                self.resolution_applied(
+                    self.session,
+                    &uuid,
+                    &name,
+                    Err("Display controls are unavailable".into()),
+                );
+            }
+        }
+    }
+
     fn send_requested(&mut self, uuid: &str) {
-        let sender = self.sender.clone();
+        let active = self.active;
         let Some(entry) = self.entry(uuid).filter(|entry| !entry.in_flight) else {
             return;
         };
         let Some(level) = entry.requested.take() else {
             return;
         };
-        if let Some(sender) = sender {
-            if sender
-                .send(Write::Brightness(entry.display.clone(), level))
-                .is_err()
-            {
-                self.issue = Some("Display controls are unavailable".to_owned());
-            } else {
-                entry.in_flight = true;
-            }
+        if active {
+            entry.in_flight = true;
+            let write = Write::Brightness(entry.display.clone(), level);
+            self.effects.push(DisplayEffect::Write(write));
         }
     }
 }
@@ -380,29 +409,20 @@ impl DisplayPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::picker::Picker;
-    use std::sync::mpsc;
 
     #[test]
     fn remembered_displays_start_a_worker_on_each_panel_open() {
-        let mut picker = Picker::preview();
-        picker.priorities = serde_json::from_str(r#"{"displays_open":true}"#).unwrap();
-        let (started, workers) = mpsc::channel();
-        picker.displays.spawn_worker = Some(Box::new(move |_| {
-            let (sender, receiver) = mpsc::channel();
-            started.send(receiver).unwrap();
-            sender
-        }));
-
-        let mut tx = crate::frame::Step::default();
+        let mut panel = DisplayPanel::live();
         for _ in 0..2 {
-            picker.open(&mut tx);
-            let worker = workers.try_recv().unwrap();
-            assert!(matches!(worker.try_recv(), Err(mpsc::TryRecvError::Empty)));
-            picker.dismiss();
+            panel.start();
             assert!(matches!(
-                worker.try_recv(),
-                Err(mpsc::TryRecvError::Disconnected)
+                panel.take_effects().as_slice(),
+                [DisplayEffect::Start(_)]
+            ));
+            panel.stop();
+            assert!(matches!(
+                panel.take_effects().as_slice(),
+                [DisplayEffect::Stop]
             ));
         }
     }
@@ -429,25 +449,60 @@ mod tests {
     #[test]
     fn brightness_drag_writes_live_and_coalesces_to_the_latest_level() {
         let mut panel = DisplayPanel::fixture();
-        let (sender, receiver) = mpsc::channel();
-        panel.sender = Some(sender);
+        panel.active = true;
 
         panel.preview("studio", 0.7);
-        let Write::Brightness(device, level) = receiver.try_recv().unwrap() else {
+        let DisplayEffect::Write(Write::Brightness(device, level)) =
+            panel.take_effects().pop().unwrap()
+        else {
             panic!("expected a brightness write");
         };
         assert_eq!(level, 0.7);
         assert_eq!(device.uuid, "studio");
         panel.preview("studio", 0.8);
         panel.finish_drag("studio", 0.9, 0.64, false);
-        assert!(receiver.try_recv().is_err());
+        assert!(panel.take_effects().is_empty());
         panel.refresh(vec![(device, 0.7)]);
         assert_eq!(panel.level("studio"), Some(0.9));
 
         panel.entry("studio").unwrap().in_flight = false;
         panel.send_requested("studio");
-        assert!(matches!(receiver.try_recv(), Ok(Write::Brightness(_, level)) if level == 0.9));
-        assert!(receiver.try_recv().is_err());
+        assert!(
+            matches!(panel.take_effects().pop(), Some(DisplayEffect::Write(Write::Brightness(_, level))) if level == 0.9)
+        );
+        assert!(panel.take_effects().is_empty());
+    }
+
+    #[test]
+    fn closing_flushes_the_latest_brightness_before_stopping_the_worker() {
+        let mut panel = DisplayPanel::fixture();
+        panel.active = true;
+        panel.preview("studio", 0.7);
+        panel.take_effects();
+        panel.preview("studio", 0.8);
+        panel.stop();
+        assert!(matches!(panel.take_effects().as_slice(), [
+            DisplayEffect::Write(Write::Brightness(display, level)),
+            DisplayEffect::Stop,
+        ] if display.uuid == "studio" && *level == 0.8));
+    }
+
+    #[test]
+    fn rejected_mode_write_releases_the_screen_for_another_choice() {
+        let mut panel = DisplayPanel::fixture();
+        panel.active = true;
+        let resolution = Resolution::parse(SCALED_RESOLUTION).unwrap();
+        assert!(panel.choose_resolution("studio", resolution));
+        let Some(DisplayEffect::Write(write)) = panel.take_effects().pop() else {
+            panic!("expected a mode write")
+        };
+        panel.write_failed(write);
+        assert_eq!(
+            panel.issue.as_deref(),
+            Some("Editing Monitor: Display controls are unavailable")
+        );
+        assert!(panel.screen("studio").unwrap().pending.is_none());
+        assert!(panel.choose_resolution("studio", resolution));
     }
 
     const DEFAULT_RESOLUTION: &str = "3072x1280@6144x2560";
@@ -472,26 +527,24 @@ mod tests {
     #[test]
     fn choose_ignored_while_applying() {
         let mut panel = DisplayPanel::fixture();
-        let (sender, receiver) = mpsc::channel();
-        panel.sender = Some(sender);
+        panel.active = true;
         let resolution = Resolution::parse(SCALED_RESOLUTION).unwrap();
         assert!(panel.choose_resolution("studio", resolution));
         assert!(
             !panel.choose_resolution("studio", Resolution::parse("3840x1600@7680x3200").unwrap())
         );
         assert!(matches!(
-            receiver.try_recv(),
-            Ok(Write::Mode { id: 1001, uuid, name, resolution: target })
+            panel.take_effects().pop(),
+            Some(DisplayEffect::Write(Write::Mode { id: 1001, uuid, name, resolution: target }))
                 if uuid == "studio" && name == "Editing Monitor" && target == resolution
         ));
-        assert!(receiver.try_recv().is_err());
+        assert!(panel.take_effects().is_empty());
     }
 
     #[test]
     fn failed_apply_sets_named_issue_and_clears_pending() {
         let mut panel = DisplayPanel::fixture();
-        let (sender, _receiver) = mpsc::channel();
-        panel.sender = Some(sender);
+        panel.active = true;
         assert!(panel.choose_resolution("studio", Resolution::parse(SCALED_RESOLUTION).unwrap()));
         assert!(!panel.resolution_applied(
             panel.session,
@@ -510,8 +563,7 @@ mod tests {
     #[test]
     fn refresh_screens_keeps_pending_while_applying() {
         let mut panel = DisplayPanel::fixture();
-        let (sender, _receiver) = mpsc::channel();
-        panel.sender = Some(sender);
+        panel.active = true;
         let resolution = Resolution::parse(SCALED_RESOLUTION).unwrap();
         assert!(panel.choose_resolution("studio", resolution));
         let mut refreshed = panel
@@ -528,8 +580,7 @@ mod tests {
     #[test]
     fn stale_session_result_ignored() {
         let mut panel = DisplayPanel::fixture();
-        let (sender, _receiver) = mpsc::channel();
-        panel.sender = Some(sender);
+        panel.active = true;
         let resolution = Resolution::parse(SCALED_RESOLUTION).unwrap();
         assert!(panel.choose_resolution("studio", resolution));
         let old_session = panel.session;
@@ -537,8 +588,7 @@ mod tests {
         assert!(!panel.applying);
         assert_eq!(panel.screen("studio").unwrap().pending, None);
 
-        let (sender, _receiver) = mpsc::channel();
-        panel.sender = Some(sender);
+        panel.active = true;
         assert!(panel.choose_resolution("studio", resolution));
         let target = panel
             .screen("studio")
@@ -555,43 +605,5 @@ mod tests {
         let entry = panel.screen("studio").unwrap();
         assert_eq!(entry.pending, Some(resolution));
         assert_ne!(entry.modes.current, Some(target));
-    }
-
-    #[test]
-    fn screen_without_brightness_listed() {
-        let mut picker = Picker::preview();
-        picker.priorities.displays_open = true;
-        picker
-            .displays
-            .levels
-            .retain(|level| level.display.uuid != "studio");
-        let mut runtime = rune::Runtime::new(
-            picker,
-            crate::view::view,
-            (360.0, 800.0),
-            rune::Env::new(true, 1.0),
-        );
-        runtime.frame(0.0);
-        assert!(runtime.find("resolution-studio").is_some());
-        assert!(runtime.find("brightness-studio").is_none());
-    }
-
-    #[test]
-    fn brightness_only_level_still_rendered() {
-        let mut picker = Picker::preview();
-        picker.priorities.displays_open = true;
-        picker
-            .displays
-            .screens
-            .retain(|entry| entry.screen.uuid != "studio");
-        let mut runtime = rune::Runtime::new(
-            picker,
-            crate::view::view,
-            (360.0, 800.0),
-            rune::Env::new(true, 1.0),
-        );
-        runtime.frame(0.0);
-        assert!(runtime.find("brightness-studio").is_some());
-        assert!(runtime.find("resolution-studio").is_none());
     }
 }

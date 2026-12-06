@@ -1,113 +1,130 @@
 use crate::audio::{self, BluetoothDevice, Device, Direction};
-use crate::effects::Probe;
+use crate::displays::{DisplayEffect, Write};
+use crate::effects::{AudioEffect, AudioReply, MediaKeys, Platform, Probe};
 use crate::{
-    effects::{Effect, Receipt, Window},
-    picker::{Picker, WIDTH},
+    effects::{Receipt, SystemEffect, Window},
+    picker::{Root, WIDTH},
 };
+use device_switcher_core::media_keys::{KeyAccess, TAP_ERROR};
 use device_switcher_core::{priorities::PriorityFile, tray::TrayGlyph};
 use rune::{AppHandle, Tray};
 use std::sync::{
     Arc, Weak,
     atomic::{AtomicU8, Ordering},
 };
+use std::sync::{OnceLock, mpsc::Sender};
 
 mod audio_worker;
 use audio_worker::AudioControls;
 
-pub struct Desktop {
-    #[cfg(test)]
-    pub performed: Vec<&'static str>,
+pub struct MacPlatform {
     audio: AudioControls,
-    pub live: bool,
-    defaults: [Option<u32>; 2],
-    pub handle: Option<AppHandle<Picker>>,
-    tray: Weak<Tray>,
+    handle: AppHandle<Root>,
+    services: Arc<Services>,
+    sender: Option<Sender<Write>>,
     shown: Option<(TrayGlyph, String)>,
     pub alerts: Arc<AtomicU8>,
     pub file: PriorityFile,
 }
 
-impl Desktop {
-    pub fn new(file: PriorityFile) -> Self {
+#[derive(Default)]
+pub struct Services {
+    pub tray: OnceLock<Weak<Tray>>,
+    pub keys: OnceLock<crate::media_keys::Handle>,
+}
+
+impl MacPlatform {
+    pub fn new(
+        handle: AppHandle<Root>,
+        services: Arc<Services>,
+        alerts: Arc<AtomicU8>,
+        file: PriorityFile,
+    ) -> Self {
         Self {
-            #[cfg(test)]
-            performed: Vec::new(),
             audio: AudioControls::default(),
-            live: false,
-            defaults: [None; 2],
-            handle: None,
-            tray: Weak::new(),
-            shown: None,
-            alerts: Arc::default(),
+            handle,
+            services,
+            alerts,
             file,
+            shown: None,
+            sender: None,
         }
     }
-
-    pub fn connect_tray(&mut self, tray: Weak<Tray>) {
-        self.tray = tray;
-        self.shown = None;
+}
+impl Platform for MacPlatform {
+    fn preferences(&self) -> &PriorityFile {
+        &self.file
+    }
+    fn has_media_keys(&self) -> bool {
+        self.services.keys.get().is_some()
+    }
+    fn audio_effect(&mut self, e: AudioEffect) -> AudioReply {
+        self.apply_audio_effect(e)
+    }
+    fn display_effect(&mut self, e: DisplayEffect) -> Result<(), Write> {
+        match e {
+            DisplayEffect::Start(session) => {
+                self.sender = Some(crate::display_worker::start(self.handle.clone(), session))
+            }
+            DisplayEffect::Stop => self.sender = None,
+            DisplayEffect::Write(write) => match &self.sender {
+                Some(sender) => sender.send(write).map_err(|error| error.0)?,
+                None => return Err(write),
+            },
+        }
+        Ok(())
     }
 
-    pub fn perform(&mut self, effect: Effect<'_>) -> Result<Receipt, String> {
-        #[cfg(test)]
-        self.performed.push(match &effect {
-            Effect::Window(Window::Open(_)) => "open",
-            Effect::Window(Window::Reposition) => "place",
-            Effect::Window(Window::Hide) => "hide",
-            Effect::SetAlerts(_) => "alerts",
-            Effect::SetTray(..) => "tray",
-            Effect::SavePriorities(_) => "save",
-            Effect::SelectDefault(_) => "select",
-            Effect::Bluetooth { .. } => "bluetooth",
-        });
+    fn perform(&mut self, effect: SystemEffect<'_>) -> Result<Receipt, String> {
         let mut receipt = Receipt::default();
         match effect {
-            Effect::SelectDefault(device) => {
-                if self.live {
-                    audio::select(device)?;
-                } else {
-                    self.defaults[usize::from(device.direction == Direction::Output)] =
-                        Some(device.id);
-                }
+            SystemEffect::SelectDefault(device) => {
+                audio::select(device)?;
+                receipt.close_after_selection = true;
             }
-            Effect::Bluetooth {
-                address,
-                request,
-                now,
-            } => {
-                if self.live {
-                    if let Some(handle) = self.handle.clone() {
-                        crate::audio_worker::bluetooth(handle, address, request);
-                    }
-                } else {
-                    let delay = if self.handle.is_some() { 1.5 } else { 0.45 };
-                    receipt.connection_due = Some((address, request, now + delay));
+            SystemEffect::Bluetooth {
+                address, request, ..
+            } => crate::audio_worker::bluetooth(self.handle.clone(), address, request),
+            SystemEffect::MediaKeys(command) => match command {
+                MediaKeys::SetWanted { on, prompt } => {
+                    let sent = self
+                        .services
+                        .keys
+                        .get()
+                        .is_some_and(|keys| keys.set_wanted(on, prompt));
+                    receipt.access = Some(if on && !sent {
+                        KeyAccess::Failed(TAP_ERROR.into())
+                    } else {
+                        KeyAccess::Off
+                    });
                 }
-            }
-            Effect::Window(window) => {
-                if let Some(handle) = &self.handle {
-                    match window {
-                        Window::Open(_) | Window::Reposition => {
-                            let click = match window {
-                                Window::Open(click) => click,
-                                _ => None,
-                            };
-                            receipt.height = crate::tray_anchor::place(
-                                handle,
-                                self.tray.upgrade().as_deref(),
-                                WIDTH,
-                                click,
-                            );
-                            if matches!(window, Window::Open(_)) {
-                                handle.open();
-                            }
-                        }
-                        Window::Hide => handle.hide(),
+                MediaKeys::Allow(_) => {
+                    if !self
+                        .services
+                        .keys
+                        .get()
+                        .is_some_and(crate::media_keys::Handle::allow)
+                    {
+                        receipt.access = Some(KeyAccess::Failed(
+                            "Could not open Accessibility settings".into(),
+                        ));
                     }
                 }
+                MediaKeys::Recheck => {
+                    if let Some(keys) = self.services.keys.get() {
+                        keys.recheck_trust();
+                    }
+                }
+            },
+            SystemEffect::Window(window) => {
+                receipt.height = window_effect(
+                    &self.handle,
+                    self.services.tray.get().and_then(Weak::upgrade).as_deref(),
+                    window,
+                );
             }
-            Effect::SetTray(glyph, tooltip) => {
-                if let Some(tray) = self.tray.upgrade() {
+            SystemEffect::SetTray(glyph, tooltip) => {
+                if let Some(tray) = self.services.tray.get().and_then(Weak::upgrade) {
                     let shown = self.shown.as_ref();
                     if shown.is_none_or(|(previous, _)| *previous != glyph) {
                         tray.set_icon(crate::tray_icon::render(glyph))
@@ -119,31 +136,42 @@ impl Desktop {
                     self.shown = Some((glyph, tooltip));
                 }
             }
-            Effect::SetAlerts(bits) => self.alerts.store(bits, Ordering::Relaxed),
-            Effect::SavePriorities(priorities) => self.file.save(priorities)?,
+            SystemEffect::SetAlerts(bits) => self.alerts.store(bits, Ordering::Relaxed),
+            SystemEffect::SavePriorities(priorities) => self.file.save(priorities)?,
         }
         Ok(receipt)
     }
 }
 
-impl Probe for Desktop {
+impl Probe for MacPlatform {
     fn native_controls(&self, device: &Device) -> device_switcher_types::Controls {
         audio::native_controls(device)
     }
-    fn devices(&self) -> Result<Vec<Device>, String> {
-        audio::devices()
+    fn devices(&self) -> Option<Result<Vec<Device>, String>> {
+        Some(audio::devices())
     }
-    fn paired_devices(&self) -> Result<Vec<BluetoothDevice>, String> {
-        audio::paired_devices()
+    fn paired_devices(&self) -> Option<Vec<BluetoothDevice>> {
+        audio::paired_devices().ok()
     }
-    fn lid_is_closed(&self) -> bool {
-        device_switcher_display::lid_is_closed()
+    fn lid_is_closed(&self) -> Option<bool> {
+        Some(device_switcher_display::lid_is_closed())
     }
     fn default_device_id(&self, direction: Direction) -> Option<u32> {
-        if self.live {
-            audio::default_device_id(direction).ok()
-        } else {
-            self.defaults[usize::from(direction == Direction::Output)]
+        audio::default_device_id(direction).ok()
+    }
+}
+
+pub fn window_effect(handle: &AppHandle<Root>, tray: Option<&Tray>, window: Window) -> Option<f32> {
+    match window {
+        Window::Open(click) => {
+            let height = crate::tray_anchor::place(handle, tray, WIDTH, click);
+            handle.open();
+            height
+        }
+        Window::Reposition => crate::tray_anchor::place(handle, tray, WIDTH, None),
+        Window::Hide => {
+            handle.hide();
+            None
         }
     }
 }
