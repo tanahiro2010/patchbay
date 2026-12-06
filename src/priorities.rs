@@ -133,21 +133,6 @@ impl Priorities {
         remember_connected_order(priorities, affected_order);
     }
 
-    pub fn preferred<'a>(&self, devices: &'a [Device], direction: Direction) -> Option<&'a Device> {
-        self.order(direction).iter().find_map(|uid| {
-            devices
-                .iter()
-                .find(|device| device.direction == direction && device.uid == *uid)
-        })
-    }
-
-    fn order(&self, direction: Direction) -> &[String] {
-        match direction {
-            Direction::Output => &self.output,
-            Direction::Input => &self.input,
-        }
-    }
-
     fn order_mut(&mut self, direction: Direction) -> &mut Vec<String> {
         match direction {
             Direction::Output => &mut self.output,
@@ -328,23 +313,6 @@ mod tests {
                 "speaker-b".to_owned(),
             ]
         );
-    }
-
-    #[test]
-    fn preferred_skips_disconnected_preferences_and_requires_a_saved_order() {
-        let priorities = Priorities {
-            output: vec!["disconnected".to_owned(), "speaker".to_owned()],
-            ..Priorities::default()
-        };
-        let devices = [device("speaker", "Speakers", Direction::Output, 1)];
-
-        assert_eq!(
-            priorities
-                .preferred(&devices, Direction::Output)
-                .map(|device| device.uid.as_str()),
-            Some("speaker")
-        );
-        assert!(priorities.preferred(&devices, Direction::Input).is_none());
     }
 
     #[test]

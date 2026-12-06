@@ -17,19 +17,29 @@ cat > "$scratch/drag.json" <<'JSON'
 {"events": [
   {"t": 0.10, "type": "drag", "key": "grip-device-Output-AirPods Pro", "to": "device-Output-Studio Display", "dur": 0.30},
   {"t": 0.60, "type": "drag", "key": "grip-device-Output-MacBook Pro Speakers", "to": "device-Input-USB Audio Interface", "dur": 0.30},
-  {"t": 1.00, "type": "tap", "key": "grip-device-Output-MacBook Pro Speakers"}
+  {"t": 1.00, "type": "tap", "key": "grip-device-Output-MacBook Pro Speakers"},
+  {"t": 1.20, "type": "key", "name": "t", "cmd": true},
+  {"t": 1.50, "type": "drag", "key": "grip-device-Output-AirPods Pro", "to": "device-Output-MacBook Pro Speakers", "dur": 0.30}
 ]}
 JSON
 
-cargo run --locked -- --window picker --script "$scratch/drag.json" --at 1.15 --size 360x600 \
-  --tree "$scratch/drag-result.json" --tree-at 0.50
+cargo run --locked -- --window picker --script "$scratch/drag.json" --at 2.05 --size 360x600 \
+  --tree "$scratch/drag-result.json" --tree-at 0.50,1.15,1.35
 
 jq -e '
   [.elements[] | select(.key != null and (.key | startswith("device-Output-")))] as $outputs |
   ($outputs | map(.key)) == ["device-Output-MacBook Pro Speakers", "device-Output-Studio Display", "device-Output-AirPods Pro"] and
   ($outputs[2].label | endswith(", current")) and
   any(.elements[]; .key == "device-Input-MacBook Pro Microphone" and (.label | endswith(", current")))
-' "$scratch/drag-result.0.json" "$scratch/drag-result.json"
+' "$scratch/drag-result.0.json" "$scratch/drag-result.1.json"
+
+jq -e -s '
+  map([.elements[] | select(.key != null and (.key | startswith("device-Output-")))]) as $outputs |
+  ($outputs[0][0].key == "device-Output-MacBook Pro Speakers") and
+  ($outputs[0][0].label | endswith(", current")) and
+  ($outputs[1][0].key == "device-Output-AirPods Pro") and
+  ($outputs[1][0].label | endswith(", current"))
+' "$scratch/drag-result.2.json" "$scratch/drag-result.json"
 
 cat > "$scratch/keys.json" <<'JSON'
 {"events": [

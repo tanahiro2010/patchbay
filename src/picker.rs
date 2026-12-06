@@ -124,33 +124,21 @@ impl Picker {
         };
         self.priorities.sort(&mut devices);
 
-        if apply_automatic && self.priorities.automatic {
-            for direction in [Direction::Output, Direction::Input] {
-                if self.initialised && same_devices(&self.devices, &devices, direction) {
-                    continue;
-                }
-                let Some(device) = self.priorities.preferred(&devices, direction) else {
-                    continue;
-                };
-                if device.active {
-                    continue;
-                }
-                match audio::select(device) {
-                    Ok(()) => {
-                        let id = device.id;
-                        for device in devices
-                            .iter_mut()
-                            .filter(|device| device.direction == direction)
-                        {
-                            device.active = device.id == id;
-                        }
-                    }
-                    Err(error) => self.problem = Some(error),
-                }
-            }
-        }
+        let changed = [Direction::Output, Direction::Input].map(|direction| {
+            apply_automatic
+                && self.priorities.automatic
+                && (!self.initialised || !same_devices(&self.devices, &devices, direction))
+        });
         self.initialised = true;
         self.devices = devices;
+        for (direction, changed) in [Direction::Output, Direction::Input]
+            .into_iter()
+            .zip(changed)
+        {
+            if changed {
+                self.apply_priority(direction);
+            }
+        }
         self.reselect(
             selected
                 .as_ref()
@@ -300,6 +288,9 @@ impl Picker {
         );
         if self.save(priorities) {
             self.priorities.sort(&mut self.devices);
+            if self.priorities.automatic {
+                self.apply_priority(direction);
+            }
             self.reselect(Some((&uid, direction)));
         }
     }
@@ -307,7 +298,42 @@ impl Picker {
     pub fn toggle_automatic(&mut self) {
         let mut priorities = self.priorities.clone();
         priorities.automatic = !priorities.automatic;
-        self.save(priorities);
+        let enabled = priorities.automatic;
+        if self.save(priorities) && enabled {
+            self.apply_priority(Direction::Output);
+            self.apply_priority(Direction::Input);
+            self.update_controls();
+        }
+    }
+
+    fn apply_priority(&mut self, direction: Direction) {
+        let Some(device) = self
+            .devices
+            .iter()
+            .find(|device| device.direction == direction)
+        else {
+            return;
+        };
+        if device.active {
+            return;
+        }
+        if self.handle.is_some()
+            && let Err(error) = audio::select(device)
+        {
+            self.problem = Some(error);
+            return;
+        }
+        self.mark_active(device.id, direction);
+    }
+
+    fn mark_active(&mut self, id: u32, direction: Direction) {
+        for device in self
+            .devices
+            .iter_mut()
+            .filter(|device| device.direction == direction)
+        {
+            device.active = device.id == id;
+        }
     }
 
     pub fn toggle_settings(&mut self, tx: &mut Tx) {
@@ -378,14 +404,7 @@ impl Picker {
             self.dismiss();
             self.refresh(false);
         } else {
-            let (id, direction) = (device.id, device.direction);
-            for device in self
-                .devices
-                .iter_mut()
-                .filter(|device| device.direction == direction)
-            {
-                device.active = device.id == id;
-            }
+            self.mark_active(device.id, device.direction);
         }
     }
 

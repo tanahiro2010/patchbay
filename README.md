@@ -25,7 +25,7 @@ Drag a row by its grip to change its priority within the output or input list.
 
 ## Settings and activity
 
-Expand **Settings** below the device lists for the toggles. Turn **Auto-switch by priority** on to use the highest-ranked available device when that direction's connected device list changes. Priority is saved by device identity, so unplugging a device preserves its place.
+Expand **Settings** below the device lists for the toggles. Turn **Auto-switch by priority** on to switch to the first available device in each list. Reordering, connecting or disconnecting a device reapplies the priority for that list. **Current** shows the macOS default device, which you can also change manually. Priority is saved by device identity, so unplugging a device preserves its place.
 
 ![The Settings accordion expanded, with toggles for device activity](media/settings.png)
 
