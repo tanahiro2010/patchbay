@@ -22,11 +22,11 @@ def main [channel: string, ref: string, repo: string] {
             }
             ^gh release upload nightly ...$assets --clobber --repo $repo
             if $release == null or $release.isDraft {
-                ^gh release edit nightly --repo $repo --draft=false --prerelease --target $ref --notes $'Built from ($ref).'
+                ^gh release edit nightly --repo $repo --draft=false --target $ref
             } else {
-                ^gh release edit nightly --repo $repo --prerelease --notes $'Built from ($ref).'
-                ^gh api --method PATCH $'repos/($repo)/git/refs/tags/nightly' -f $'sha=($ref)' -F force=true | ignore
+                ^gh api --method PATCH $'repos/($repo)/git/refs/tags/nightly' -f $'sha=($ref)' -F force=true o> /dev/null
             }
+            ^gh release edit nightly --repo $repo --prerelease --notes $'Built from ($ref).'
         }
         _ => { error make {msg: $'Unknown release channel ($channel)'} }
     }

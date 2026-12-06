@@ -24,7 +24,13 @@ def main [
     }
 
     for file in [$executable $helper_path] {
-        if (^/usr/bin/otool -L $file | lines | skip 1 | any {|line| $line | str contains '/nix/store/' }) {
+        let linkage = ^/usr/bin/otool -L $file | complete
+        if $linkage.exit_code != 0 {
+            error make {
+                msg: $'Could not inspect linkage for ($file): ($linkage.stderr | str trim)'
+            }
+        }
+        if ($linkage.stdout | lines | skip 1 | any {|line| $line | str contains '/nix/store/' }) {
             error make {msg: $'($file) links to the Nix store'}
         }
     }

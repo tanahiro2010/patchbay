@@ -46,9 +46,9 @@ def main [] {
     let latest = ^gh api $'repos/($repo)/pulls/($pr.number)' | from json
     if $latest.head.sha != $run.head_sha { return }
     if $comment == null {
-        {body: $body} | to json | ^gh api --method POST $list --input - | ignore
+        {body: $body} | to json | ^gh api --method POST $list --input - o> /dev/null
     } else {
-        {body: $body} | to json | ^gh api --method PATCH $'repos/($repo)/issues/comments/($comment.id)' --input - | ignore
+        {body: $body} | to json | ^gh api --method PATCH $'repos/($repo)/issues/comments/($comment.id)' --input - o> /dev/null
     }
 }
 
