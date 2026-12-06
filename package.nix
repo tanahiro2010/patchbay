@@ -36,6 +36,8 @@ let
       ./crates/core/src
       ./crates/types/Cargo.toml
       ./crates/types/src
+      ./crates/callback/Cargo.toml
+      ./crates/callback/src
       ./crates/audio/Cargo.toml
       ./crates/audio/src
       ./crates/display/Cargo.toml

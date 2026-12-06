@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/audio", "crates/core", "crates/display", "crates/types", "crates/ui"]
+members = ["crates/audio", "crates/callback", "crates/core", "crates/display", "crates/types", "crates/ui"]
 resolver = "3"
 
 [workspace.dependencies]

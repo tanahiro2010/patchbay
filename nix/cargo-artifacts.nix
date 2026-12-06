@@ -43,6 +43,7 @@ let
       name = "hardware";
       crates = [
         "types"
+        "callback"
         "audio"
         "display"
       ];

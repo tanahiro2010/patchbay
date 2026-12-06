@@ -1,9 +1,8 @@
+use device_switcher_callback::{self as callback, Unregister};
 use std::collections::HashMap;
 use std::ffi::{CStr, c_void};
 use std::mem::size_of;
 use std::ptr;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
 
 pub mod airpods;
 mod bluetooth;
@@ -200,32 +199,28 @@ impl PropertyError {
     }
 }
 
-static NEXT_WATCHER_ID: AtomicUsize = AtomicUsize::new(1);
-type WatchCallback = Arc<dyn Fn() + Send + Sync>;
-static WATCHERS: OnceLock<Mutex<HashMap<usize, WatchCallback>>> = OnceLock::new();
+type WatchCallback = Box<dyn Fn() + Send + Sync>;
 
 pub struct Watcher {
-    id: usize,
+    _registration: callback::Registration<WatchCallback, AudioListeners>,
+}
+
+struct AudioListeners {
     object_id: AudioObjectId,
     addresses: Vec<AudioObjectPropertyAddress>,
 }
 
-impl Drop for Watcher {
-    fn drop(&mut self) {
+impl Unregister for AudioListeners {
+    fn unregister(self, info: *mut c_void) {
         for address in &self.addresses {
             unsafe {
                 AudioObjectRemovePropertyListener(
                     self.object_id,
                     address,
                     audio_property_changed,
-                    self.id as *mut c_void,
+                    info,
                 );
             }
-        }
-        if let Some(watchers) = WATCHERS.get()
-            && let Ok(mut watchers) = watchers.lock()
-        {
-            watchers.remove(&self.id);
         }
     }
 }
@@ -258,36 +253,29 @@ fn watch_properties(
     addresses: impl IntoIterator<Item = AudioObjectPropertyAddress>,
     on_change: impl Fn() + Send + Sync + 'static,
 ) -> Result<Watcher, String> {
-    let id = NEXT_WATCHER_ID
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-            current.checked_add(1)
-        })
-        .map_err(|_| "Audio device watcher identifier space is exhausted".to_owned())?;
-    let client_data = id as *mut c_void;
-    let watchers = WATCHERS.get_or_init(|| Mutex::new(HashMap::new()));
-    watchers
-        .lock()
-        .map_err(|_| "Audio device watcher registry is unavailable".to_owned())?
-        .insert(id, Arc::new(on_change));
-
-    let mut watcher = Watcher {
-        id,
-        object_id,
-        addresses: Vec::new(),
-    };
-    for address in addresses {
-        let status = unsafe {
-            AudioObjectAddPropertyListener(object_id, &address, audio_property_changed, client_data)
+    let callback: WatchCallback = Box::new(on_change);
+    let registration = callback::register(callback, |info| {
+        let mut listeners = AudioListeners {
+            object_id,
+            addresses: Vec::new(),
         };
-        if status != 0 {
-            return Err(format!(
-                "Could not watch audio device changes: CoreAudio returned status {status}"
-            ));
+        for address in addresses {
+            let status = unsafe {
+                AudioObjectAddPropertyListener(object_id, &address, audio_property_changed, info)
+            };
+            if status != 0 {
+                listeners.unregister(info);
+                return Err(format!(
+                    "Could not watch audio device changes: CoreAudio returned status {status}"
+                ));
+            }
+            listeners.addresses.push(address);
         }
-        watcher.addresses.push(address);
-    }
-
-    Ok(watcher)
+        Ok(listeners)
+    })?;
+    Ok(Watcher {
+        _registration: registration,
+    })
 }
 
 pub fn devices() -> Result<Vec<Device>, String> {
@@ -873,14 +861,6 @@ unsafe extern "C" fn audio_property_changed(
     _addresses: *const AudioObjectPropertyAddress,
     client_data: *mut c_void,
 ) -> OsStatus {
-    let id = client_data as usize;
-    let callback = WATCHERS
-        .get()
-        .and_then(|watchers| watchers.lock().ok())
-        .and_then(|watchers| watchers.get(&id).cloned());
-
-    if let Some(callback) = callback {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback()));
-    }
+    let _ = callback::dispatch(client_data, |callback: &WatchCallback| callback());
     0
 }

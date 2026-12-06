@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 device-switcher-types = { path = "../types" }
+device-switcher-callback = { path = "../callback" }

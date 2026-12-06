@@ -16,7 +16,7 @@ def main [] {
         | select($layer == "device-switcher-types" or $layer == "device-switcher-core" or $layer == "device-switcher-ui")
         | (if $layer == "device-switcher-ui" then $edges[$id][] else $id | reachable($edges) end) as $dep
         | $packages[$dep].name
-        | select(startswith("objc2") or . == "device-switcher-audio" or . == "device-switcher-display"
+        | select(startswith("objc2") or . == "device-switcher-audio" or . == "device-switcher-display" or . == "device-switcher-callback"
             or (if $layer == "device-switcher-ui" then . == "libc" else . == "rune" or startswith("rune-") end))
         | "\($layer) depends on \(.)"
     '
