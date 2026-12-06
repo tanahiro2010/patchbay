@@ -3,40 +3,70 @@
   commonArgs,
   lib,
   runCommand,
+  tooling ? false,
 }:
 let
-  dependencyArgs = builtins.removeAttrs commonArgs [ "src" ] // {
+  artifactArgs = builtins.removeAttrs commonArgs [ "src" ] // {
     version = "0.0.0";
-    dummySrc = craneLib.mkDummySrc { inherit (commonArgs) src; };
   };
-  dependencyArtifacts = craneLib.buildDepsOnly dependencyArgs;
-  hardwareSource = lib.fileset.toSource {
-    root = ../.;
-    fileset = lib.fileset.unions [
-      ../crates/audio/src
-      ../crates/display/src
-    ];
+  dummySrc = craneLib.mkDummySrc { inherit (commonArgs) src; };
+  baseDeps = craneLib.buildDepsOnly (artifactArgs // { inherit dummySrc; });
+  cargoExtraArgs =
+    "--locked --package device-switcher" + lib.optionalString tooling " --features rune/tooling";
+  appBuild = "cargoWithProfile build ${cargoExtraArgs}";
+  dependencyArtifacts =
+    if tooling then
+      craneLib.mkCargoDerivation (
+        artifactArgs
+        // {
+          pname = "device-switcher-tooling-deps";
+          src = dummySrc;
+          cargoArtifacts = baseDeps;
+          buildPhaseCargoCommand = appBuild;
+        }
+      )
+    else
+      baseDeps;
+
+  sourceFor =
+    files:
+    let
+      realSource = lib.fileset.toSource {
+        root = ../.;
+        fileset = lib.fileset.intersection (lib.fileset.fromSource commonArgs.src) (
+          lib.fileset.unions files
+        );
+      };
+    in
+    runCommand "source" { } ''
+      cp -R ${dummySrc} "$out"
+      chmod -R u+w "$out"
+      cp -R ${realSource}/. "$out"
+    '';
+  hardwareCrates = [
+    ../crates/audio
+    ../crates/display
+  ];
+  hardwareArgs = artifactArgs // {
+    pname = "device-switcher-hardware";
+    src = sourceFor hardwareCrates;
+    cargoArtifacts = dependencyArtifacts;
+    doInstallCargoArtifacts = true;
   };
-  hardwareWorkspace = runCommand "device-switcher-hardware-source" { } ''
-    cp -R ${dependencyArgs.dummySrc} "$out"
-    chmod -R u+w "$out"
-    cp -R ${hardwareSource}/crates/audio/src/. "$out/crates/audio/src/"
-    cp -R ${hardwareSource}/crates/display/src/. "$out/crates/display/src/"
-  '';
   cargoArtifacts = craneLib.mkCargoDerivation (
-    (builtins.removeAttrs dependencyArgs [ "dummySrc" ])
+    hardwareArgs
     // {
-      pname = "device-switcher-hardware";
-      src = hardwareWorkspace;
-      cargoArtifacts = dependencyArtifacts;
-      buildPhaseCargoCommand = ''
-        touch crates/display/src/lib.rs crates/audio/src/lib.rs
-        cargoWithProfile build --offline --locked --package device-switcher-audio
-      '';
-      doInstallCargoArtifacts = true;
+      # Building the app target unifies dependency features exactly as in the final binary.
+      buildPhaseCargoCommand = appBuild;
     }
   );
 in
 {
-  inherit cargoArtifacts dependencyArtifacts;
+  clippySrc = sourceFor (hardwareCrates ++ [ ../clippy.toml ]);
+  inherit
+    cargoArtifacts
+    cargoExtraArgs
+    dependencyArtifacts
+    hardwareArgs
+    ;
 }

@@ -7,7 +7,23 @@
       ...
     }:
     let
-      inherit (config.packages.device-switcher) commonArgs cargoArtifacts dependencyArtifacts;
+      inherit (config.packages.device-switcher)
+        commonArgs
+        clippySrc
+        cargoArtifacts
+        dependencyArtifacts
+        hardwareArgs
+        ;
+      withHardware =
+        check: args: cacheArgs:
+        check (
+          commonArgs
+          // args
+          // {
+            cargoArtifacts = check (hardwareArgs // args // cacheArgs // { inherit cargoArtifacts; });
+            doInstallCargoArtifacts = false;
+          }
+        );
       pickerSources = pkgs.lib.fileset.toSource {
         root = ../scripts;
         fileset = pkgs.lib.fileset.unions [
@@ -43,21 +59,22 @@
               nu --no-config-file ${pickerSources}/check-picker.nu ${pkgs.lib.getExe config.packages.device-switcher-fixtures} --release ${pkgs.lib.getExe config.packages.device-switcher} --status-item-guard "$PWD/status-item-guard.dylib"
               touch "$out"
             '';
-        tests = craneLib.cargoTest (
-          commonArgs
-          // {
-            inherit cargoArtifacts;
-            doCheck = true;
-            cargoTestExtraArgs = "--workspace";
-          }
-        );
-        clippy = craneLib.cargoClippy (
-          commonArgs
-          // {
-            inherit cargoArtifacts;
-            cargoClippyExtraArgs = "--workspace --all-targets -- -D warnings";
-          }
-        );
+        tests = withHardware craneLib.cargoTest {
+          doCheck = true;
+          cargoExtraArgs = "--locked --workspace";
+        } { cargoTestExtraArgs = "--no-run"; };
+        clippy =
+          withHardware craneLib.cargoClippy
+            {
+              CLIPPY_CONF_DIR = clippySrc;
+              cargoClippyExtraArgs = "--workspace --all-targets -- -D warnings";
+            }
+            {
+              # Clippy also records the workspace manifest by absolute path for member crates.
+              src = clippySrc;
+              cargoExtraArgs = "--locked --manifest-path ${clippySrc}/Cargo.toml";
+              preBuild = ''export CARGO_TARGET_DIR="$PWD/target"'';
+            };
         dependency-cache-keys = import ./tests/dependency-cache-keys.nix {
           inherit
             craneLib

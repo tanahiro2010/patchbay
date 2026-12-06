@@ -54,6 +54,7 @@ let
       commonArgs
       lib
       runCommand
+      tooling
       ;
   };
   metadata = {
@@ -65,9 +66,7 @@ let
   binary = craneLib.buildPackage (
     commonArgs
     // {
-      inherit (artifacts) cargoArtifacts;
-      cargoExtraArgs =
-        "--locked --package device-switcher" + lib.optionalString tooling " --features rune/tooling";
+      inherit (artifacts) cargoArtifacts cargoExtraArgs;
       env.NIX_LDFLAGS = "-dead_strip_dylibs";
       passthru = artifacts // {
         inherit commonArgs licences;

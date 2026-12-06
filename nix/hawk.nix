@@ -9,9 +9,8 @@
     }:
     let
       cargoHawk = (pkgs.extend inputs.rust-overlay.overlays.default).callPackage ./cargo-hawk.nix { };
-      commonArgs = builtins.removeAttrs config.packages.device-switcher.passthru.commonArgs [
-        "cargoDeps"
-      ];
+      inherit (config.packages.device-switcher) dependencyArtifacts;
+      commonArgs = builtins.removeAttrs config.packages.device-switcher.commonArgs [ "cargoDeps" ];
       hawkArgs = commonArgs // {
         pname = "device-switcher-hawk";
         nativeBuildInputs = (commonArgs.nativeBuildInputs or [ ]) ++ [ cargoHawk ];
@@ -23,9 +22,12 @@
         bin = "device-switcher"
         reason = "the distributed menu bar application"
       '';
+      # Hawk fingerprints the absolute workspace root. Only its external dependencies are portable.
       hawkArtifacts = craneLib.buildDepsOnly (
-        hawkArgs
+        builtins.removeAttrs hawkArgs [ "src" ]
         // {
+          inherit (dependencyArtifacts) version;
+          dummySrc = dependencyArtifacts.src;
           buildPhaseCargoCommand = "cargo-hawk check --manifest-path Cargo.toml --config ${productionConfig}";
         }
       );
