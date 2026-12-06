@@ -187,11 +187,12 @@ fn main() {
     let services = Arc::new(platform::Services::default());
     let picker = picker.init({
         let handle = picker_handle.clone();
+        let popup = popup_handle.clone();
         let alerts = alerts.clone();
         let services = services.clone();
         move || {
             let (file, priorities) = priorities::PriorityFile::load(priorities::priorities_path());
-            let mut platform = platform::MacPlatform::new(handle, services, alerts, file);
+            let mut platform = platform::MacPlatform::new(handle, popup, services, alerts, file);
             let model = Model::live(priorities, &mut platform);
             configure(Root::new(model, Box::new(platform)))
         }

@@ -1,4 +1,5 @@
 use device_switcher_audio as audio;
+use device_switcher_core::activity::Popup;
 use device_switcher_core::displays::{DisplayEffect, Write};
 use device_switcher_core::effects::{AudioEffect, AudioReply, MediaKeys, Platform, Probe};
 use device_switcher_core::media_keys::{KeyAccess, TAP_ERROR};
@@ -21,6 +22,7 @@ use audio_worker::AudioControls;
 pub struct MacPlatform {
     audio: AudioControls,
     handle: AppHandle<Root>,
+    popup: AppHandle<Popup>,
     services: Arc<Services>,
     sender: Option<Sender<Write>>,
     shown: Option<(TrayGlyph, String)>,
@@ -37,6 +39,7 @@ pub struct Services {
 impl MacPlatform {
     pub fn new(
         handle: AppHandle<Root>,
+        popup: AppHandle<Popup>,
         services: Arc<Services>,
         alerts: Arc<AtomicU8>,
         file: PriorityFile,
@@ -44,6 +47,7 @@ impl MacPlatform {
         Self {
             audio: AudioControls::default(),
             handle,
+            popup,
             services,
             alerts,
             file,
@@ -138,6 +142,10 @@ impl Platform for MacPlatform {
                 }
             }
             SystemEffect::SetAlerts(bits) => self.alerts.store(bits, Ordering::Relaxed),
+            SystemEffect::SetPanelOpacity(opacity) => {
+                self.popup
+                    .update(move |popup, _| popup.panel_opacity = opacity);
+            }
             SystemEffect::SavePriorities(priorities) => self.file.save(priorities)?,
         }
         Ok(receipt)

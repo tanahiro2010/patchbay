@@ -9,7 +9,7 @@ use crate::frame::{Frame, Key, KeyInput, Mods, Motion, Step, UiEffect};
 use crate::media_keys::policy::Phase;
 use crate::media_keys::{self, KeyAccess, Outcome};
 use crate::messages::{DisplayMsg, Msg, Report, Setting};
-use crate::priorities::{MenuBarIcon, Priorities, PriorityFile, priority_uid};
+use crate::priorities::{MenuBarIcon, PanelOpacity, Priorities, PriorityFile, priority_uid};
 #[cfg(test)]
 use crate::tray::TrayGlyph;
 use crate::tray::{tray_glyph, tray_label};
@@ -41,6 +41,7 @@ pub struct Model {
     pub selected: usize,
     pub drop_target: Option<(String, bool)>,
     pub priorities: Priorities,
+    preview_opacity: Option<PanelOpacity>,
     pub problem: Option<String>,
     pub key_access: KeyAccess,
     key_trust_deadline: Option<f64>,
@@ -69,6 +70,7 @@ impl Model {
             selected: 0,
             drop_target: None,
             priorities: Priorities::default(),
+            preview_opacity: None,
             problem: None,
             key_access: KeyAccess::Off,
             key_trust_deadline: None,
@@ -98,6 +100,9 @@ impl Model {
         };
         model.refresh(platform);
         model.publish_alerts(platform);
+        if let Err(error) = platform.perform(SystemEffect::SetPanelOpacity(model.panel_opacity())) {
+            model.problem = Some(error);
+        }
         model
     }
 
@@ -211,6 +216,11 @@ impl Model {
         self.devices
             .iter()
             .find(|device| device.available && device.direction == direction && device.active)
+    }
+
+    pub fn panel_opacity(&self) -> PanelOpacity {
+        self.preview_opacity
+            .unwrap_or(self.priorities.panel_opacity_offset)
     }
 
     pub fn controls(&self, direction: Direction) -> types::Controls {
@@ -515,7 +525,17 @@ impl Model {
             frame,
             ..Step::default()
         };
+        let opacity = self.panel_opacity();
         let handled = self.handle(platform, msg, &mut step);
+        if !self.settings_open {
+            self.preview_opacity = None;
+        }
+        if self.panel_opacity() != opacity {
+            step.effects
+                .push(Effect::System(SystemEffect::SetPanelOpacity(
+                    self.panel_opacity(),
+                )));
+        }
         step.effects.extend(
             self.displays
                 .take_effects()
@@ -528,6 +548,7 @@ impl Model {
     fn handle(&mut self, platform: &mut dyn Platform, msg: Msg, tx: &mut Step<'_>) -> bool {
         match msg {
             Msg::Dismiss => self.dismiss(platform),
+            Msg::PreviewPanelOpacity(opacity) => self.preview_opacity = opacity,
             Msg::Setting(setting) => match setting {
                 Setting::Automatic => self.toggle_automatic(platform),
                 Setting::CompactRows => self.toggle_compact_rows(platform),
@@ -540,6 +561,14 @@ impl Model {
                 Setting::Shortcuts => self.toggle_shortcuts(),
                 Setting::LargerText(large) => self.set_larger_text(platform, large),
                 Setting::MenuBarIcon(mode) => self.set_menu_bar_icon(platform, mode),
+                Setting::PanelOpacity(opacity) => {
+                    self.preview_opacity = None;
+                    if self.priorities.panel_opacity_offset != opacity {
+                        let mut priorities = self.priorities.clone();
+                        priorities.panel_opacity_offset = opacity;
+                        self.save(platform, priorities);
+                    }
+                }
             },
             Msg::SelectDevice(key) => self.select_device(&key),
             Msg::ToggleVisibilityFor(key) => self.toggle_device_visibility(platform, &key),
@@ -1572,6 +1601,7 @@ mod tests {
                 SystemEffect::Window(Window::Hide) => "hide",
                 SystemEffect::Window(Window::Reposition) => "place",
                 SystemEffect::SetAlerts(_) => "alerts",
+                SystemEffect::SetPanelOpacity(_) => "opacity",
                 SystemEffect::SetTray(..) => "tray",
                 SystemEffect::SavePriorities(_) => "save",
                 SystemEffect::MediaKeys(_) => "media keys",
@@ -1726,6 +1756,50 @@ mod tests {
         );
         assert_eq!(calls.borrow().last(), Some(&"bluetooth"));
         assert_eq!(effects, [UiEffect::WakeAt(0.45)]);
+    }
+
+    #[test]
+    fn opacity_drag_previews_both_windows_and_saves_only_on_commit() {
+        let (mut picker, calls) = recording_picker();
+        picker.preview_settings();
+        let opacity = PanelOpacity::from_percent(45, false);
+        picker.dispatch(Msg::PreviewPanelOpacity(Some(opacity)), Frame::default());
+        assert_eq!(picker.panel_opacity(), opacity);
+        assert_eq!(
+            picker.priorities.panel_opacity_offset,
+            PanelOpacity::default()
+        );
+        assert_eq!(*calls.borrow(), ["opacity"]);
+
+        picker.dispatch(Msg::PreviewPanelOpacity(None), Frame::default());
+        assert_eq!(picker.panel_opacity(), PanelOpacity::default());
+        assert_eq!(*calls.borrow(), ["opacity", "opacity"]);
+
+        picker.dispatch(Msg::PreviewPanelOpacity(Some(opacity)), Frame::default());
+        picker.dispatch(
+            Msg::Setting(Setting::PanelOpacity(opacity)),
+            Frame::default(),
+        );
+        assert_eq!(picker.panel_opacity(), opacity);
+        assert_eq!(
+            *calls.borrow(),
+            ["opacity", "opacity", "opacity", "save", "alerts"]
+        );
+    }
+
+    #[test]
+    fn panel_opacity_round_trips_across_appearances() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("priorities.json");
+        let mut picker = Root::with_priorities(Ok(path.clone()));
+        let opacity = PanelOpacity::from_percent(45, true);
+        picker.dispatch(
+            Msg::Setting(Setting::PanelOpacity(opacity)),
+            Frame::default(),
+        );
+        let restored = Root::with_priorities(Ok(path));
+        assert_eq!(restored.panel_opacity().percent(true), 45);
+        assert_eq!(restored.panel_opacity().percent(false), 41);
     }
 
     #[test]

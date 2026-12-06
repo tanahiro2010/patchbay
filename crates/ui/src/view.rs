@@ -14,7 +14,7 @@ use device_switcher_core::effects::VolumeGesture;
 use device_switcher_core::media_keys::KeyAccess;
 use device_switcher_core::messages::{DisplayMsg, Msg, Setting};
 use device_switcher_core::picker::{AUDIO_HEADER, DEVICE_LIST, Root, RowState, device_key};
-use device_switcher_core::priorities::MenuBarIcon;
+use device_switcher_core::priorities::{MenuBarIcon, PanelOpacity};
 use device_switcher_types::{Device, Direction, address_from_audio_uid};
 
 const ROW_HEIGHT: f32 = 28.0;
@@ -83,11 +83,12 @@ pub struct Palette {
     edge: Color,
     dark: bool,
     increased_contrast: bool,
+    reduced_transparency: bool,
     reduced_motion: bool,
 }
 
 impl Palette {
-    pub fn new<S: 'static>(cx: &Cx<S>, accent: Option<usize>) -> Self {
+    pub fn new<S: 'static>(cx: &Cx<S>, accent: Option<usize>, opacity: PanelOpacity) -> Self {
         let dark = cx.system_dark();
         let increased_contrast = cx.system_increased_contrast();
         let accent = accent.map_or_else(|| cx.accent(), |index| rune::tok::accent(index, dark));
@@ -109,8 +110,9 @@ impl Palette {
         } else if rune::tooling::is_headless() {
             hex("#2A2A2E", "#ECECEF")
         } else {
-            let alpha = if dark { 0.66 } else { 0.62 };
-            hex("#1E1E22", "#F6F6F8").alpha(alpha + if increased_contrast { 0.15 } else { 0.0 })
+            let alpha = opacity.percent(dark) as f32 / 100.0;
+            hex("#1E1E22", "#F6F6F8")
+                .alpha((alpha + if increased_contrast { 0.15 } else { 0.0 }).min(1.0))
         };
         Self {
             label,
@@ -148,6 +150,7 @@ impl Palette {
             edge: ink.alpha(if dark { 0.10 } else { 0.08 }),
             dark,
             increased_contrast,
+            reduced_transparency: cx.system_reduced_transparency(),
             reduced_motion: cx.system_reduced_motion(),
         }
     }
@@ -415,6 +418,7 @@ fn settings(picker: &Root, palette: &Palette) -> El {
             Setting::MenuBarIcon,
             palette,
         ))
+        .child(panel_opacity_row(picker, palette))
         .children(
             options
                 .into_iter()
@@ -448,6 +452,80 @@ fn settings(picker: &Root, palette: &Palette) -> El {
             palette.tertiary,
         )),
     ))
+}
+
+fn panel_opacity_row(picker: &Root, palette: &Palette) -> El {
+    const TITLE: &str = "Panel opacity";
+    let dark = palette.dark;
+    let percent = picker.panel_opacity().percent(dark);
+    let min = PanelOpacity::MIN.percent(dark);
+    let max = PanelOpacity::MAX.percent(dark);
+    let readout = format!("{percent}%");
+    let fraction = (percent - min) as f32 / (max - min) as f32;
+    let set = move |picker: &mut Root, tx: &mut Tx, percent| {
+        send(
+            picker,
+            tx,
+            Msg::Setting(Setting::PanelOpacity(PanelOpacity::from_percent(
+                percent, dark,
+            ))),
+        );
+    };
+    let track = slider_track(Some(fraction), false, palette)
+        .key("panel-opacity")
+        .label(TITLE)
+        .range_value(percent.into(), min.into(), max.into())
+        .range_step(1.0)
+        .a11y_value(readout.clone());
+    let track = if palette.reduced_transparency {
+        track
+            .disabled(true)
+            .opacity(0.5)
+            .help("Reduce Transparency keeps the panel opaque")
+    } else {
+        track
+            .on_set_value(move |picker: &mut Root, value, tx| set(picker, tx, value.round() as i32))
+            .on_step(move |picker: &mut Root, steps, tx| {
+                set(
+                    picker,
+                    tx,
+                    picker.panel_opacity().percent(dark).saturating_add(steps),
+                );
+            })
+            .on_step_limit(move |picker: &mut Root, upper, tx| {
+                set(picker, tx, if upper { max } else { min });
+            })
+            .on_drag(move |picker: &mut Root, drag, tx| {
+                let fraction = ((drag.x - KNOB / 2.0) / (drag.w - KNOB).max(1.0)).clamp(0.0, 1.0);
+                let percent = min + (fraction * (max - min) as f32).round() as i32;
+                if drag.cancelled() {
+                    send(picker, tx, Msg::PreviewPanelOpacity(None));
+                } else if drag.phase == Phase::Up {
+                    set(picker, tx, percent);
+                } else {
+                    send(
+                        picker,
+                        tx,
+                        Msg::PreviewPanelOpacity(Some(PanelOpacity::from_percent(percent, dark))),
+                    );
+                }
+                tx.instant();
+            })
+    };
+    row()
+        .w_full()
+        .h(SLIDER_HEIGHT)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .child(label(TITLE, 13.0, 400.0, palette.label))
+        .child(track)
+        .child(row().w(READOUT_W).justify_end().child(label(
+            readout,
+            11.0,
+            500.0,
+            palette.secondary,
+        )))
 }
 
 fn hardware_keys_permission(picker: &Root, palette: &Palette) -> Option<El> {
@@ -1718,7 +1796,7 @@ fn audio_section(picker: &Root, palette: &Palette) -> El {
 
 pub fn view(picker: &Root, cx: &mut Cx<Root>) -> El {
     let model = picker.model();
-    let palette = Palette::new(cx, model.preview_accent);
+    let palette = Palette::new(cx, model.preview_accent, model.panel_opacity());
     let separator = || el().h(1.0).mx(8.0).fill(palette.separator).a11y_hidden();
     let panel = glass(
         col()

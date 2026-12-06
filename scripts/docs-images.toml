@@ -22,6 +22,7 @@ crop = "audio-panel"
 [[image]]
 name = "settings"
 scene = "settings"
+size = "360x950"
 crop = "audio-panel"
 
 [[image]]

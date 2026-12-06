@@ -264,6 +264,7 @@ impl Platform for FakePlatform {
             }
             SystemEffect::MediaKeys(MediaKeys::Recheck)
             | SystemEffect::SetAlerts(_)
+            | SystemEffect::SetPanelOpacity(_)
             | SystemEffect::SetTray(..) => {}
         }
         Ok(r)

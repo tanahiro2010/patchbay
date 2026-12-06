@@ -19,6 +19,7 @@ pub enum SystemEffect<'a> {
     Window(Window),
     SetTray(TrayGlyph, String),
     SetAlerts(u8),
+    SetPanelOpacity(crate::priorities::PanelOpacity),
     SavePriorities(&'a Priorities),
 }
 

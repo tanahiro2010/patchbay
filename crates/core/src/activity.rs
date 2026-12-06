@@ -6,19 +6,30 @@ pub const STEREO_HFP: u8 = 8;
 
 #[derive(Default)]
 pub struct Popup {
+    pub activity: Activity,
+    pub panel_opacity: crate::priorities::PanelOpacity,
+    pub sequence: u64,
+}
+
+#[derive(Default)]
+pub struct Activity {
     pub input: String,
     pub output: String,
-    pub sequence: u64,
 }
 
 impl Popup {
     pub fn preview() -> Self {
         Self {
-            input: "USB Audio Interface".to_owned(),
+            activity: Activity {
+                input: "USB Audio Interface".to_owned(),
+                ..Activity::default()
+            },
             ..Self::default()
         }
     }
+}
 
+impl Activity {
     fn new(routes: &[ActiveRoute]) -> Self {
         let names = |direction| {
             let mut names = routes
@@ -35,12 +46,11 @@ impl Popup {
         Self {
             input: names(Direction::Input),
             output: names(Direction::Output),
-            ..Self::default()
         }
     }
 }
 
-pub fn activity_change(previous: &[ActiveRoute], current: &[ActiveRoute]) -> Option<Popup> {
+pub fn activity_change(previous: &[ActiveRoute], current: &[ActiveRoute]) -> Option<Activity> {
     let directions = [Direction::Input, Direction::Output].map(|direction| {
         current.iter().any(|route| {
             route.direction == direction
@@ -52,7 +62,7 @@ pub fn activity_change(previous: &[ActiveRoute], current: &[ActiveRoute]) -> Opt
     if !directions.into_iter().any(|changed| changed) {
         return None;
     }
-    let mut popup = Popup::new(current);
+    let mut popup = Activity::new(current);
     if !directions[0] {
         popup.input.clear();
     }

@@ -39,7 +39,6 @@ impl Monitor {
                 let mut previous = Vec::new();
                 let mut expires = None;
                 let mut audio_error = None;
-                let mut sequence = 0;
                 let mut stereo = StereoHfp::new();
                 let mut previous_stereo_status = None;
 
@@ -78,13 +77,12 @@ impl Monitor {
                             pending
                         })
                     };
-                    if let Some(mut payload) = pending {
-                        sequence += 1;
-                        payload.sequence = sequence;
+                    if let Some(activity) = pending {
                         let handle = popup.clone();
                         let tray = tray.clone();
                         popup.update(move |state, tx| {
-                            *state = payload;
+                            state.activity = activity;
+                            state.sequence += 1;
                             tx.animated();
                             let _ =
                                 crate::tray_anchor::place(&handle, tray.as_deref(), WIDTH, None);

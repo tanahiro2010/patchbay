@@ -11,6 +11,7 @@ pub enum Msg {
     Report(Report),
     Dismiss,
     Setting(Setting),
+    PreviewPanelOpacity(Option<crate::priorities::PanelOpacity>),
     SelectDevice(String),
     ToggleVisibilityFor(String),
     CancelPendingSelection,
@@ -104,4 +105,5 @@ pub enum Setting {
     Shortcuts,
     LargerText(bool),
     MenuBarIcon(crate::priorities::MenuBarIcon),
+    PanelOpacity(crate::priorities::PanelOpacity),
 }

@@ -221,6 +221,31 @@ def check-redesign [picker: list<string>, dir: path] {
         graphite
     )
     assert (current $settings settings-menu-bar-icon-output)
+    let opacity = a11y-element $settings panel-opacity
+    assert equal [$opacity.role $opacity.name $opacity.value] [slider 'Panel opacity' '66%']
+    let frosted = (render
+        $picker
+        $dir
+        panel-opacity
+        --scene
+        settings
+        --theme
+        light
+        --at
+        1.40
+        --tree-at
+        '0.30,0.50,0.70,1.00'
+    )
+    let focused = frame $dir panel-opacity 0
+    assert (element $focused panel-opacity).focused
+    assert equal (a11y-element $focused panel-opacity).value '62%'
+    assert equal (a11y-element (frame $dir panel-opacity 1) panel-opacity).value '63%'
+    assert equal (a11y-element (frame $dir panel-opacity 2) panel-opacity).value '30%'
+    let dragging = frame $dir panel-opacity 3
+    let dragged_value = (a11y-element $dragging panel-opacity).range.0
+    assert ($dragged_value > 30 and $dragged_value < 93)
+    assert equal (a11y-element $frosted panel-opacity).value '93%'
+    assert equal (element $frosted frost).fill (element $focused frost).fill
     assert (state-is $settings 'Output device' checked)
     let fixed = render $picker $dir menu-bar-icon --scene settings --at 0.50
     assert (state-is $fixed Fixed checked)

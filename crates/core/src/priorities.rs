@@ -62,6 +62,33 @@ pub enum MenuBarIcon {
     Fixed,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(from = "i32")]
+pub struct PanelOpacity(i32);
+
+impl PanelOpacity {
+    pub const MIN: Self = Self(-32);
+    pub const MAX: Self = Self(31);
+
+    fn baseline(dark: bool) -> i32 {
+        if dark { 66 } else { 62 }
+    }
+
+    pub fn from_percent(percent: i32, dark: bool) -> Self {
+        Self::from(percent.saturating_sub(Self::baseline(dark)))
+    }
+
+    pub fn percent(self, dark: bool) -> i32 {
+        Self::baseline(dark) + self.0
+    }
+}
+
+impl From<i32> for PanelOpacity {
+    fn from(offset: i32) -> Self {
+        Self(offset.clamp(Self::MIN.0, Self::MAX.0))
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Priorities {
@@ -69,6 +96,7 @@ pub struct Priorities {
     pub compact_rows: bool,
     pub larger_text: bool,
     pub menu_bar_icon: MenuBarIcon,
+    pub(crate) panel_opacity_offset: PanelOpacity,
     #[serde(alias = "dim_closed_lid_mic")]
     pub skip_closed_lid_mic: bool,
     #[serde(default = "default_notify_input")]
@@ -94,6 +122,7 @@ impl Default for Priorities {
             compact_rows: false,
             larger_text: false,
             menu_bar_icon: MenuBarIcon::default(),
+            panel_opacity_offset: PanelOpacity::default(),
             skip_closed_lid_mic: false,
             notify_input: true,
             notify_output: false,
@@ -421,8 +450,29 @@ fn remember_connected_order(priorities: &mut Vec<String>, connected_order: Vec<S
 
 #[cfg(test)]
 mod tests {
-    use super::{MenuBarIcon, Priorities};
+    use super::{MenuBarIcon, PanelOpacity, Priorities};
     use device_switcher_types::{BluetoothDevice, Device, Direction};
+
+    #[test]
+    fn panel_opacity_preserves_both_appearance_defaults() {
+        let legacy: Priorities = serde_json::from_str(r#"{"compact_rows":true}"#).unwrap();
+        for priorities in [Priorities::default(), legacy] {
+            assert_eq!(priorities.panel_opacity_offset.percent(true), 66);
+            assert_eq!(priorities.panel_opacity_offset.percent(false), 62);
+        }
+    }
+
+    #[test]
+    fn panel_opacity_clamps_input_and_saved_offsets() {
+        for (value, expected) in [(i32::MIN, PanelOpacity::MIN), (i32::MAX, PanelOpacity::MAX)] {
+            let saved = serde_json::json!({ "panel_opacity_offset": value });
+            let restored: Priorities = serde_json::from_value(saved).unwrap();
+            assert_eq!(restored.panel_opacity_offset, expected);
+            for dark in [true, false] {
+                assert_eq!(PanelOpacity::from_percent(value, dark), expected);
+            }
+        }
+    }
 
     #[test]
     fn old_settings_expand_only_audio() {
