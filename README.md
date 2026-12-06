@@ -1,26 +1,30 @@
-<img src="packaging/icon.svg" width="96" height="96" alt="">
+<div align="center">
+    <img src="./packaging/icon.svg" alt="Device Switcher icon" width="112" height="112">
+    <h1>Device Switcher</h1>
+    <p><strong>The right microphone, speakers and display controls, one click from the menu bar.</strong></p>
+    <p>
+        <a href="./docs/guide.md">Guide</a> ·
+        <a href="https://github.com/x-ryoppippi/device-switcher/releases/tag/nightly">Download</a> ·
+        <a href="./docs/development.md">Development</a>
+    </p>
+    <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./docs/images/picker-dark.png">
+        <img src="./docs/images/picker-light.png" alt="Device Switcher with input gain under the input list and output volume under the output list" width="360">
+    </picture>
+</div>
 
-# Device Switcher
+## Why Device Switcher
 
-The right microphone, speakers and display controls, one click from the menu bar.
-
-![Device Switcher with input gain under the input list and output volume under the output list](docs/images/picker-dark.png)
-
-- Switch inputs and outputs, or let priority choose for you.
-- Connect paired Bluetooth audio devices with a double-click.
-- Control a monitor’s volume, brightness and resolution, from the panel or the Mac’s hardware keys.
-- Get a brief alert when a microphone, or optionally a speaker, starts being used.
-- Drive it all from the keyboard.
+- **Always the right device.** Switch inputs and outputs yourself, or let your priority order choose.
+- **Bluetooth without the detour.** Connect paired headphones and speakers with a double-click.
+- **Your monitor, too.** Volume, brightness and resolution from the panel or the Mac’s hardware keys.
+- **Know when you are heard.** A brief alert when a microphone, or optionally a speaker, starts being used.
+- **Keyboard first.** Switch, reorder and adjust without reaching for the mouse.
 
 ## Install
 
-Requires an Apple silicon Mac running macOS 26 or later. Download the signed and notarised DMG or ZIP from the [nightly prerelease](https://github.com/x-ryoppippi/device-switcher/releases/tag/nightly) and move the app to Applications, or [build it from source](docs/development.md).
+Requires an Apple silicon Mac running macOS 26 or later. Download the signed and notarised DMG or ZIP from the [nightly prerelease](https://github.com/x-ryoppippi/device-switcher/releases/tag/nightly) and move the app to Applications, or [build it from source](./docs/development.md).
 
-## Learn more
+Everything else is in the [user guide](./docs/guide.md). The [responsiveness design](./docs/performance.md) and [release process](./docs/releasing.md) are documented alongside it.
 
-- [User guide](docs/guide.md)
-- [Development](docs/development.md)
-- [Releasing](docs/releasing.md)
-- [Responsiveness design](docs/performance.md)
-
-Built in Rust with [Rune](https://github.com/anomalyco/rune). [MIT licence](LICENSE).
+Built in Rust with [Rune](https://github.com/anomalyco/rune). [MIT licence](./LICENSE).
