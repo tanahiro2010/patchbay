@@ -228,17 +228,19 @@ def check-redesign [picker: list<string>, dir: path] {
         --size
         360x900
         --at
-        1.25
+        1.95
         --tree-at
-        '0.10,0.55,0.95,1.07'
+        '0.10,0.55,0.95,1.07,1.50,1.75'
     )
     let held = frame $dir shortcuts 2
     for hint in ['⌘J ⌘K' '⌘M' '⌘− ⌘=' '⌘[ ⌘]' '⌘,'] {
         assert (text-is $held $hint)
+        assert (text-is (frame $dir shortcuts 5) $hint)
         for tree in [
             (frame $dir shortcuts 0)
             (frame $dir shortcuts 1)
             (frame $dir shortcuts 3)
+            (frame $dir shortcuts 4)
             $released
         ] {
             assert (not (text-is $tree $hint))

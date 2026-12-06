@@ -1343,7 +1343,7 @@ impl Picker {
                     self.reselect(selected.as_deref());
                 }
             }
-            Key::Function(10 | 11) if !self.live_audio && !tx.key_repeat() => {
+            Key::Function(10 | 19) if !self.live_audio && !tx.key_repeat() => {
                 self.modifiers(
                     Mods {
                         cmd: event.key == Key::Function(10),

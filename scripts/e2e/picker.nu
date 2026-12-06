@@ -87,7 +87,7 @@ export def shortcuts [context: record] {
     press $context hold-command f10
     present $context volume-shortcuts '⌘− ⌘='
     evidence $context shortcuts-held
-    press $context release-command f11
+    press $context release-command f19
     absent $context hints-hidden-after-release '⌘− ⌘='
 }
 

@@ -42,7 +42,7 @@ nix shell --inputs-from . llm-agents#agent-desktop nixpkgs#ffmpeg nixpkgs#coreut
 
 Add native scenarios in `scripts/e2e` and call them from `scripts/e2e.nu`. Match accessible properties for assertions and use a clickable reference only when sending an action.
 
-The audio fixture uses F8 to deliver a simulated external default-route change and F9 to toggle the lid state. F10 and F11 send Command modifier transitions to the picker without holding a global key. The headless shortcut fixture replays Rune modifier events and checks the reveal delay and release.
+The audio fixture uses F8 to deliver a simulated external default-route change and F9 to toggle the lid state. F10 simulates pressing Command and F19 simulates releasing it. The headless shortcut fixture checks the reveal delay and release with both Rune modifier events and the simulated keys.
 
 ## Packaging and licences
 
