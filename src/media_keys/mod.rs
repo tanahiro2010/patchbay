@@ -10,9 +10,10 @@ use std::thread::{self, JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
 use device_switcher_display::{self as display, Display, DisplayWatcher};
+use objc2::MainThreadMarker;
 use rune::AppHandle;
 
-use crate::audio::{self, Device, Direction};
+use crate::audio::{self, BetterDisplayWatcher, Device, Direction};
 use crate::picker::Picker;
 
 use self::access::TrustWatcher;
@@ -31,6 +32,7 @@ pub struct MediaKeys {
     worker: Option<JoinHandle<()>>,
     _trust: Option<TrustWatcher>,
     _displays: Option<DisplayWatcher>,
+    _better_display: BetterDisplayWatcher,
 }
 
 struct PublishedGate {
@@ -178,11 +180,15 @@ impl MediaKeys {
                 shared.send(Command::RecheckTrust);
             }
         });
+        let keys = Handle(shared.clone());
+        let mtm = MainThreadMarker::new().expect("Media keys must start on the main thread");
+        let better_display = BetterDisplayWatcher::new(mtm, move || keys.refresh());
         Self {
             shared,
             worker,
             _trust: trust,
             _displays: displays,
+            _better_display: better_display,
         }
     }
 

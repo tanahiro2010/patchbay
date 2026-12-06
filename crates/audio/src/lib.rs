@@ -9,6 +9,7 @@ pub mod airpods;
 mod better_display;
 mod bluetooth;
 
+pub use better_display::{BetterDisplayWatcher, better_display_running};
 pub use bluetooth::{
     BluetoothDevice, address_from_audio_uid, disconnect, paired_devices, reconnect,
 };
@@ -594,10 +595,6 @@ fn probe_property_access(
         0 => PropertyAccess::ReadOnly,
         _ => PropertyAccess::QueryFailed,
     }
-}
-
-pub fn better_display_running() -> bool {
-    better_display::running_executable().is_some()
 }
 
 pub fn set_volume(device: &Device, value: f32) -> Result<(), String> {

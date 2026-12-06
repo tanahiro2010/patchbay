@@ -8,6 +8,9 @@ use serde_json::Value;
 
 use crate::{Controls, Device, Direction};
 
+mod workspace;
+pub use workspace::{BetterDisplayWatcher, better_display_running};
+
 const PROCESS_NAME: &str = "BetterDisplay";
 const BUNDLE_ID: &str = "pro.betterdisplay.BetterDisplay";
 const CONTROL_SPECIFIER: &str = "hardwareVolume";
@@ -210,7 +213,7 @@ fn run(executable: &Path, args: &[String]) -> Result<std::process::Output, Strin
     }
 }
 
-pub(super) fn running_executable() -> Option<PathBuf> {
+fn running_executable() -> Option<PathBuf> {
     let output = Command::new("/usr/bin/pgrep")
         .args(["-x", PROCESS_NAME])
         .stdin(Stdio::null())
