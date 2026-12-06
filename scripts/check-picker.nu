@@ -431,11 +431,60 @@ def check-picker [picker: list<string>, dir: path] {
     assert (has-key $keys settings-options)
     assert (state-is $keys 'Microphone activity' unchecked)
 
-    let visible = render $picker $dir visibility --at 2.55 --size 360x800 --tree-at 1.45
-    let hidden = frame $dir visibility 0
+    let visible = (
+        render $picker $dir visibility --scene bluetooth --at 2.80 --size 360x800
+        --tree-at '1.00,1.22,1.75'
+    )
+    let focused = frame $dir visibility 0
+    let keyboard_hidden = frame $dir visibility 1
+    let hidden = frame $dir visibility 2
+    let sony_input = $'visible-($SONY_INPUT)'
+    let sony_output = $'visible-($SONY_OUTPUT)'
+    let airpods_output = $'visible-($AIRPODS)'
+
+    let rows = (
+        $focused.elements
+        | where {|item| ($item.key? | default '') | str starts-with 'visibility-device-' }
+        | get key
+        | str replace 'visibility-device-' ''
+    )
+    assert equal $rows [
+        'MacBook Pro Microphone'
+        'Sony Headphones'
+        'USB Audio Interface'
+        'AirPods Pro'
+        'MacBook Pro Speakers'
+        'Studio Display'
+    ]
+    for pair in [
+        [$sony_input 'Sony Headphones input']
+        [$sony_output 'Sony Headphones output']
+    ] {
+        let control = a11y-element $focused $pair.0
+        assert equal $control.role switch
+        assert equal $control.name $pair.1
+        assert equal $control.description $'Show ($pair.1) in the list'
+        assert (current $focused $pair.0)
+    }
+    let input_rect = (element $focused $sony_input).rect
+    let output_rect = (element $focused $sony_output).rect
+    assert equal $input_rect.1 $output_rect.1
+    assert ($input_rect.0 < $output_rect.0)
+    assert equal (element $focused $'visible-($MIC)').rect.0 $input_rect.0
+    let airpods_rect = (element $focused $airpods_output).rect
+    assert equal $airpods_rect.0 $output_rect.0
+    assert (not (has-key $focused 'visible-device-Input-AirPods Pro'))
+
+    assert (element $focused $sony_output).focused
+    assert (has-key $focused $SONY_OUTPUT)
+    assert (not (current $keyboard_hidden $sony_output))
+    assert (current $keyboard_hidden $sony_input)
+    assert (not (has-key $hidden $SONY_OUTPUT))
+    assert (has-key $hidden $SONY_INPUT)
     assert (not (has-key $hidden $AIRPODS))
     assert (current $hidden $SPEAKERS)
-    assert (state-is $hidden 'AirPods Pro (Output)' unchecked)
+    assert (state-is $hidden 'AirPods Pro output' unchecked)
+    assert (current $visible $airpods_output)
     let restored = (outputs $visible).0
     assert equal $restored.key $AIRPODS
     assert (current $visible $AIRPODS)

@@ -49,8 +49,10 @@ fn main() {
         poll: Some(Picker::poll),
         scenes: &[
             ("settings", |picker| {
+                picker.preview_bluetooth();
                 picker.audio_open = false;
                 picker.settings_open = true;
+                picker.visibility_open = true;
                 picker.shortcuts_open = true;
             }),
             ("displays", |picker| {

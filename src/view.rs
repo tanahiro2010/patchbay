@@ -16,6 +16,7 @@ const COMPACT_ROW_HEIGHT: f32 = 24.0;
 const HEADING_HEIGHT: f32 = 22.0;
 const DISCLOSURE_HEIGHT: f32 = 28.0;
 const SLIDER_HEIGHT: f32 = 28.0;
+const VISIBILITY_CONTROL_WIDTH: f32 = 24.0;
 const RANK_W: f32 = 14.0;
 const DISC: f32 = 22.0;
 const NAME_X: f32 = 58.0;
@@ -558,7 +559,7 @@ fn segmented(picker: &Picker, palette: &Palette) -> El {
 }
 
 fn visibility_settings(picker: &Picker, palette: &Palette) -> El {
-    let section = col().w_full().child(disclosure(
+    let section = col().key("visibility-settings").w_full().child(disclosure(
         "visible-devices",
         "Visible devices",
         picker.visibility_open,
@@ -569,20 +570,70 @@ fn visibility_settings(picker: &Picker, palette: &Palette) -> El {
     if !picker.visibility_open {
         return section;
     }
+    let mut groups: Vec<(&str, Vec<&Device>)> = Vec::new();
+    for device in picker.devices() {
+        if let Some((_, devices)) = groups.iter_mut().find(|(name, _)| *name == device.name) {
+            devices.push(device);
+        } else {
+            groups.push((&device.name, vec![device]));
+        }
+    }
+
     section.child(col().key("visibility-options").w_full().pl(8.0).children(
-        picker.devices().iter().map(|device| {
-            let key = device_key(device);
-            switch(
-                format!("visible-{key}"),
-                format!("{} ({})", device.name, device.direction.label()),
-                13.0,
-                !picker.is_hidden(device),
-                None,
-                palette,
-                move |picker: &mut Picker| picker.toggle_device_visibility(&key),
-            )
+        groups.into_iter().map(|(name, devices)| {
+            row()
+                .key(format!("visibility-device-{name}"))
+                .w_full()
+                .px(8.0)
+                .gap(6.0)
+                .center_y()
+                .child(
+                    label(name, device_text_size(picker), 400.0, palette.label)
+                        .grow(1.0)
+                        .shrink(),
+                )
+                .children([Direction::Input, Direction::Output].map(|direction| {
+                    col().w(VISIBILITY_CONTROL_WIDTH).children(
+                        devices
+                            .iter()
+                            .filter(|device| device.direction == direction)
+                            .map(|device| visibility_switch(device, picker, palette)),
+                    )
+                }))
         }),
     ))
+}
+
+fn visibility_switch(device: &Device, picker: &Picker, palette: &Palette) -> El {
+    let key = device_key(device);
+    let direction = device.direction;
+    let title = format!("{} {}", device.name, direction.label().to_ascii_lowercase());
+    let visible = !picker.is_hidden(device);
+    let (fill, colour) = if visible {
+        (palette.in_use, palette.on_in_use)
+    } else {
+        (palette.well, palette.tertiary)
+    };
+
+    el().key(format!("visible-{key}"))
+        .role("switch")
+        .label(&title)
+        .help(format!("Show {title} in the list"))
+        .checked(visible)
+        .focusable(true)
+        .on_press(move |picker: &mut Picker| picker.toggle_device_visibility(&key))
+        .size(VISIBILITY_CONTROL_WIDTH, 26.0)
+        .center()
+        .radius(6.0)
+        .hover_fill(palette.hover)
+        .press_fill(palette.press)
+        .child(
+            el().size(22.0, 18.0)
+                .center()
+                .radius(5.0)
+                .fill(fill)
+                .child(glyph(audio_glyph(direction, !visible), 12.0, colour)),
+        )
 }
 
 fn shortcuts_reference(picker: &Picker, palette: &Palette) -> El {
