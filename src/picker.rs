@@ -1395,10 +1395,11 @@ impl Picker {
                     self.reselect(selected.as_deref());
                 }
             }
-            Key::Function(10 | 19) if !self.live_audio && !tx.key_repeat() => {
+            Key::Function(10) if !self.live_audio && !tx.key_repeat() => {
+                let held = self.show_shortcuts || self.shortcut_deadline.is_some();
                 self.modifiers(
                     Mods {
-                        cmd: event.key == Key::Function(10),
+                        cmd: !held,
                         ..Mods::default()
                     },
                     tx,
