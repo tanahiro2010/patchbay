@@ -1,7 +1,10 @@
 use std::sync::{
     Arc, Weak,
-    atomic::{AtomicU8, Ordering},
+    atomic::{AtomicBool, AtomicU8, Ordering},
+    mpsc::{self, Sender},
 };
+use std::thread;
+use std::time::Duration;
 
 use rune::{AppHandle, Curve, Easing, Key, KeyEvent, Tray, Tx};
 
@@ -11,6 +14,189 @@ use crate::priorities::Priorities;
 
 pub const WIDTH: f32 = 360.0;
 pub const DEVICE_LIST: &str = "devices-scroll";
+
+#[derive(Default)]
+struct ControlSlot {
+    device: Option<(u32, String)>,
+    controls: audio::Controls,
+    watcher: Option<audio::Watcher>,
+    better_display_volume: Option<f32>,
+    better_display_muted: Option<bool>,
+    better_display_attempted: bool,
+    better_display_cancelled: Option<Arc<AtomicBool>>,
+    better_display_writer: Option<Sender<BetterDisplayWrite>>,
+    volume_revision: Arc<std::sync::atomic::AtomicU64>,
+    volume_previewing: bool,
+    volume_writes_pending: usize,
+    mute_revision: Arc<std::sync::atomic::AtomicU64>,
+    mute_writes_pending: usize,
+}
+
+#[derive(Clone, Copy)]
+enum BetterDisplayWrite {
+    Volume { value: f32, original: f32 },
+    Mute { muted: bool, original: bool },
+}
+
+fn control_index(direction: Direction) -> usize {
+    usize::from(direction == Direction::Output)
+}
+
+fn poll_better_display_controls(
+    handle: AppHandle<Picker>,
+    device: Device,
+    identity: (u32, String),
+    cancelled: Arc<AtomicBool>,
+    volume_revision: Arc<std::sync::atomic::AtomicU64>,
+    mute_revision: Arc<std::sync::atomic::AtomicU64>,
+) {
+    thread::spawn(move || {
+        loop {
+            if cancelled.load(Ordering::Relaxed) {
+                break;
+            }
+            let volume_revision_snapshot = volume_revision.load(Ordering::Relaxed);
+            let mute_revision_snapshot = mute_revision.load(Ordering::Relaxed);
+            let native = audio::native_controls(&device);
+            let controls = audio::better_display_controls(&device);
+            let unavailable = controls.is_none();
+            handle.update_if({
+                let identity = identity.clone();
+                let volume_revision = volume_revision.clone();
+                let mute_revision = mute_revision.clone();
+                let cancelled = cancelled.clone();
+                move |picker, _| {
+                    if !picker.shown || cancelled.load(Ordering::Relaxed) {
+                        return false;
+                    }
+                    let slot = &mut picker.controls[control_index(Direction::Output)];
+                    if slot.device.as_ref() != Some(&identity) {
+                        return false;
+                    }
+                    let mut changed = false;
+                    if native.volume.is_none()
+                        && !slot.volume_previewing
+                        && slot.volume_writes_pending == 0
+                        && volume_revision.load(Ordering::Relaxed) == volume_revision_snapshot
+                    {
+                        let volume = controls.and_then(|controls| controls.volume);
+                        changed |=
+                            slot.controls.volume != volume || slot.better_display_volume != volume;
+                        slot.better_display_volume = volume;
+                        slot.controls.volume = volume;
+                    }
+                    if native.muted.is_none()
+                        && slot.mute_writes_pending == 0
+                        && mute_revision.load(Ordering::Relaxed) == mute_revision_snapshot
+                    {
+                        let muted = controls.and_then(|controls| controls.muted);
+                        changed |=
+                            slot.controls.muted != muted || slot.better_display_muted != muted;
+                        slot.better_display_muted = muted;
+                        slot.controls.muted = muted;
+                    }
+                    changed
+                }
+            });
+            if unavailable {
+                break;
+            }
+            thread::sleep(Duration::from_secs(1));
+        }
+
+        handle.update_if(move |picker, _| {
+            let slot = &mut picker.controls[control_index(Direction::Output)];
+            if slot.device.as_ref() == Some(&identity)
+                && slot
+                    .better_display_cancelled
+                    .as_ref()
+                    .is_some_and(|current| Arc::ptr_eq(current, &cancelled))
+            {
+                slot.better_display_cancelled = None;
+                true
+            } else {
+                false
+            }
+        });
+    });
+}
+
+fn start_better_display_writer(
+    handle: AppHandle<Picker>,
+    device: Device,
+    identity: (u32, String),
+) -> Sender<BetterDisplayWrite> {
+    let (sender, receiver) = mpsc::channel::<BetterDisplayWrite>();
+    thread::spawn(move || {
+        for request in receiver {
+            let still_active = audio::devices().is_ok_and(|devices| {
+                devices.iter().any(|current| {
+                    current.id == identity.0
+                        && current.uid == identity.1
+                        && current.direction == Direction::Output
+                        && current.active
+                })
+            });
+            let result = if still_active {
+                match request {
+                    BetterDisplayWrite::Volume { value, .. } => audio::set_volume(&device, value),
+                    BetterDisplayWrite::Mute { muted, .. } => audio::set_muted(&device, muted),
+                }
+            } else {
+                Err("The active output changed before its control update".to_owned())
+            };
+            let request_identity = identity.clone();
+            handle.update(move |picker, _| {
+                if !picker
+                    .controlled_device(Direction::Output)
+                    .is_some_and(|current| {
+                        current.id == request_identity.0 && current.uid == request_identity.1
+                    })
+                {
+                    return;
+                }
+                let slot = &mut picker.controls[control_index(Direction::Output)];
+                match request {
+                    BetterDisplayWrite::Volume { value, original } => {
+                        slot.volume_revision.fetch_add(1, Ordering::Relaxed);
+                        slot.volume_writes_pending = slot.volume_writes_pending.saturating_sub(1);
+                        if slot.volume_writes_pending == 0
+                            && !slot.volume_previewing
+                            && slot.controls.volume == Some(value)
+                        {
+                            let error = result.err();
+                            if error.is_some() {
+                                slot.better_display_volume = Some(original);
+                                slot.controls.volume = Some(original);
+                            } else {
+                                slot.better_display_volume = Some(value);
+                                slot.controls.volume = Some(value);
+                            }
+                            picker.problem = error;
+                        }
+                    }
+                    BetterDisplayWrite::Mute { muted, original } => {
+                        slot.mute_revision.fetch_add(1, Ordering::Relaxed);
+                        slot.mute_writes_pending = slot.mute_writes_pending.saturating_sub(1);
+                        if slot.mute_writes_pending == 0 && slot.controls.muted == Some(muted) {
+                            let error = result.err();
+                            if error.is_some() {
+                                slot.better_display_muted = Some(original);
+                                slot.controls.muted = Some(original);
+                            } else {
+                                slot.better_display_muted = Some(muted);
+                                slot.controls.muted = Some(muted);
+                            }
+                            picker.problem = error;
+                        }
+                    }
+                }
+                picker.update_controls();
+            });
+        }
+    });
+    sender
+}
 
 pub struct Picker {
     handle: Option<AppHandle<Self>>,
@@ -22,7 +208,8 @@ pub struct Picker {
     pub priorities: Priorities,
     pub problem: Option<String>,
     pub airpods_status: Option<(u32, String)>,
-    pub controls: audio::Controls,
+    controls: [ControlSlot; 2],
+    shown: bool,
     pub settings_open: bool,
     pub visibility_open: bool,
     alerts: Arc<AtomicU8>,
@@ -61,10 +248,8 @@ impl Picker {
             priorities: Priorities::default(),
             problem: None,
             airpods_status: None,
-            controls: audio::Controls {
-                volume: None,
-                muted: None,
-            },
+            controls: [ControlSlot::default(), ControlSlot::default()],
+            shown: false,
             settings_open: false,
             visibility_open: false,
             alerts: Arc::default(),
@@ -94,6 +279,12 @@ impl Picker {
             .collect(),
             ..Self::empty()
         };
+        picker.priorities.sort(&mut picker.devices);
+        picker.selected = picker
+            .devices
+            .iter()
+            .position(|device| device.direction == Direction::Output && device.active)
+            .unwrap_or_default();
         picker.update_controls();
         picker
     }
@@ -182,6 +373,18 @@ impl Picker {
 
     pub fn open_at(&mut self, tx: &mut Tx, click: Option<crate::tray_anchor::ClickPoint>) {
         self.problem = None;
+        self.shown = true;
+        for slot in &mut self.controls {
+            if let Some(cancelled) = slot.better_display_cancelled.take() {
+                cancelled.store(true, Ordering::Relaxed);
+            }
+            slot.better_display_volume = None;
+            slot.better_display_muted = None;
+            slot.better_display_attempted = false;
+            slot.volume_previewing = false;
+            slot.volume_revision.fetch_add(1, Ordering::Relaxed);
+            slot.mute_revision.fetch_add(1, Ordering::Relaxed);
+        }
         if self.live_audio {
             self.refresh(true);
         }
@@ -200,6 +403,13 @@ impl Picker {
     }
 
     pub fn dismiss(&mut self) {
+        self.shown = false;
+        for slot in &mut self.controls {
+            slot.watcher = None;
+            if let Some(cancelled) = slot.better_display_cancelled.take() {
+                cancelled.store(true, Ordering::Relaxed);
+            }
+        }
         self.settings_open = false;
         self.visibility_open = false;
         self.drop_target = None;
@@ -213,7 +423,6 @@ impl Picker {
             .selected
             .saturating_add_signed(delta)
             .min(self.visible_devices().len().saturating_sub(1));
-        self.update_controls();
     }
 
     fn reveal_selected(&self, tx: &mut Tx) {
@@ -229,7 +438,6 @@ impl Picker {
             .position(|device| device.direction == direction)
         {
             self.selected = index;
-            self.update_controls();
         }
     }
 
@@ -431,7 +639,6 @@ impl Picker {
 
     pub fn select_row(&mut self, index: usize) {
         self.selected = index;
-        self.update_controls();
     }
 
     fn choose(&mut self, index: usize) {
@@ -448,58 +655,235 @@ impl Picker {
             self.refresh(false);
         } else {
             self.mark_active(device.id, device.direction);
+            self.update_controls();
         }
     }
 
+    pub fn controlled_device(&self, direction: Direction) -> Option<&Device> {
+        self.devices
+            .iter()
+            .find(|device| device.direction == direction && device.active)
+    }
+
+    pub fn controls(&self, direction: Direction) -> audio::Controls {
+        self.controls[control_index(direction)].controls
+    }
+
     fn update_controls(&mut self) {
-        self.controls = match (self.live_audio, self.visible_devices().get(self.selected)) {
-            (true, Some(device)) => audio::controls(device),
-            (false, Some(_)) => audio::Controls {
-                volume: Some(0.65),
-                muted: Some(false),
-            },
-            (_, None) => audio::Controls {
-                volume: None,
-                muted: None,
-            },
-        };
+        for direction in [Direction::Input, Direction::Output] {
+            let device = self.controlled_device(direction).cloned();
+            let identity = device
+                .as_ref()
+                .map(|device| (device.id, device.uid.clone()));
+            let slot = &mut self.controls[control_index(direction)];
+            if slot.device != identity {
+                if let Some(cancelled) = slot.better_display_cancelled.take() {
+                    cancelled.store(true, Ordering::Relaxed);
+                }
+                slot.device = identity.clone();
+                slot.watcher = None;
+                slot.better_display_volume = None;
+                slot.better_display_muted = None;
+                slot.better_display_attempted = false;
+                slot.better_display_writer = None;
+                slot.volume_previewing = false;
+                slot.volume_writes_pending = 0;
+                slot.mute_writes_pending = 0;
+                slot.volume_revision.fetch_add(1, Ordering::Relaxed);
+                slot.mute_revision.fetch_add(1, Ordering::Relaxed);
+                slot.controls = if !self.live_audio && device.is_some() {
+                    audio::Controls {
+                        volume: Some(0.65),
+                        muted: Some(false),
+                    }
+                } else {
+                    audio::Controls::default()
+                };
+            }
+            if self.live_audio
+                && let Some(device) = device.as_ref()
+            {
+                let native = audio::native_controls(device);
+                let local_volume = (slot.volume_previewing || slot.volume_writes_pending > 0)
+                    .then_some(slot.controls.volume)
+                    .flatten();
+                let local_muted = (slot.mute_writes_pending > 0)
+                    .then_some(slot.controls.muted)
+                    .flatten();
+                slot.controls = native;
+                if let Some(local_volume) = local_volume {
+                    slot.controls.volume = Some(local_volume);
+                } else if native.volume.is_some() {
+                    slot.better_display_volume = None;
+                    if let Some(cancelled) = slot.better_display_cancelled.take() {
+                        cancelled.store(true, Ordering::Relaxed);
+                    }
+                } else if direction == Direction::Output {
+                    slot.controls.volume = slot.better_display_volume;
+                }
+                if let Some(local_muted) = local_muted {
+                    slot.controls.muted = Some(local_muted);
+                } else if native.muted.is_some() {
+                    slot.better_display_muted = None;
+                } else if direction == Direction::Output {
+                    slot.controls.muted = slot.better_display_muted;
+                }
+                if self.shown
+                    && slot.watcher.is_none()
+                    && (native.volume.is_some() || native.muted.is_some())
+                    && let Some(handle) = self.handle.clone()
+                {
+                    slot.watcher = audio::watch_controls(device, native, move || {
+                        handle.update(|picker, _| picker.update_controls());
+                    })
+                    .ok();
+                }
+                if self.shown
+                    && direction == Direction::Output
+                    && native.volume.is_none()
+                    && !slot.better_display_attempted
+                    && let Some(handle) = self.handle.clone()
+                {
+                    slot.better_display_attempted = true;
+                    let cancelled = Arc::new(AtomicBool::new(false));
+                    slot.better_display_cancelled = Some(cancelled.clone());
+                    if let Some(identity) = identity.clone() {
+                        poll_better_display_controls(
+                            handle,
+                            device.clone(),
+                            identity,
+                            cancelled,
+                            slot.volume_revision.clone(),
+                            slot.mute_revision.clone(),
+                        );
+                    }
+                }
+            }
+        }
     }
 
-    pub fn adjust_volume(&mut self, delta: f32) {
-        let Some(level) = self.controls.volume else {
-            return;
-        };
-        self.set_volume(level + delta);
+    pub fn adjust_volume(&mut self, direction: Direction, delta: f32) {
+        if let Some(level) = self.controls(direction).volume {
+            self.set_volume(direction, level + delta);
+        }
     }
 
-    pub fn set_volume(&mut self, value: f32) {
+    pub fn set_volume(&mut self, direction: Direction, value: f32) {
         let value = value.clamp(0.0, 1.0);
-        let Some(current) = self.controls.volume else {
+        let Some(current) = self.controls(direction).volume else {
             return;
         };
         if !value.is_finite() || value == current {
             return;
         }
+        let slot = &mut self.controls[control_index(direction)];
+        slot.volume_revision.fetch_add(1, Ordering::Relaxed);
+        slot.controls.volume = Some(value);
+        self.commit_volume(direction, value, current);
+    }
+
+    pub fn preview_volume(&mut self, direction: Direction, value: f32) {
+        if value.is_finite() {
+            let slot = &mut self.controls[control_index(direction)];
+            slot.volume_revision.fetch_add(1, Ordering::Relaxed);
+            slot.volume_previewing = true;
+            slot.controls.volume = Some(value.clamp(0.0, 1.0));
+        }
+    }
+
+    pub fn finish_drag_volume(
+        &mut self,
+        direction: Direction,
+        value: f32,
+        original: f32,
+        commit: bool,
+    ) {
+        let value = value.clamp(0.0, 1.0);
+        let slot = &mut self.controls[control_index(direction)];
+        slot.volume_previewing = false;
+        slot.volume_revision.fetch_add(1, Ordering::Relaxed);
+        if commit && value.is_finite() && value != original {
+            self.commit_volume(direction, value, original);
+        }
+    }
+
+    fn commit_volume(&mut self, direction: Direction, value: f32, original: f32) {
         if !self.live_audio {
-            self.controls.volume = Some(value);
+            self.controls[control_index(direction)].controls.volume = Some(value);
             return;
         }
-        if let Some(device) = self.visible_devices().get(self.selected) {
-            self.problem = audio::set_volume(device, value).err();
+        let Some(device) = self.controlled_device(direction).cloned() else {
+            return;
+        };
+        let uses_better_display =
+            direction == Direction::Output && audio::native_controls(&device).volume.is_none();
+        if uses_better_display {
+            let Some(handle) = self.handle.clone() else {
+                self.controls[control_index(direction)].controls.volume = Some(original);
+                return;
+            };
+            let identity = (device.id, device.uid.clone());
+            let slot = &mut self.controls[control_index(direction)];
+            let writer = slot
+                .better_display_writer
+                .get_or_insert_with(|| start_better_display_writer(handle, device, identity));
+            if writer
+                .send(BetterDisplayWrite::Volume { value, original })
+                .is_err()
+            {
+                slot.better_display_writer = None;
+                slot.better_display_volume = Some(original);
+                slot.controls.volume = Some(original);
+                self.problem = Some("BetterDisplay volume writer stopped unexpectedly".to_owned());
+            } else {
+                slot.volume_writes_pending = slot.volume_writes_pending.saturating_add(1);
+            }
+        } else {
+            self.problem = audio::set_volume(&device, value).err();
+            if self.problem.is_some() {
+                self.controls[control_index(direction)].controls.volume = Some(original);
+            }
             self.update_controls();
         }
     }
 
-    pub fn toggle_mute(&mut self) {
-        let Some(muted) = self.controls.muted else {
+    pub fn toggle_mute(&mut self, direction: Direction) {
+        let Some(muted) = self.controls(direction).muted else {
             return;
         };
         if !self.live_audio {
-            self.controls.muted = Some(!muted);
-            return;
-        }
-        if let Some(device) = self.visible_devices().get(self.selected) {
-            self.problem = audio::set_muted(device, !muted).err();
+            self.controls[control_index(direction)].controls.muted = Some(!muted);
+        } else if let Some(device) = self.controlled_device(direction).cloned() {
+            let next = !muted;
+            if direction == Direction::Output && audio::native_controls(&device).muted.is_none() {
+                let Some(handle) = self.handle.clone() else {
+                    return;
+                };
+                let identity = (device.id, device.uid.clone());
+                let slot = &mut self.controls[control_index(direction)];
+                slot.mute_revision.fetch_add(1, Ordering::Relaxed);
+                slot.controls.muted = Some(next);
+                let writer = slot
+                    .better_display_writer
+                    .get_or_insert_with(|| start_better_display_writer(handle, device, identity));
+                if writer
+                    .send(BetterDisplayWrite::Mute {
+                        muted: next,
+                        original: muted,
+                    })
+                    .is_err()
+                {
+                    slot.better_display_writer = None;
+                    slot.better_display_muted = Some(muted);
+                    slot.controls.muted = Some(muted);
+                    self.problem =
+                        Some("BetterDisplay control writer stopped unexpectedly".to_owned());
+                } else {
+                    slot.mute_writes_pending = slot.mute_writes_pending.saturating_add(1);
+                }
+            } else {
+                self.problem = audio::set_muted(&device, next).err();
+            }
             self.update_controls();
         }
     }
@@ -530,9 +914,9 @@ impl Picker {
                 tx.focus(DEVICE_LIST, true);
                 self.reveal_selected(tx);
             }
-            Key::Command('m') if !tx.key_repeat() => self.toggle_mute(),
-            Key::Command('-') => self.adjust_volume(-0.05),
-            Key::Command('=') => self.adjust_volume(0.05),
+            Key::Command('m') if !tx.key_repeat() => self.toggle_mute(Direction::Output),
+            Key::Command('-') => self.adjust_volume(Direction::Output, -0.05),
+            Key::Command('=') => self.adjust_volume(Direction::Output, 0.05),
             Key::Command('i') if !tx.key_repeat() => self.toggle_input_alert(),
             Key::Command('o') if !tx.key_repeat() => self.toggle_output_alert(),
             Key::Enter if tx.focused().is_none() || tx.focus_within(DEVICE_LIST) => {

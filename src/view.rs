@@ -1,6 +1,6 @@
 use rune::{
-    Color, Cursor, Cx, El, Key, Phase, Pick, ScrollSpec, SystemMaterial, TextStyle, Transition,
-    col, el, row, spacer, text,
+    Color, Cursor, Cx, El, Icon, Key, Phase, Pick, ScrollSpec, SystemMaterial, TextStyle,
+    Transition, col, el, icon, row, spacer, text,
 };
 
 use crate::audio::{Device, Direction};
@@ -10,7 +10,29 @@ const ROW_HEIGHT: f32 = 43.0;
 const COMPACT_ROW_HEIGHT: f32 = 34.0;
 const HEADING_HEIGHT: f32 = 24.0;
 const SECTION_GAP: f32 = 6.0;
+const CONTROLS_HEIGHT: f32 = 50.0;
 const MAX_VISIBLE_ROWS: usize = 7;
+
+const MICROPHONE: Icon = Icon {
+    name: "microphone",
+    view: 16.0,
+    body: r#"<rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="currentColor"/><path d="M3.5 7v.5a4.5 4.5 0 0 0 9 0V7M8 12v2.5M5.5 14.5h5" stroke="currentColor" stroke-linecap="round"/>"#,
+};
+const MICROPHONE_MUTED: Icon = Icon {
+    name: "microphone-muted",
+    view: 16.0,
+    body: r#"<path d="M6.5 2a2.5 2.5 0 0 1 4 2v3m-5-1.5V7a2.5 2.5 0 0 0 4 2M3.5 7v.5a4.5 4.5 0 0 0 7.6 3.3M12.5 7v.5c0 .4 0 .7-.1 1M8 12v2.5M5.5 14.5h5M2 2l12 12" stroke="currentColor" stroke-linecap="round"/>"#,
+};
+const SPEAKER: Icon = Icon {
+    name: "speaker",
+    view: 16.0,
+    body: r#"<path d="M2 6h2.5L8 3v10l-3.5-3H2zM10.5 5.5a3.5 3.5 0 0 1 0 5m2-7a6.4 6.4 0 0 1 0 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+const SPEAKER_MUTED: Icon = Icon {
+    name: "speaker-muted",
+    view: 16.0,
+    body: r#"<path d="M2 6h2.5L8 3v10l-3.5-3H2zM10.5 6l4 4m0-4-4 4" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 
 pub struct Palette {
     pub background: Color,
@@ -128,7 +150,11 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
             .center_y()
             .px(3.0)
             .gap(8.0)
-            .child(label(chevron, 14.0, 600.0, palette.accent))
+            .child(
+                el().w(9.0)
+                    .center()
+                    .child(label(chevron, 14.0, 600.0, palette.accent)),
+            )
             .child(label("Settings", 12.0, 600.0, palette.text))
             .child(spacer())
             .child(keycap("⌘,", palette)),
@@ -199,13 +225,16 @@ fn airpods_controls(picker: &Picker, device: &Device, palette: &Palette) -> El {
     col()
         .key("airpods-controls")
         .w_full()
-        .px(9.0)
+        .px(5.0)
         .py(5.0)
         .gap(3.0)
         .radius(9.0)
         .fill(palette.field)
         .border(1.0, palette.border)
-        .child(label(device.name.clone(), 11.0, 600.0, palette.secondary))
+        .child(
+            el().px(3.0)
+                .child(label(device.name.clone(), 11.0, 600.0, palette.secondary)),
+        )
         .child(switch(
             "airpods-stereo",
             "Stereo HFP",
@@ -213,7 +242,10 @@ fn airpods_controls(picker: &Picker, device: &Device, palette: &Palette) -> El {
             palette,
             Picker::toggle_stereo_hfp,
         ))
-        .child(label(status, 11.0, 500.0, palette.secondary))
+        .child(
+            el().px(3.0)
+                .child(label(status, 11.0, 500.0, palette.secondary)),
+        )
 }
 
 fn visibility_settings(picker: &Picker, palette: &Palette) -> El {
@@ -231,7 +263,11 @@ fn visibility_settings(picker: &Picker, palette: &Palette) -> El {
             .px(3.0)
             .gap(8.0)
             .center_y()
-            .child(label(chevron, 14.0, 600.0, palette.accent))
+            .child(
+                el().w(9.0)
+                    .center()
+                    .child(label(chevron, 14.0, 600.0, palette.accent)),
+            )
             .child(label("Visible devices", 12.0, 600.0, palette.text)),
     );
     if picker.visibility_open {
@@ -372,91 +408,105 @@ fn device_row(
     line
 }
 
-fn controls(picker: &Picker, palette: &Palette) -> El {
-    let mut controls = row()
-        .key("audio-controls")
-        .center_y()
-        .gap(7.0)
-        .h(28.0)
-        .child(label("Selected device", 11.0, 600.0, palette.secondary))
-        .child(spacer());
-    let level = picker.controls.volume;
-    let muted = picker.controls.muted;
-    if let Some(level) = level {
-        controls =
-            controls
-                .child(volume_slider(level, palette))
-                .child(el().w(37.0).center().child(label(
-                    format!("{:.0}%", level * 100.0),
-                    12.0,
-                    650.0,
-                    palette.text,
-                )));
+fn controls(picker: &Picker, direction: Direction, palette: &Palette) -> El {
+    let title = direction.label();
+    let name = picker
+        .controlled_device(direction)
+        .map_or("No active device", |device| device.name.as_str());
+    let available = picker.controls(direction);
+    let mut row = row().w_full().h(28.0).gap(7.0).center_y();
+    if let Some(level) = available.volume {
+        row = row
+            .child(volume_slider(
+                direction,
+                level,
+                available.muted == Some(true),
+                palette,
+            ))
+            .child(el().w(37.0).center().child(label(
+                format!("{:.0}%", level * 100.0),
+                12.0,
+                650.0,
+                palette.text,
+            )));
+    } else {
+        row = row.child(label("No volume control", 11.0, 500.0, palette.secondary));
     }
-    if let Some(muted) = muted {
-        controls = controls.child(small_button(
-            "mute",
-            if muted { "Unmute" } else { "Mute" },
-            if muted {
-                "Unmute selected device"
-            } else {
-                "Mute selected device"
-            },
-            palette,
-            Picker::toggle_mute,
-        ));
+    row = row.child(spacer());
+    if let Some(muted) = available.muted {
+        row = row.child(mute_button(direction, muted, palette));
     }
-    if level.is_none() && muted.is_none() {
-        controls = controls.child(label(
-            "No volume or mute controls",
-            11.0,
-            500.0,
-            palette.secondary,
-        ));
-    }
-    controls
+    col()
+        .key(format!("controls-{title}"))
+        .w_full()
+        .h(CONTROLS_HEIGHT)
+        .pt(5.0)
+        .gap(2.0)
+        .child(
+            rune::row()
+                .w_full()
+                .gap(9.0)
+                .center_y()
+                .child(label(title, 12.0, 650.0, palette.text))
+                .child(
+                    label(name, 11.0, 500.0, palette.secondary)
+                        .grow(1.0)
+                        .shrink(),
+                ),
+        )
+        .child(row)
 }
 
-fn volume_slider(level: f32, palette: &Palette) -> El {
-    const WIDTH: f32 = 104.0;
+fn volume_slider(direction: Direction, level: f32, muted: bool, palette: &Palette) -> El {
+    const WIDTH: f32 = 207.0;
     const HEIGHT: f32 = 26.0;
     const KNOB: f32 = 14.0;
     const TRACK: f32 = 4.0;
     let travel = WIDTH - KNOB;
     let position = level * travel;
     let track_y = (HEIGHT - TRACK) / 2.0;
-    el().key("volume-slider")
+    el().key(format!("volume-slider-{}", direction.label()))
         .role("slider")
-        .label("Volume")
+        .label(match direction {
+            Direction::Input => "Input gain",
+            Direction::Output => "Output volume",
+        })
         .focusable(true)
         .range_value(f64::from(level), 0.0, 1.0)
         .range_step(0.05)
         .a11y_value(format!("{:.0}%", level * 100.0))
-        .on_set_value(|picker: &mut Picker, value, _| picker.set_volume(value as f32))
-        .on_step(|picker: &mut Picker, steps, _| picker.adjust_volume(steps as f32 * 0.05))
-        .on_key(|picker: &mut Picker, event, _| {
+        .on_set_value(move |picker: &mut Picker, value, _| {
+            picker.set_volume(direction, value as f32)
+        })
+        .on_step(move |picker: &mut Picker, steps, _| {
+            picker.adjust_volume(direction, steps as f32 * 0.05)
+        })
+        .on_key(move |picker: &mut Picker, event, _| {
             if event.mods.cmd || event.mods.ctrl || event.mods.alt {
                 return false;
             }
             match event.key {
-                Key::Left | Key::Down => picker.adjust_volume(-0.05),
-                Key::Right | Key::Up => picker.adjust_volume(0.05),
-                Key::Home => picker.set_volume(0.0),
-                Key::End => picker.set_volume(1.0),
+                Key::Left | Key::Down => picker.adjust_volume(direction, -0.05),
+                Key::Right | Key::Up => picker.adjust_volume(direction, 0.05),
+                Key::Home => picker.set_volume(direction, 0.0),
+                Key::End => picker.set_volume(direction, 1.0),
                 _ => return false,
             }
             true
         })
         .on_drag(move |picker: &mut Picker, drag, tx| {
             if drag.phase == Phase::Down {
-                drag.data = picker.controls.volume.unwrap_or(level);
+                drag.data = picker.controls(direction).volume.unwrap_or(level);
             }
             let value = if drag.cancelled() {
                 drag.data
             } else {
                 (drag.x - KNOB / 2.0) / travel
             };
-            picker.set_volume(value);
+            picker.preview_volume(direction, value);
+            if drag.phase == Phase::Up {
+                picker.finish_drag_volume(direction, value, drag.data, !drag.cancelled());
+            }
             tx.instant();
         })
         .size(WIDTH, HEIGHT)
@@ -471,7 +521,11 @@ fn volume_slider(level: f32, palette: &Palette) -> El {
             el().size(position + KNOB / 2.0, TRACK)
                 .absolute(0.0, track_y)
                 .radius(TRACK / 2.0)
-                .fill(palette.accent)
+                .fill(if muted {
+                    palette.secondary
+                } else {
+                    palette.accent
+                })
                 .a11y_hidden(),
         )
         .child(
@@ -483,25 +537,28 @@ fn volume_slider(level: f32, palette: &Palette) -> El {
         )
 }
 
-fn small_button(
-    key: &str,
-    title: &str,
-    description: &str,
-    palette: &Palette,
-    action: fn(&mut Picker),
-) -> El {
-    el().key(key)
+fn mute_button(direction: Direction, muted: bool, palette: &Palette) -> El {
+    let glyph = match (direction, muted) {
+        (Direction::Input, false) => &MICROPHONE,
+        (Direction::Input, true) => &MICROPHONE_MUTED,
+        (Direction::Output, false) => &SPEAKER,
+        (Direction::Output, true) => &SPEAKER_MUTED,
+    };
+    let action = if muted { "Unmute" } else { "Mute" };
+    let title = direction.label();
+    let description = format!("{action} {title}");
+    el().key(format!("mute-{title}"))
         .role("button")
-        .label(description)
+        .label(&description)
+        .help(description)
         .focusable(true)
-        .on_press(action)
-        .h(26.0)
-        .px(9.0)
+        .on_press(move |picker: &mut Picker| picker.toggle_mute(direction))
+        .size(28.0, 26.0)
         .center()
         .radius(7.0)
         .fill(palette.field)
         .border(1.0, palette.border)
-        .child(label(title, 12.0, 650.0, palette.text))
+        .child(icon(glyph, 16.0).color(palette.text).a11y_hidden())
 }
 
 fn device_section(
@@ -541,7 +598,11 @@ fn device_section(
                 .child(label("No devices", 13.0, 500.0, palette.secondary)),
         );
     }
-    section
+    if devices.is_empty() {
+        section
+    } else {
+        section.child(controls(picker, direction, palette))
+    }
 }
 
 pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
@@ -552,8 +613,14 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
         .filter(|device| device.direction == Direction::Output)
         .count();
     let rows = outputs.max(1) + (devices.len() - outputs).max(1);
-    let height = 2.0 * HEADING_HEIGHT
-        + SECTION_GAP
+    let controls_height = if devices.is_empty() {
+        0.0
+    } else {
+        2.0 * CONTROLS_HEIGHT
+    };
+    let height = 2.0 * (HEADING_HEIGHT + SECTION_GAP)
+        + 1.0
+        + controls_height
         + rows.min(MAX_VISIBLE_ROWS) as f32 * device_row_height(picker);
 
     let mut panel = col()
@@ -588,18 +655,16 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
                     col()
                         .w_full()
                         .gap(SECTION_GAP)
+                        .child(device_section(picker, &devices, Direction::Input, &palette))
+                        .child(el().w_full().h(1.0).fill(palette.border))
                         .child(device_section(
                             picker,
                             &devices,
                             Direction::Output,
                             &palette,
-                        ))
-                        .child(device_section(picker, &devices, Direction::Input, &palette)),
+                        )),
                 ),
         );
-    if !devices.is_empty() {
-        panel = panel.child(controls(picker, &palette));
-    }
     if let Some(message) = &picker.problem {
         panel = panel.child(label(message.clone(), 11.0, 600.0, palette.warning));
     }

@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub mod airpods;
+mod better_display;
 
 type AudioObjectId = u32;
 type AudioObjectPropertySelector = u32;
@@ -176,7 +177,7 @@ pub struct ActiveRoute {
     pub direction: Direction,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Controls {
     pub volume: Option<f32>,
     pub muted: Option<bool>,
@@ -233,6 +234,23 @@ impl Drop for Watcher {
 
 pub fn watch(on_change: impl Fn() + Send + Sync + 'static) -> Result<Watcher, String> {
     watch_properties(SYSTEM_OBJECT, PROPERTY_ADDRESSES, on_change)
+}
+
+pub fn watch_controls(
+    device: &Device,
+    available: Controls,
+    on_change: impl Fn() + Send + Sync + 'static,
+) -> Result<Watcher, String> {
+    let scope = device.direction.scope();
+    let addresses = [
+        available
+            .volume
+            .map(|_| property_address(PROPERTY_VOLUME_SCALAR, scope)),
+        available
+            .muted
+            .map(|_| property_address(PROPERTY_MUTE, scope)),
+    ];
+    watch_properties(device.id, addresses.into_iter().flatten(), on_change)
 }
 
 fn watch_properties(
@@ -409,6 +427,18 @@ pub fn active_routes(input: bool, output: bool) -> Result<Vec<ActiveRoute>, Stri
 }
 
 pub fn controls(device: &Device) -> Controls {
+    let mut controls = native_controls(device);
+    if device.direction == Direction::Output
+        && (controls.volume.is_none() || controls.muted.is_none())
+        && let Some(better_display) = better_display_controls(device)
+    {
+        controls.volume = controls.volume.or(better_display.volume);
+        controls.muted = controls.muted.or(better_display.muted);
+    }
+    controls
+}
+
+pub fn native_controls(device: &Device) -> Controls {
     if !device_is_current(device) {
         return Controls {
             volume: None,
@@ -438,21 +468,39 @@ pub fn set_volume(device: &Device, value: f32) -> Result<(), String> {
     ensure_current_device(device)?;
 
     let address = property_address(PROPERTY_VOLUME_SCALAR, device.direction.scope());
-    if !property_is_settable(device.id, &address)? {
-        return Err(format!("{} volume control cannot be changed", device.name));
+    match property_is_settable(device.id, &address) {
+        Ok(true) => set_property_value(device.id, &address, &value),
+        Ok(false) | Err(_) if device.direction == Direction::Output => {
+            better_display::set_volume(device, value)
+        }
+        Ok(false) => Err(format!("{} volume control cannot be changed", device.name)),
+        Err(error) => Err(error),
     }
-    set_property_value(device.id, &address, &value)
+}
+
+pub fn better_display_controls(device: &Device) -> Option<Controls> {
+    if device_is_current(device) {
+        better_display::controls(device)
+    } else {
+        None
+    }
 }
 
 pub fn set_muted(device: &Device, muted: bool) -> Result<(), String> {
     ensure_current_device(device)?;
 
     let address = property_address(PROPERTY_MUTE, device.direction.scope());
-    if !property_is_settable(device.id, &address)? {
-        return Err(format!("{} mute control cannot be changed", device.name));
+    match property_is_settable(device.id, &address) {
+        Ok(true) => {
+            let value = u32::from(muted);
+            set_property_value(device.id, &address, &value)
+        }
+        Ok(false) | Err(_) if device.direction == Direction::Output => {
+            better_display::set_muted(device, muted)
+        }
+        Ok(false) => Err(format!("{} mute control cannot be changed", device.name)),
+        Err(error) => Err(error),
     }
-    let value = u32::from(muted);
-    set_property_value(device.id, &address, &value)
 }
 
 pub fn select(device: &Device) -> Result<(), String> {

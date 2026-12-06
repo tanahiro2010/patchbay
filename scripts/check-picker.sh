@@ -1,4 +1,5 @@
-#!/usr/bin/env bash
+#!/usr/bin/env nix
+#! nix shell --inputs-from .. nixpkgs#bash nixpkgs#jq --command bash
 set -euo pipefail
 
 picker=(cargo run --locked --)
@@ -13,9 +14,13 @@ trap 'rm -rf "$scratch"' EXIT
 jq -e '
   (.elements[] | select(.key == "device-Output-AirPods Pro").rect) as $output |
   (.elements[] | select(.key == "device-Input-MacBook Pro Microphone").rect) as $input |
+  (.elements[] | select(.key == "controls-Input").rect) as $input_controls |
+  (.elements[] | select(.key == "controls-Output").rect) as $output_controls |
   $output[0] == $input[0] and
   $output[2] == $input[2] and
-  $output[1] + $output[3] <= $input[1]
+  $input[1] + $input[3] <= $input_controls[1] and
+  $input_controls[1] + $input_controls[3] <= $output[1] and
+  $output[1] + $output[3] <= $output_controls[1]
 ' "$scratch/sections.json"
 
 cat > "$scratch/airpods.json" <<'JSON'
@@ -139,19 +144,22 @@ jq -e '
 
 cat > "$scratch/volume.json" <<'JSON'
 {"events": [
-  {"t": 0.10, "type": "drag", "key": "volume-slider", "dx": 22, "dur": 0.20},
+  {"t": 0.10, "type": "drag", "key": "volume-slider-Output", "dx": 46, "dur": 0.20},
   {"t": 0.50, "type": "key", "name": "ArrowLeft"},
-  {"t": 0.70, "type": "key", "name": "m", "cmd": true}
+  {"t": 0.70, "type": "key", "name": "m", "cmd": true},
+  {"t": 0.95, "type": "drag", "key": "volume-slider-Input", "dx": -40, "dur": 0.20}
 ]}
 JSON
 
-"${picker[@]}" --window picker --script "$scratch/volume.json" --at 0.90 \
+"${picker[@]}" --window picker --script "$scratch/volume.json" --at 1.30 --size 360x650 \
   --tree "$scratch/volume-result.json" --tree-at 0.40
 
-jq -e 'any(.elements[]; .key == "volume-slider" and .role == "slider") and
+jq -e 'any(.elements[]; .key == "volume-slider-Output" and .role == "slider") and
+       any(.elements[]; .key == "volume-slider-Input" and .role == "slider") and
        any(.elements[]; .text == "74%")' "$scratch/volume-result.0.json"
 jq -e 'any(.elements[]; .text == "69%") and
-       any(.elements[]; .key == "mute" and .label == "Unmute selected device")' "$scratch/volume-result.json"
+       any(.elements[]; .text == "29%") and
+       any(.elements[]; .key == "mute-Output" and .label == "Unmute Output")' "$scratch/volume-result.json"
 
 "${picker[@]}" --window activity --tree "$scratch/activity.json" --snap "$scratch/activity.png"
 jq -e '

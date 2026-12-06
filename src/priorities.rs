@@ -216,8 +216,8 @@ fn ranks(order: &[String]) -> HashMap<&str, usize> {
 
 fn direction_rank(direction: Direction) -> u8 {
     match direction {
-        Direction::Output => 0,
-        Direction::Input => 1,
+        Direction::Input => 0,
+        Direction::Output => 1,
     }
 }
 
@@ -294,12 +294,12 @@ mod tests {
         assert_eq!(
             ordered,
             [
-                "output-second",
-                "output-first",
-                "output-unranked",
                 "input-first",
                 "input-a",
                 "input-z",
+                "output-second",
+                "output-first",
+                "output-unranked",
             ]
         );
     }
