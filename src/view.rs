@@ -4,7 +4,7 @@ use rune::{
 };
 
 use crate::audio::{Device, Direction};
-use crate::picker::{DEVICE_LIST, Picker, SHORTCUT_CONTROL, device_key};
+use crate::picker::{DEVICE_LIST, Picker, device_key};
 
 const ROW_HEIGHT: f32 = 43.0;
 const HEADING_HEIGHT: f32 = 24.0;
@@ -139,30 +139,6 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
                 .w_full()
                 .px(5.0)
                 .transition(Transition::offset(0.0, -6.0).combined(Transition::opacity()))
-                .child(
-                    row()
-                        .h(30.0)
-                        .px(3.0)
-                        .gap(6.0)
-                        .center_y()
-                        .child(label("Open shortcut", 12.0, 500.0, palette.text))
-                        .child(spacer())
-                        .child(
-                            el().key(SHORTCUT_CONTROL)
-                                .role("button")
-                                .label("Change open shortcut")
-                                .focusable(true)
-                                .on_press_tx(Picker::begin_recording_shortcut)
-                                .child(keycap(
-                                    &if picker.recording_shortcut {
-                                        "Press a shortcut…".to_owned()
-                                    } else {
-                                        picker.shortcut_label()
-                                    },
-                                    palette,
-                                )),
-                        ),
-                )
                 .child(switch(
                     "automatic",
                     "Auto-switch by priority",
@@ -432,9 +408,7 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
                 .gap(10.0)
                 .center_y()
                 .child(waveform(palette.accent))
-                .child(label(crate::TITLE, 18.0, 650.0, palette.text))
-                .child(spacer())
-                .child(keycap(&picker.shortcut_label(), &palette)),
+                .child(label(crate::TITLE, 18.0, 650.0, palette.text)),
         )
         .child(
             row()
@@ -467,10 +441,7 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
     if !results.is_empty() {
         panel = panel.child(controls(picker, &palette));
     }
-    for message in [&picker.problem, &picker.shortcut_problem]
-        .into_iter()
-        .flatten()
-    {
+    if let Some(message) = &picker.problem {
         panel = panel.child(label(message.clone(), 11.0, 600.0, palette.warning));
     }
     panel
@@ -497,6 +468,5 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
                         .child(keycap("Esc", &palette)),
                 ),
         )
-        .on_key_preview(Picker::record_shortcut)
         .on_key(Picker::key)
 }

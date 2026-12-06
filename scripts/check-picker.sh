@@ -15,15 +15,12 @@ jq -e '
 
 cat > "$scratch/keys.json" <<'JSON'
 {"events": [
-  {"t": 0.10, "type": "shortcut", "chord": "ctrl+alt+shift+space"},
   {"t": 0.35, "type": "type", "text": "pro output"},
   {"t": 0.70, "type": "key", "name": "ArrowDown"},
   {"t": 0.90, "type": "key", "name": "ArrowUp", "cmd": true},
   {"t": 1.10, "type": "key", "name": "Enter"},
   {"t": 1.30, "type": "key", "name": ",", "cmd": true},
-  {"t": 1.55, "type": "key", "name": "i", "cmd": true},
-  {"t": 1.85, "type": "tap", "key": "record-shortcut"},
-  {"t": 2.10, "type": "key", "name": "k", "code": "k", "ctrl": true, "alt": true}
+  {"t": 1.55, "type": "key", "name": "i", "cmd": true}
 ]}
 JSON
 
@@ -37,7 +34,6 @@ jq -e '
   ($outputs[1].label | endswith(", current") | not) and
   ([.elements[] | select(.key != null and (.key | startswith("device-Input-")))] | length == 0) and
   any(.elements[]; .key == "settings-options") and
-  any(.elements[]; .text == "⌃⌥K") and
   any(.accessibility | .. | objects; .name == "Microphone activity" and (.states | index("unchecked") != null))
 ' "$scratch/picker.json"
 

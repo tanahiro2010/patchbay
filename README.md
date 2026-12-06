@@ -6,7 +6,7 @@ A keyboard-first macOS menu bar app for switching audio devices and seeing which
 
 ## Switch and adjust
 
-Click the menu bar icon to open the picker beneath it. The default keyboard shortcut is **Control–Option–Shift–Space**. To change it, expand **Settings**, select **Open shortcut**, then press the new key combination. Speakers, headphones and other outputs are listed above microphones. Type a device name or a term such as `input` or `output` to filter both lists.
+Click the menu bar icon to open the picker beneath it. Speakers, headphones and other outputs are listed above microphones. Type a device name or a term such as `input` or `output` to filter both lists.
 
 | Keys | Action |
 | --- | --- |

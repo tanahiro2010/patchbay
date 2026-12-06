@@ -7,15 +7,12 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub const DEFAULT_SHORTCUT: &str = "ctrl+alt+shift+space";
-
 static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Priorities {
     pub automatic: bool,
-    pub shortcut: String,
     #[serde(default = "default_notify_input")]
     pub notify_input: bool,
     pub notify_output: bool,
@@ -29,7 +26,6 @@ impl Default for Priorities {
     fn default() -> Self {
         Self {
             automatic: false,
-            shortcut: DEFAULT_SHORTCUT.to_owned(),
             notify_input: true,
             notify_output: false,
             notify_camera: false,

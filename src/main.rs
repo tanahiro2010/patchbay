@@ -64,7 +64,6 @@ fn main() {
     );
 
     if rune::tooling::is_headless() {
-        let picker = picker.global_shortcut(priorities::DEFAULT_SHORTCUT, Picker::toggle);
         let popup = popup.init(activity::Popup::preview);
         rune::run_windows(|_| -> [AnyWindowSpec; 2] {
             [
