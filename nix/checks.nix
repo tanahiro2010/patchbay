@@ -13,6 +13,7 @@
         cargoArtifacts
         dependencyArtifacts
         hardwareArgs
+        layerArtifacts
         ;
       withHardware =
         check: args: cacheArgs:
@@ -80,7 +81,7 @@
             craneLib
             commonArgs
             pkgs
-            cargoArtifacts
+            layerArtifacts
             dependencyArtifacts
             ;
         };

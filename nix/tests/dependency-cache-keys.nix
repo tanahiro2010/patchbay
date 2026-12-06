@@ -2,7 +2,7 @@
   craneLib,
   commonArgs,
   pkgs,
-  cargoArtifacts,
+  layerArtifacts,
   dependencyArtifacts,
 }:
 let
@@ -25,11 +25,14 @@ let
   versionBump = artifactsWith { version = "999.0.0"; };
   viewChange = without ../../src/view.rs;
   displayChange = without ../../crates/display/src/modes.rs;
+  allLayers =
+    predicate:
+    lib.all (name: predicate name layerArtifacts.${name}) (builtins.attrNames layerArtifacts);
 in
 assert dependencyArtifacts.drvPath == versionBump.dependencyArtifacts.drvPath;
-assert cargoArtifacts.drvPath == versionBump.cargoArtifacts.drvPath;
+assert allLayers (name: layer: layer.drvPath == versionBump.layerArtifacts.${name}.drvPath);
 assert dependencyArtifacts.drvPath == viewChange.dependencyArtifacts.drvPath;
-assert cargoArtifacts.drvPath == viewChange.cargoArtifacts.drvPath;
+assert allLayers (name: layer: layer.drvPath == viewChange.layerArtifacts.${name}.drvPath);
 assert dependencyArtifacts.drvPath == displayChange.dependencyArtifacts.drvPath;
-assert cargoArtifacts.drvPath != displayChange.cargoArtifacts.drvPath;
+assert allLayers (name: layer: layer.drvPath != displayChange.layerArtifacts.${name}.drvPath);
 pkgs.runCommand "device-switcher-dependency-cache-keys" { } "touch $out"

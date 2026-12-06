@@ -38,45 +38,68 @@ let
       ]
       || craneLib.filters.cargoTomlDefault path;
   };
+  layers = [
+    {
+      name = "hardware";
+      crates = [
+        "audio"
+        "display"
+      ];
+    }
+  ];
   sourceFor =
-    files:
+    crates: extraFiles:
     let
       realSource = lib.fileset.toSource {
         root = ../.;
         fileset = lib.fileset.intersection (lib.fileset.fromSource commonArgs.src) (
-          lib.fileset.unions files
+          lib.fileset.unions ((map (name: ../crates/${name}) crates) ++ extraFiles)
         );
       };
     in
     runCommand "source" { } ''
       cp -R ${layerDummySrc} "$out"
       chmod -R u+w "$out"
+      ${lib.concatMapStringsSep "\n" (name: ''rm -rf "$out/crates/${name}"'') crates}
       cp -R ${realSource}/. "$out"
     '';
-  hardwareCrates = [
-    ../crates/audio
-    ../crates/display
-  ];
-  hardwareArgs = artifactArgs // {
-    pname = "device-switcher-hardware";
-    src = sourceFor hardwareCrates;
-    cargoArtifacts = dependencyArtifacts;
-    doInstallCargoArtifacts = true;
-  };
-  cargoArtifacts = craneLib.mkCargoDerivation (
-    hardwareArgs
-    // {
-      # Building the app target unifies dependency features exactly as in the final binary.
-      buildPhaseCargoCommand = appBuild;
-    }
-  );
+  chain =
+    lib.foldl'
+      (
+        previous: layer:
+        let
+          crates = previous.crates ++ layer.crates;
+          args = artifactArgs // {
+            pname = "device-switcher-${layer.name}";
+            src = sourceFor crates [ ];
+            cargoArtifacts = previous.cargoArtifacts;
+            doInstallCargoArtifacts = true;
+          };
+          cargoArtifacts = craneLib.mkCargoDerivation (
+            args
+            // {
+              # Building the app target unifies dependency features exactly as in the final binary.
+              buildPhaseCargoCommand = appBuild;
+            }
+          );
+        in
+        {
+          inherit args cargoArtifacts crates;
+          layerArtifacts = previous.layerArtifacts // {
+            ${layer.name} = cargoArtifacts;
+          };
+        }
+      )
+      {
+        crates = [ ];
+        cargoArtifacts = dependencyArtifacts;
+        layerArtifacts = { };
+      }
+      layers;
 in
 {
-  clippySrc = sourceFor (hardwareCrates ++ [ ../clippy.toml ]);
-  inherit
-    cargoArtifacts
-    cargoExtraArgs
-    dependencyArtifacts
-    hardwareArgs
-    ;
+  clippySrc = sourceFor chain.crates [ ../clippy.toml ];
+  hardwareArgs = chain.args;
+  inherit (chain) cargoArtifacts layerArtifacts;
+  inherit cargoExtraArgs dependencyArtifacts;
 }
