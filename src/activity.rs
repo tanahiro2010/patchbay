@@ -8,12 +8,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rune::{AppHandle, Cx, El, SystemMaterial, Transition, Tray, col, el, row};
+use rune::{AppHandle, Cx, El, Transition, Tray, col, el};
 
 use crate::audio::airpods::{Status, StereoHfp};
 use crate::audio::{self, ActiveRoute, Direction};
 use crate::picker::Picker;
-use crate::view::{Palette, label, waveform};
+use crate::view::{Palette, activity_disc, glass, label};
 
 pub const WIDTH: f32 = 310.0;
 pub const MIC_ALERT: u8 = 1;
@@ -59,36 +59,39 @@ impl Popup {
 }
 
 pub fn view(popup: &Popup, cx: &mut Cx<Popup>) -> El {
-    let palette = Palette::new(cx);
-    let mut content = col()
+    let palette = Palette::new(cx, None);
+    let card = col()
         .key(format!("activity-card-{}", popup.sequence))
         .w_full()
         .gap(10.0)
-        .padding(12.0)
-        .fill(palette.background)
-        .radius(16.0)
-        .system_material(SystemMaterial::Glass)
-        .border(1.0, palette.border)
-        .transition(Transition::offset(0.0, -12.0).combined(Transition::opacity()));
-    for (title, devices) in [
-        ("MICROPHONE IN USE", &popup.input),
-        ("AUDIO OUTPUT IN USE", &popup.output),
+        .padding(12.0);
+    let card = if cx.system_reduced_motion() {
+        card
+    } else {
+        card.transition(Transition::offset(0.0, -12.0).combined(Transition::opacity()))
+    };
+    let mut content = glass(card, 16.0, &palette);
+    for (title, devices, direction) in [
+        ("Microphone in use", &popup.input, Direction::Input),
+        ("Audio output in use", &popup.output, Direction::Output),
     ] {
         if devices.is_empty() {
             continue;
         }
         content = content.child(
-            row()
-                .gap(10.0)
-                .center_y()
-                .child(waveform(palette.accent))
+            col()
+                .gap(3.0)
+                .child(label(title, 11.0, 600.0, palette.secondary))
                 .child(
-                    col()
-                        .gap(3.0)
-                        .grow(1.0)
-                        .shrink()
-                        .child(label(title, 10.0, 700.0, palette.accent))
-                        .child(label(devices.clone(), 14.0, 650.0, palette.text)),
+                    rune::row()
+                        .gap(8.0)
+                        .center_y()
+                        .child(activity_disc(direction, &palette))
+                        .child(
+                            label(devices.clone(), 14.0, 600.0, palette.label)
+                                .grow(1.0)
+                                .shrink(),
+                        ),
                 ),
         );
     }

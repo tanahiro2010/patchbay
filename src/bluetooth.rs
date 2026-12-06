@@ -31,7 +31,7 @@ impl Request {
 pub enum Status<'a> {
     Idle,
     Pending(Action),
-    Failed(&'a str),
+    Failed(Action, &'a str),
 }
 
 struct Operation {
@@ -109,12 +109,19 @@ impl Connections {
             return Status::Pending(operation.request.action);
         };
         match operation.request.action {
-            Action::Connect(direction) if !device.available && device.direction == direction => {
-                Status::Failed(error)
+            Action::Connect(_) if !device.available => {
+                Status::Failed(operation.request.action, error)
             }
-            Action::Disconnect if device.available => Status::Failed(error),
+            Action::Disconnect if device.available => {
+                Status::Failed(operation.request.action, error)
+            }
             _ => Status::Idle,
         }
+    }
+
+    pub fn clear_failures(&mut self) {
+        self.operations
+            .retain(|_, operation| operation.error.is_none());
     }
 }
 
@@ -158,7 +165,7 @@ mod tests {
         assert!(connections.fail(ADDRESS, next, next.timeout()));
         assert!(matches!(
             connections.status(&route(Direction::Output, true)),
-            Status::Failed(_)
+            Status::Failed(Action::Disconnect, _)
         ));
         assert!(!connections.observe(&[route(Direction::Input, true)]));
         assert!(connections.observe(&[]));
@@ -198,11 +205,11 @@ mod tests {
         assert!(connections.fail(ADDRESS, request, request.timeout()));
         assert!(matches!(
             connections.status(&route(Direction::Input, false)),
-            Status::Failed(_)
+            Status::Failed(Action::Connect(Direction::Input), _)
         ));
         assert!(matches!(
             connections.status(&route(Direction::Output, false)),
-            Status::Idle
+            Status::Failed(Action::Connect(Direction::Input), _)
         ));
         assert!(
             connections

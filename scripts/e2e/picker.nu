@@ -1,42 +1,152 @@
 use ./driver.nu [ad poll evidence]
 use ../e2e-state.nu [has-match has-text]
 
+const RADIO = 'radiobutton'
+const MIC = 'MacBook Pro Microphone Input'
+const AIRPODS = 'AirPods Pro Output'
+const SPEAKERS = 'MacBook Pro Speakers Output'
+const STUDIO = 'Studio Display Output'
+const SONY = 'Sony Headphones Output'
+
 export def audio [context: record] {
-    let out = $context.out
-    let app = $context.bundle_id
-    for device in [
-        'MacBook Pro Microphone Input, current'
-        'USB Audio Interface Input'
-        'AirPods Pro Output, current'
-        'Studio Display Output'
-    ] {
-        poll $out $device {|reply| has-match $reply } find --app $app --role button --name $device --exact --first | ignore
-    }
+    route $context initial-mic $MIC true
+    route $context initial-airpods $AIRPODS true
+    route $context initial-studio $STUDIO false
 
     click $context airpods-stereo switch 'Stereo HFP'
-    poll $out stereo-enabled {|reply| has-match $reply } find --app $app --role switch --name 'Stereo HFP' --exact --state checked --first | ignore
+    poll $context.out stereo-enabled {|reply| has-match $reply } find --app $context.bundle_id --role switch --name 'Stereo HFP' --exact --state checked --first | ignore
     evidence $context airpods-controls
 
-    click $context select-speakers button 'MacBook Pro Speakers Output'
-    poll $out selected-speakers {|reply| $reply.ok and $reply.data?.match? == null } find --app $app --role switch --name 'Stereo HFP' --exact --first | ignore
-    poll $out current-airpods-after-selection {|reply| has-match $reply } find --app $app --role button --name 'AirPods Pro Output, current' --exact --first | ignore
+    click $context select-speakers $RADIO $SPEAKERS
+    poll $context.out selected-speakers {|reply| has-match $reply } find --app $context.bundle_id --role $RADIO --name $SPEAKERS --state focused --state 'checked=false' --exact --first | ignore
+    route $context airpods-after-selection $AIRPODS true
+    target $context stereo-after-selection switch 'Stereo HFP' | ignore
     evidence $context selected-speakers
+
+    press $context manual-switch return
+    route $context speakers-after-return $SPEAKERS true
+    press $context manual-external-switch f8
+    route $context studio-external-default $STUDIO true
+    press $context automatic-on cmd+t
+    press $context priority-external-switch f8
+    route $context restored-priority $AIRPODS true
+    route $context studio-after-priority $STUDIO false
+    evidence $context restored-priority
+    press $context automatic-off cmd+t
+
+    press $context closed-lid f9
+    present $context lid-status 'Lid closed'
+    evidence $context lid-closed
+    press $context open-lid f9
+}
+
+export def bluetooth [context: record] {
+    let sony = target $context sony-disconnected $RADIO $SONY
+    action $context connect-double-click --headed double-click $sony
+    present $context pending-double-click 'Connecting…'
+    evidence $context connecting-double-click
+    absent $context connected-double-click 'Connecting…'
+    route $context airpods-after-double-click $AIRPODS true
+    poll $context.out selection-after-double-click {|reply| has-match $reply } find --app $context.bundle_id --role $RADIO --name $SPEAKERS --state focused --exact --first | ignore
+    evidence $context connected-double-click
+
+    let sony = target $context sony-connected $RADIO $SONY
+    action $context open-gated-menu --headed right-click $sony
+    menu-item $context gated-menu-open 'Move Up' | ignore
+    poll $context.out disconnect-hidden {|reply| $reply.ok and (not (has-match $reply)) } find --app $context.bundle_id --surface menu --name Disconnect --exact --first | ignore
+    action $context close-gated-menu --headed press escape
+
+    click $context open-bluetooth-settings button Settings
+    click $context enable-disconnection switch 'Bluetooth disconnection'
+    click $context close-bluetooth-settings button Settings
+    let sony = target $context sony-disconnectable $RADIO $SONY
+    action $context open-disconnect-menu --headed right-click $sony
+    let disconnect = menu-item $context disconnect-visible Disconnect
+    action $context disconnect click $disconnect
+    present $context pending-disconnection 'Disconnecting…'
+    absent $context disconnected 'Disconnecting…'
+    evidence $context disconnected
+
+    click $context select-disconnected-sony $RADIO $SONY
+    press $context connect-return return
+    present $context pending-return 'Connecting…'
+    evidence $context connecting-return
+    absent $context connected-return 'Connecting…'
+    route $context airpods-after-return $AIRPODS true
+    poll $context.out selection-after-return {|reply| has-match $reply } find --app $context.bundle_id --role $RADIO --name $SONY --state focused --state 'checked=false' --exact --first | ignore
+    press $context select-connected-sony return
+    route $context sony-after-switch $SONY true
+    evidence $context connected-return
+}
+
+export def shortcuts [context: record] {
+    poll $context.out title-removed {|reply| $reply.ok and (not (has-match $reply)) } find --app $context.bundle_id --role statictext --name 'Device Switcher' --exact --first | ignore
+    absent $context footer-removed '⌘J/K'
+    absent $context hints-initially-hidden '⌘− ⌘='
+    # The fixture sends modifier changes through Rune's hook without holding a global key.
+    press $context hold-command f10
+    present $context volume-shortcuts '⌘− ⌘='
+    evidence $context shortcuts-held
+    press $context release-command f11
+    absent $context hints-hidden-after-release '⌘− ⌘='
 }
 
 export def settings [context: record] {
     click $context open-settings button Settings
-    poll $context.out automatic-switch-option {|reply| has-match $reply } find --app $context.bundle_id --role switch --name 'Auto-switch by priority' --exact --first | ignore
-    poll $context.out version-label {|reply| has-text $reply $context.version_label } find --app $context.bundle_id --role statictext --name $context.version_label --exact --first | ignore
+    target $context automatic-switch-option switch 'Auto-switch by priority' | ignore
+    present $context version-label $context.version_label
+    click $context open-shortcut-reference button 'Keyboard Shortcuts'
+    present $context reorder-reference '⌘J ⌘K'
     evidence $context settings-version
+}
+
+def route [
+    context: record
+    step: string
+    name: string
+    checked: bool
+] {
+    poll $context.out $step {|reply| has-match $reply } find --app $context.bundle_id --role $RADIO --name $name --state $'checked=($checked)' --exact --first | ignore
+}
+
+def present [context: record, step: string, text: string] {
+    poll $context.out $step {|reply| has-text $reply $text } find --app $context.bundle_id --role statictext --name $text --exact --first | ignore
+}
+
+def absent [context: record, step: string, text: string] {
+    poll $context.out $step {|reply| $reply.ok and (not (has-match $reply)) } find --app $context.bundle_id --role statictext --name $text --exact --first | ignore
+}
+
+def menu-item [context: record, step: string, name: string]: nothing -> string {
+    let result = poll $context.out $step {|reply| $reply.ok and $reply.data?.match?.ref_id? != null } find --app $context.bundle_id --surface menu --name $name --exact --first
+    $result.data.match.ref_id
+}
+
+def target [
+    context: record
+    step: string
+    role: string
+    name: string
+]: nothing -> string {
+    let result = poll $context.out $step {|reply| $reply.ok and $reply.data?.match?.ref_id? != null } find --app $context.bundle_id --role $role --name $name --exact --first
+    $result.data.match.ref_id
 }
 
 def click [
     context: record
-    action: string
+    step: string
     role: string
     name: string
 ] {
-    let target = poll $context.out $'($action)-target' {|reply| $reply.ok and $reply.data?.match?.ref_id? != null } find --app $context.bundle_id --role $role --name $name --exact --first
-    let clicked = ad $context.out $action click $target.data.match.ref_id
-    if not $clicked.ok { error make {msg: $'Could not click ($name): ($clicked.error? | to json --raw)'} }
+    let ref = target $context $'($step)-target' $role $name
+    action $context $step click $ref
+}
+
+def press [context: record, step: string, key: string] {
+    action $context $step --headed press --app $context.bundle_id $key
+}
+
+def --wrapped action [context: record, step: string, ...args: string] {
+    let reply = ad $context.out $step ...$args
+    if not $reply.ok { error make {msg: $'Action ($step) failed: ($reply.error? | to json --raw)'} }
 }

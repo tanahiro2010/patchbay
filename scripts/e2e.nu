@@ -55,6 +55,8 @@ def run-picker [app: path, context: record] {
     let failure = try {
         wait-for $context.executable true
         picker audio $context
+        picker bluetooth $context
+        picker shortcuts $context
         picker settings $context
         null
     } catch {|err| $err }

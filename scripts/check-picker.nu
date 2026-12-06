@@ -8,6 +8,8 @@ const AIRPODS = 'device-Output-AirPods Pro'
 const SPEAKERS = 'device-Output-MacBook Pro Speakers'
 const STUDIO = 'device-Output-Studio Display'
 const MIC = 'device-Input-MacBook Pro Microphone'
+const SONY_INPUT = 'device-Input-Bluetooth:08-00-27-10-20-30'
+const SONY_OUTPUT = 'device-Output-Bluetooth:08-00-27-10-20-30'
 
 def main [binary?: path, --release: path, --status-item-guard: path] {
     let picker = if $binary == null {
@@ -103,8 +105,16 @@ def outputs [tree: record]: nothing -> table {
     $tree.elements | where {|item| ($item.key? | default '') | str starts-with 'device-Output-' }
 }
 
-def current [item: record]: nothing -> bool {
-    $item.label | str ends-with ', current'
+def a11y-element [tree: record, key: string]: nothing -> record {
+    nodes $tree.accessibility | where key? == $key | first
+}
+
+def current [tree: record, key: string]: nothing -> bool {
+    'checked' in ((a11y-element $tree $key).states? | default [])
+}
+
+def selected [tree: record]: nothing -> string {
+    (a11y-element $tree audio-devices).activeDescendant
 }
 
 def text-is [tree: record, text: string]: nothing -> bool {
@@ -134,18 +144,117 @@ def state-is [tree: record, name: string, state: string]: nothing -> bool {
     nodes $tree.accessibility | any {|node| $node.name? == $name and $state in ($node.states? | default []) }
 }
 
-def sony-rows [tree: record, disconnected: bool]: nothing -> int {
-    $tree.elements | where {|item|
-        let label = $item.label? | default ''
-        ($label | str starts-with 'Sony Headphones') and (($label | str ends-with 'disconnected') == $disconnected)
-    } | length
+def sony-state [tree: record, state: string] {
+    for key in [$SONY_INPUT $SONY_OUTPUT] {
+        assert equal (a11y-element $tree $key).value $state
+    }
 }
 
-def sony-connect-buttons [tree: record]: nothing -> int {
-    $tree.elements | where {|item|
-        let key = $item.key? | default ''
-        ($key | str starts-with 'connect-device-') and ($key | str ends-with '08-00-27-10-20-30')
-    } | length
+def has-menu-item [tree: record, id: string]: nothing -> bool {
+    ($tree.popupMenu?.items? | default []) | any {|item| $item.id? == $id }
+}
+
+def check-redesign [picker: list<string>, dir: path] {
+    let graphite = (render
+        $picker
+        $dir
+        graphite
+        --scene
+        graphite
+        --accent
+        graphite
+        --size
+        360x900
+    )
+    assert equal (selected $graphite) $SPEAKERS
+    assert (not (current $graphite $SPEAKERS))
+    for direction in [Input Output] {
+        let group = a11y-element $graphite $'list-($direction)'
+        let radios = $group.children | where role == radio-button
+        assert equal (
+            $radios
+            | where {|item| 'checked' in ($item.states? | default []) }
+            | get value
+        ) ['In use']
+        assert equal $radios.position (seq 1 ($radios | length))
+    }
+    for obsolete in [
+        'Device Switcher'
+        Current
+        Connect
+        Retry
+        '↩'
+        '↑↓ ←→'
+        '⌘J/K'
+        '⌘[ / ⌘]'
+        '⌘,'
+    ] {
+        assert (not (text-is $graphite $obsolete))
+    }
+
+    let states = render $picker $dir states --scene states --size 360x900 --at 0.4
+    sony-state $states Connecting
+    assert (
+        $states.elements
+        | any {|item| $item.path =~ 'device-Output-Bluetooth:08-00-27-10-20-30/' and $item.loopPhase? != null }
+    )
+    let failure = a11y-element $states 'device-Output-Bluetooth:08-00-27-10-20-31'
+    assert ($failure.value | str starts-with "Couldn't connect: ")
+    assert equal (a11y-element $states $MIC).value 'Lid closed'
+    assert equal (element $states $MIC).opacity 1
+    assert equal (a11y-element $states $AIRPODS).value 'In use, hidden'
+    assert (text-is $states Hidden)
+
+    let full = render $picker $dir full --scene full --size 360x900
+    assert ((element $full audio-panel).rect.3 <= 720)
+    let hidden = render $picker $dir hidden-active --at 0.70 --tree-at 0.24
+    assert (has-menu-item (frame $dir hidden-active 0) hide)
+    assert (current $hidden $AIRPODS)
+    assert equal (a11y-element $hidden $AIRPODS).value 'In use, hidden'
+
+    let restored = render $picker $dir external-default --at 0.90 --tree-at 0.20
+    let manual = frame $dir external-default 0
+    assert (current $manual $STUDIO)
+    assert (current $restored $AIRPODS)
+    assert equal (outputs $manual).key (outputs $restored).key
+    assert equal (selected $manual) (selected $restored)
+
+    let released = (render
+        $picker
+        $dir
+        shortcuts
+        --scene
+        graphite
+        --size
+        360x900
+        --at
+        1.25
+        --tree-at
+        '0.10,0.55,0.95,1.07'
+    )
+    let held = frame $dir shortcuts 2
+    for hint in ['⌘J ⌘K' '⌘M' '⌘− ⌘=' '⌘[ ⌘]' '⌘,'] {
+        assert (text-is $held $hint)
+        for tree in [
+            (frame $dir shortcuts 0)
+            (frame $dir shortcuts 1)
+            (frame $dir shortcuts 3)
+            $released
+        ] {
+            assert (not (text-is $tree $hint))
+        }
+    }
+    for key in [
+        $SPEAKERS
+        row-shortcut-slot
+        controls-Output
+        volume-slider-Output
+        brightness-studio
+        settings
+        audio-panel
+    ] {
+        assert equal (element $held $key).rect (element $released $key).rect
+    }
 }
 
 def check-picker [picker: list<string>, dir: path] {
@@ -157,19 +266,22 @@ def check-picker [picker: list<string>, dir: path] {
     let input_controls = (element $sections controls-Input).rect
     let output_controls = (element $sections controls-Output).rect
     assert equal [$output.0 $output.2] [$input.0 $input.2]
-    assert equal $output.3 32
+    assert equal $output.3 28
+    assert equal (selected $sections) $AIRPODS
     assert (
         (bottom $input) <= $input_controls.1 and (bottom $input_controls) <= $output.1 and (bottom $output) <= $output_controls.1
     )
 
-    let airpods = render $picker $dir airpods --at 1.05 --size 360x650 --tree-at 0.40
+    let airpods = render $picker $dir airpods --at 1.30 --size 360x650 --tree-at 0.40
     let toggled = frame $dir airpods 0
     assert (
         (bottom (element $toggled airpods-controls).rect) <= (element $toggled settings).rect.1
     )
     assert (text-is $toggled 'Checking AirPods…')
     assert (state-is $toggled 'Stereo HFP' checked)
-    assert (not (has-key $airpods airpods-controls))
+    assert (has-key $airpods airpods-controls)
+    assert (current $airpods $AIRPODS)
+    assert equal (selected $airpods) $SPEAKERS
 
     let drag = (render
         $picker
@@ -189,13 +301,13 @@ def check-picker [picker: list<string>, dir: path] {
     for tree in [$down $low] {
         let rows = outputs $tree
         assert equal $rows.key [$SPEAKERS $STUDIO $AIRPODS]
-        assert (current $rows.2)
-        assert (current (element $tree $MIC))
+        assert (current $tree $AIRPODS)
+        assert (current $tree $MIC)
     }
     assert equal (outputs $switched).0.key $SPEAKERS
-    assert (current (outputs $switched).0)
+    assert (current $switched $SPEAKERS)
     assert equal (outputs $drag).0.key $AIRPODS
-    assert (current (outputs $drag).0)
+    assert (current $drag $AIRPODS)
     let positions = [$sections $down $low $up $drag] | each {|tree| (element $tree $AIRPODS).rect.1 }
     assert ($positions.0 < $positions.1 and $positions.1 < $positions.2)
     assert ($positions.4 < $positions.3 and $positions.3 < $positions.2)
@@ -218,8 +330,8 @@ def check-picker [picker: list<string>, dir: path] {
     assert equal (outputs (frame $dir keys 1)).key [$AIRPODS $SPEAKERS $STUDIO]
     let rows = outputs $keys
     assert equal $rows.key [$SPEAKERS $AIRPODS $STUDIO]
-    assert (current $rows.0)
-    assert (not (current $rows.1))
+    assert (current $keys $SPEAKERS)
+    assert (not (current $keys $AIRPODS))
     assert (has-key $keys $MIC)
     assert (has-key $keys settings-options)
     assert (state-is $keys 'Microphone activity' unchecked)
@@ -227,12 +339,12 @@ def check-picker [picker: list<string>, dir: path] {
     let visible = render $picker $dir visibility --at 2.55 --size 360x800 --tree-at 1.45
     let hidden = frame $dir visibility 0
     assert (not (has-key $hidden $AIRPODS))
-    assert (current (element $hidden $SPEAKERS))
+    assert (current $hidden $SPEAKERS)
     assert (state-is $hidden 'AirPods Pro (Output)' unchecked)
     let restored = (outputs $visible).0
     assert equal $restored.key $AIRPODS
-    assert (current $restored)
-    assert equal ($restored.rect.3 | math round) 26
+    assert (current $visible $AIRPODS)
+    assert equal ($restored.rect.3 | math round) 24
     assert (state-is $visible 'Compact rows' checked)
     assert (state-is $visible '11 point device text' checked)
     assert (
@@ -245,10 +357,11 @@ def check-picker [picker: list<string>, dir: path] {
     for direction in [Output Input] {
         assert equal (element $sliders $'volume-slider-($direction)').role slider
     }
-    assert (text-is $sliders '74%')
-    assert (text-is $volume '69%')
-    assert (text-is $volume '29%')
-    assert equal (element $volume mute-Output).label 'Unmute Output'
+    assert (text-is $sliders '72%')
+    assert (text-is $volume '31%')
+    assert (text-is $volume Muted)
+    assert equal (a11y-element $volume volume-slider-Output).value '67%'
+    assert (state-is $volume 'Mute Output' checked)
 
     let displays = (render
         $picker
@@ -293,12 +406,21 @@ def check-picker [picker: list<string>, dir: path] {
         --size
         360x900
         --at
-        0.85
+        1.45
         --tree-at
-        0.40
+        '0.72,1.02'
     )
-    assert equal (sony-rows (frame $dir bluetooth 0) true) 2
-    assert equal (sony-rows $bluetooth false) 2
+    let disconnected = frame $dir bluetooth 0
+    let connecting = frame $dir bluetooth 1
+    sony-state $disconnected 'Not connected'
+    sony-state $connecting Connecting
+    sony-state $bluetooth Available
+    for tree in [$disconnected $connecting $bluetooth] {
+        assert equal (selected $tree) $SONY_OUTPUT
+        assert (current $tree $AIRPODS)
+    }
+    assert (text-is $connecting 'Connecting…')
+
     let mouse = (render
         $picker
         $dir
@@ -308,15 +430,18 @@ def check-picker [picker: list<string>, dir: path] {
         --size
         360x900
         --at
-        1.30
+        1.65
         --tree-at
-        0.70
+        0.34
     )
     let mouse_pending = frame $dir bluetooth-mouse 0
-    assert equal (sony-rows $mouse_pending false) 2
-    assert equal (sony-rows $mouse false) 2
-    assert (has-key $mouse_pending airpods-controls)
-    assert (current (element $mouse_pending $AIRPODS))
+    sony-state $mouse_pending Connecting
+    sony-state $mouse Available
+    for tree in [$mouse_pending $mouse] {
+        assert (has-key $tree airpods-controls)
+        assert (current $tree $AIRPODS)
+        assert equal (selected $tree) $AIRPODS
+    }
 
     let menu = (render
         $picker
@@ -327,15 +452,21 @@ def check-picker [picker: list<string>, dir: path] {
         --size
         360x900
         --at
-        2.00
+        2.50
         --tree-at
-        0.60
+        '0.92,1.77,2.01'
     )
-    assert equal (sony-connect-buttons (frame $dir bluetooth-menu 0)) 0
-    assert equal (sony-connect-buttons $menu) 2
+    let gated = frame $dir bluetooth-menu 0
+    assert (has-menu-item $gated move-up)
+    assert (has-menu-item $gated move-down)
+    assert (not (has-menu-item $gated disconnect))
+    assert (has-menu-item (frame $dir bluetooth-menu 1) disconnect)
+    sony-state (frame $dir bluetooth-menu 2) Disconnecting
+    sony-state $menu 'Not connected'
 
+    check-redesign $picker $dir
     let activity = $dir | path join activity.json
     ^($picker | first) ...($picker | skip 1) --window activity --tree $activity --snap ($dir | path join activity.png)
-    assert (text-is (open $activity) 'MICROPHONE IN USE')
+    assert (text-is (open $activity) 'Microphone in use')
     assert (text-is (open $activity) 'USB Audio Interface')
 }

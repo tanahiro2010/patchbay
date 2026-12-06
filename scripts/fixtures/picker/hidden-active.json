@@ -1,0 +1,4 @@
+{"events": [
+  {"t": 0.1, "type": "secondary-click", "key": "device-Output-AirPods Pro"},
+  {"t": 0.3, "type": "menu-pick", "id": "hide"}
+]}

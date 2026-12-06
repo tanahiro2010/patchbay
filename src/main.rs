@@ -45,19 +45,32 @@ fn main() {
     let launch = launch::mode(std::env::args().skip(1).collect());
     let picker = App::new(AppSpec {
         on_key: Some(Picker::key),
+        poll: Some(Picker::poll),
         scenes: &[
-            ("settings", |picker| picker.settings_open = true),
+            ("settings", |picker| {
+                picker.audio_open = false;
+                picker.settings_open = true;
+                picker.shortcuts_open = true;
+            }),
             ("displays", |picker| {
                 picker.audio_open = false;
                 picker.displays.expanded = true;
             }),
             ("bluetooth", Picker::preview_bluetooth),
+            ("graphite", Picker::preview_graphite),
+            ("states", Picker::preview_states),
+            ("full", Picker::preview_full),
+            ("cmd-held", |picker| {
+                picker.preview_graphite();
+                picker.show_shortcuts = true;
+            }),
         ],
         ..AppSpec::new(TITLE, (picker::WIDTH, 400.0), Picker::preview, view::view)
     })
     .windowless()
     .tab_visits_controls(true)
     .fit_content_height()
+    .on_modifiers(Picker::modifiers)
     .on_focus(|picker, focused, _| {
         if !focused {
             picker.dismiss();
@@ -109,6 +122,19 @@ fn main() {
             eprintln!("Expected a headless Rune command such as --tree FILE or --snap FILE");
             std::process::exit(2);
         }
+        let accent = args
+            .windows(2)
+            .find(|pair| pair[0] == "--accent")
+            .map(|pair| {
+                rune::tok::ACCENT_NAMES
+                    .iter()
+                    .position(|name| *name == pair[1])
+                    .unwrap_or_else(|| {
+                        eprintln!("Unknown fixture accent: {}", pair[1]);
+                        std::process::exit(2);
+                    })
+            });
+        let picker = picker.init(move || Picker::preview_with_accent(accent));
         let popup = popup.init(activity::Popup::preview);
         rune::run_windows_with_args(RunOptions::default(), args, |_| -> [AnyWindowSpec; 2] {
             [

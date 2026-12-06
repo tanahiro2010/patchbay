@@ -1,0 +1,5 @@
+{"events": [
+  {"t": 0.05, "type": "key", "name": "F8"},
+  {"t": 0.35, "type": "key", "name": "t", "cmd": true},
+  {"t": 0.55, "type": "key", "name": "F8"}
+]}

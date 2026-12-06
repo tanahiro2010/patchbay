@@ -1,0 +1,7 @@
+{"events": [
+  {"t": 0.05, "type": "key", "name": "m", "cmd": true},
+  {"t": 0.15, "hold": "cmd"},
+  {"t": 0.25, "hold": ""},
+  {"t": 0.4, "hold": "cmd"},
+  {"t": 1.05, "hold": ""}
+]}
