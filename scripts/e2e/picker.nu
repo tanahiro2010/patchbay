@@ -143,7 +143,35 @@ def click [
 }
 
 def press [context: record, step: string, key: string] {
-    action $context $step --headed press --app $context.bundle_id $key
+    (action
+        $context
+        $step
+        --headed
+        press
+        --window-id
+        (picker-window $context $step)
+        $key
+    )
+}
+
+# Rune keeps a second, hidden window for the same app, so a headed key press must name the picker's window.
+def picker-window [context: record, step: string]: nothing -> string {
+    let windows = ad $context.out $'($step)-windows' list-windows --app $context.bundle_id
+    if not $windows.ok {
+        error make {
+            msg: $'Could not list windows for ($step): ($windows.error? | to json --raw)'
+        }
+    }
+    let picker = $windows.data | where {|window|
+        let found = ad $context.out $'($step)-window-($window.id)' find --window-id $window.id --role $RADIO --first
+        has-match $found
+    }
+    if ($picker | length) != 1 {
+        error make {
+            msg: $'Expected one picker window for ($step), found ($picker | length)'
+        }
+    }
+    $picker.0.id
 }
 
 def --wrapped action [context: record, step: string, ...args: string] {
