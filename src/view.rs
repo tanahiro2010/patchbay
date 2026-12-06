@@ -178,7 +178,7 @@ impl Palette {
             press: ink.alpha(if dark { 0.20 } else { 0.12 }),
             in_use,
             on_in_use,
-            warning: hex("#FF9F0A", "#B42D00"),
+            warning: hex("#FFA50A", "#B42D00"),
             frost,
             edge: ink.alpha(if dark { 0.10 } else { 0.08 }),
             dark,
@@ -582,43 +582,24 @@ fn device_glyph(device: &Device) -> &'static Icon {
     }
 }
 
-pub fn in_use_disc(symbol: &'static Icon, size: f32, glyph_size: f32, palette: &Palette) -> El {
-    el().size(size, size)
-        .center()
-        .radius(size / 2.0)
-        .fill(palette.in_use)
-        .child(glyph(symbol, glyph_size, palette.on_in_use))
+fn disc(size: f32) -> El {
+    el().size(size, size).center().radius(size / 2.0)
 }
 
 fn device_disc(device: &Device, state: &RowState, compact: bool, palette: &Palette) -> El {
     let (size, glyph_size) = if compact { (18.0, 10.0) } else { (DISC, 12.0) };
-    let mut disc = el().size(size, size).center().radius(size / 2.0);
-    let mut symbol = device_glyph(device);
-    let mut colour = palette.secondary;
-    match state {
-        RowState::Failed(..) => {
-            disc = disc.border(1.0, palette.warning.alpha(0.60));
-            symbol = &EXCLAMATION;
-            colour = palette.warning;
-        }
-        RowState::Disconnected => {
-            disc = disc.border(1.0, palette.ring);
-            colour = palette.tertiary;
-        }
-        RowState::Connecting => {
-            disc = disc.border(1.0, palette.ring);
-        }
-        RowState::Disconnecting if device.active => {
-            disc = disc.fill(palette.in_use);
-            colour = palette.on_in_use;
-        }
-        _ if device.active => return in_use_disc(symbol, size, glyph_size, palette),
-        RowState::LidClosed => {
-            disc = disc.fill(palette.well);
-            colour = palette.tertiary;
-        }
-        _ => disc = disc.fill(palette.well),
-    }
+    let disc = disc(size).key("device-disc");
+    let (disc, colour) = match state {
+        _ if device.active => (disc.fill(palette.in_use), palette.on_in_use),
+        RowState::Failed(..) => (
+            disc.border(1.0, palette.warning.alpha(0.60)),
+            palette.warning,
+        ),
+        RowState::Disconnected => (disc.border(1.0, palette.ring), palette.tertiary),
+        RowState::Connecting => (disc.border(1.0, palette.ring), palette.secondary),
+        RowState::LidClosed => (disc.fill(palette.well), palette.tertiary),
+        _ => (disc.fill(palette.well), palette.secondary),
+    };
     let image = if matches!(state, RowState::Connecting | RowState::Disconnecting) {
         if palette.reduced_motion {
             glyph(&ELLIPSIS, glyph_size, colour)
@@ -626,6 +607,11 @@ fn device_disc(device: &Device, state: &RowState, compact: bool, palette: &Palet
             glyph(&SPINNER, glyph_size, colour).looping(LoopSpec::rotation(1.0))
         }
     } else {
+        let symbol = if !device.active && matches!(state, RowState::Failed(..)) {
+            &EXCLAMATION
+        } else {
+            device_glyph(device)
+        };
         glyph(symbol, glyph_size, colour)
     };
     disc.child(image)
@@ -1386,5 +1372,9 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
 }
 
 pub fn activity_disc(direction: Direction, palette: &Palette) -> El {
-    in_use_disc(audio_glyph(direction, false), DISC, 12.0, palette)
+    disc(DISC).fill(palette.in_use).child(glyph(
+        audio_glyph(direction, false),
+        12.0,
+        palette.on_in_use,
+    ))
 }

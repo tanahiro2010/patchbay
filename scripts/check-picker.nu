@@ -452,16 +452,27 @@ def check-picker [picker: list<string>, dir: path] {
         --size
         360x900
         --at
-        2.50
+        2.90
         --tree-at
-        '0.92,1.77,2.01'
+        '0.92,2.08,2.40'
     )
     let gated = frame $dir bluetooth-menu 0
     assert (has-menu-item $gated move-up)
     assert (has-menu-item $gated move-down)
     assert (not (has-menu-item $gated disconnect))
-    assert (has-menu-item (frame $dir bluetooth-menu 1) disconnect)
-    sony-state (frame $dir bluetooth-menu 2) Disconnecting
+    let enabled = frame $dir bluetooth-menu 1
+    let disconnecting = frame $dir bluetooth-menu 2
+    assert (has-menu-item $enabled disconnect)
+    sony-state $disconnecting Disconnecting
+    assert (current $disconnecting $SONY_OUTPUT)
+    let fills = [$enabled $disconnecting $menu] | each {|tree|
+        $tree.elements
+        | where {|item| $item.key? == device-disc and ($item.path | str contains $SONY_OUTPUT) }
+        | first
+        | get fill
+    }
+    assert equal $fills.0 $fills.1
+    assert ($fills.1 != $fills.2)
     sony-state $menu 'Not connected'
 
     check-redesign $picker $dir
