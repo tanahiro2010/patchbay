@@ -48,14 +48,24 @@ nix build .#app
 open "$(realpath result)"
 ```
 
-Use `nix develop` for development. The Blacksmith workflow runs formatting checks, Rust tests, pointer and keyboard E2E tests against fixture devices, and builds a zipped app bundle.
+Enter `nix develop` to load the pinned Rust toolchain and install the repository hooks. If you use direnv, run `direnv allow` once.
 
 ```sh
-nix develop --command cargo test --locked
-nix develop --command bash scripts/check-picker.sh
+just ci-check
+just ci-build
+just hawk
 ```
 
+The release build uses Crane to cache external dependencies and the audio crate separately from the picker. Hawk uses its matching Rust driver. Blacksmith builds the app, then downloads that bundle in a separate macOS job for native E2E and the Rune fixture tests. The run provides the app archive, accessibility snapshots and screenshots. Hestia cache GC runs daily and supports a manual dry run.
+
+The manual `tagpr` workflow prepares release pull requests when the release GitHub App is configured. CI builds are available from the private repository's Actions tab.
+
 The README images are captured from Rune's headless fixtures. The live windows use macOS Liquid Glass.
+
+## Credits
+
+- [AudioPriorityBar](https://github.com/tobi/AudioPriorityBar) inspired device priorities and automatic switching.
+- [Airband](https://tangled.org/kaeden.codes/airband) inspired the AirPods Stereo HFP feature.
 
 ## Licence
 
