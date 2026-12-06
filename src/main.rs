@@ -1,13 +1,10 @@
 mod activity;
 mod audio;
-mod bluetooth;
-mod device_kind;
 mod displays;
 mod instance;
 mod launch;
 mod media_keys;
 mod picker;
-mod priorities;
 mod tray_anchor;
 mod tray_icon;
 mod view;
@@ -21,6 +18,7 @@ use std::{
     },
 };
 
+use device_switcher_core::{bluetooth, device_kind, priorities};
 use picker::Picker;
 use rune::{
     AnyWindowSpec, App, AppSpec, MacWindowOptions, RunOptions, Tray, TrayEvent, TrayItem, TraySpec,

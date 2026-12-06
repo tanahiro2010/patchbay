@@ -1,4 +1,4 @@
-use crate::audio::{BluetoothDevice, Device, Direction};
+use device_switcher_types::{BluetoothDevice, Device, Direction};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::env;
@@ -350,7 +350,7 @@ fn create_temporary_file(path: &Path) -> Result<(File, PathBuf), String> {
 }
 
 pub fn priority_uid(uid: &str) -> String {
-    crate::audio::address_from_audio_uid(uid)
+    device_switcher_types::address_from_audio_uid(uid)
         .map_or_else(|| uid.to_owned(), |address| format!("Bluetooth:{address}"))
 }
 
@@ -422,7 +422,7 @@ fn remember_connected_order(priorities: &mut Vec<String>, connected_order: Vec<S
 #[cfg(test)]
 mod tests {
     use super::{MenuBarIcon, Priorities};
-    use crate::audio::{BluetoothDevice, Device, Direction};
+    use device_switcher_types::{BluetoothDevice, Device, Direction};
 
     #[test]
     fn old_settings_expand_only_audio() {

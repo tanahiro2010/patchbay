@@ -1,4 +1,4 @@
-use crate::audio::Control;
+use device_switcher_types::Control;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MediaKey {

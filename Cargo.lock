@@ -702,7 +702,6 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "rune",
- "serde",
  "serde_json",
  "tempfile",
 ]
@@ -717,6 +716,11 @@ dependencies = [
 [[package]]
 name = "device-switcher-core"
 version = "0.0.0"
+dependencies = [
+ "device-switcher-types",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "device-switcher-display"

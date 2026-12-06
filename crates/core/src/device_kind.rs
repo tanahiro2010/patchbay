@@ -1,4 +1,4 @@
-use crate::audio::Device;
+use device_switcher_types::Device;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeviceKind {
@@ -41,7 +41,7 @@ impl DeviceKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::Direction;
+    use device_switcher_types::Direction;
 
     #[test]
     fn classifies_device_metadata() {

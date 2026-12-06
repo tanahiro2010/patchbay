@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::audio::{Device, Direction, address_from_audio_uid};
+use device_switcher_types::{Device, Direction, address_from_audio_uid};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {

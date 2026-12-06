@@ -8,3 +8,8 @@ license = "MIT"
 
 [lints]
 workspace = true
+
+[dependencies]
+device-switcher-types = { path = "../types" }
+serde.workspace = true
+serde_json.workspace = true

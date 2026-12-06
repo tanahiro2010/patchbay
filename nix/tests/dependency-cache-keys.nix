@@ -25,6 +25,7 @@ let
   versionBump = artifactsWith { version = "999.0.0"; };
   viewChange = without ../../src/view.rs;
   displayChange = without ../../crates/display/src/lib.rs;
+  coreChange = without ../../crates/core/src/device_kind.rs;
   typesChange = without ../../crates/types/src/modes.rs;
   allLayers =
     predicate:
@@ -38,4 +39,7 @@ assert dependencyArtifacts.drvPath == displayChange.dependencyArtifacts.drvPath;
 assert allLayers (name: layer: layer.drvPath != displayChange.layerArtifacts.${name}.drvPath);
 assert dependencyArtifacts.drvPath == typesChange.dependencyArtifacts.drvPath;
 assert allLayers (name: layer: layer.drvPath != typesChange.layerArtifacts.${name}.drvPath);
+assert dependencyArtifacts.drvPath == coreChange.dependencyArtifacts.drvPath;
+assert layerArtifacts.hardware.drvPath == coreChange.layerArtifacts.hardware.drvPath;
+assert layerArtifacts.core.drvPath != coreChange.layerArtifacts.core.drvPath;
 pkgs.runCommand "device-switcher-dependency-cache-keys" { } "touch $out"
