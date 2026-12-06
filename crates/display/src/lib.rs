@@ -2,6 +2,8 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+const BUILTIN_PREFIX: &str = "builtin:";
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Display {
     pub uuid: String,
@@ -9,7 +11,16 @@ pub struct Display {
 }
 
 pub fn displays() -> Vec<Display> {
-    try_displays().unwrap_or_default()
+    let mut displays = try_displays().unwrap_or_default();
+    displays.extend(active_builtin_displays());
+    displays
+}
+
+pub fn lid_is_closed() -> bool {
+    #[cfg(target_os = "macos")]
+    return builtin::lid_is_closed();
+    #[cfg(not(target_os = "macos"))]
+    return false;
 }
 
 pub fn display_for_audio(name: &str) -> Option<Display> {
@@ -25,28 +36,49 @@ pub fn display_for_audio(name: &str) -> Option<Display> {
 }
 
 pub fn brightness(display: &Display) -> Option<f32> {
+    if let Some(id) = builtin_id(display) {
+        return builtin_brightness(id);
+    }
     control_level(display, "luminance")
 }
 
 pub fn set_brightness(display: &Display, value: f32) -> Result<(), String> {
+    if let Some(id) = builtin_id(display) {
+        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+            return Err("Display level must be between 0 and 1".to_owned());
+        }
+        return set_builtin_brightness(id, value);
+    }
     set_level(display, "luminance", value)
 }
 
 pub fn volume(display: &Display) -> Option<f32> {
+    if builtin_id(display).is_some() {
+        return None;
+    }
     control_level(display, "volume")
 }
 
 pub fn set_volume(display: &Display, value: f32) -> Result<(), String> {
+    if builtin_id(display).is_some() {
+        return Err("The built-in display does not support audio volume".to_owned());
+    }
     set_level(display, "volume", value)
 }
 
 pub fn muted(display: &Display) -> Option<bool> {
+    if builtin_id(display).is_some() {
+        return None;
+    }
     let display = resolve_display(display).ok()?;
     let value = run(&["display", &display.uuid, "get", "mute"]).ok()?;
     parse_mute(&value)
 }
 
 pub fn set_muted(display: &Display, muted: bool) -> Result<(), String> {
+    if builtin_id(display).is_some() {
+        return Err("The built-in display does not support audio mute".to_owned());
+    }
     let display = resolve_display(display)?;
     run(&[
         "display",
@@ -96,6 +128,12 @@ fn try_displays() -> Result<Vec<Display>, String> {
 }
 
 fn resolve_display(display: &Display) -> Result<Display, String> {
+    if let Some(id) = builtin_id(display) {
+        return active_builtin_displays()
+            .into_iter()
+            .find(|candidate| candidate.uuid == display.uuid && candidate.name == display.name)
+            .ok_or_else(|| format!("Display {} is no longer available", id));
+    }
     let matches = try_displays()?
         .into_iter()
         .filter(|candidate| candidate.uuid == display.uuid && candidate.name == display.name)
@@ -105,6 +143,50 @@ fn resolve_display(display: &Display) -> Result<Display, String> {
         [] => Err(format!("Display {} is no longer available", display.name)),
         _ => Err(format!("Display {} is ambiguous", display.name)),
     }
+}
+
+fn builtin_id(display: &Display) -> Option<u32> {
+    display
+        .uuid
+        .strip_prefix(BUILTIN_PREFIX)?
+        .parse::<u32>()
+        .ok()
+}
+
+#[cfg(target_os = "macos")]
+fn active_builtin_displays() -> Vec<Display> {
+    builtin::active_display_ids()
+        .into_iter()
+        .map(|id| Display {
+            uuid: format!("{BUILTIN_PREFIX}{id}"),
+            name: builtin::display_name(id),
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn active_builtin_displays() -> Vec<Display> {
+    Vec::new()
+}
+
+#[cfg(target_os = "macos")]
+fn builtin_brightness(id: u32) -> Option<f32> {
+    builtin::brightness(id)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn builtin_brightness(_id: u32) -> Option<f32> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn set_builtin_brightness(id: u32, value: f32) -> Result<(), String> {
+    builtin::set_brightness(id, value)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_builtin_brightness(_id: u32, _value: f32) -> Result<(), String> {
+    Err("Built-in display brightness is available on macOS only".to_owned())
 }
 
 fn parse_displays(output: &str) -> Vec<Display> {
@@ -127,7 +209,7 @@ fn parse_display_line(line: &str) -> Option<Display> {
     let separator = entry.rfind(" (")?;
     let name = entry[..separator].trim();
     let uuid = entry[separator + 2..].trim();
-    if name.is_empty() || !is_uuid(uuid) {
+    if name.is_empty() || name == "(null)" || !is_uuid(uuid) {
         return None;
     }
     Some(Display {
@@ -196,6 +278,266 @@ fn executable() -> Option<PathBuf> {
     helper.is_file().then_some(helper)
 }
 
+#[cfg(target_os = "macos")]
+mod builtin {
+    use std::ffi::{CStr, c_char, c_void};
+    use std::sync::OnceLock;
+
+    type DisplayId = u32;
+    type CfIndex = isize;
+    type CfStringRef = *const c_void;
+    type CfDictionaryRef = *const c_void;
+    type GetBrightness = unsafe extern "C" fn(DisplayId, *mut f32) -> i32;
+    type SetBrightness = unsafe extern "C" fn(DisplayId, f32) -> i32;
+
+    const MAX_DISPLAYS: u32 = 32;
+    const RTLD_LAZY: i32 = 1;
+    const UTF8_ENCODING: u32 = 0x0800_0100;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGGetOnlineDisplayList(
+            max_display_count: u32,
+            active_displays: *mut DisplayId,
+            display_count: *mut u32,
+        ) -> i32;
+        fn CGDisplayIsBuiltin(display: DisplayId) -> bool;
+        fn CGDisplayIsActive(display: DisplayId) -> bool;
+        fn CGDisplayIOServicePort(display: DisplayId) -> u32;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFStringGetLength(string: CfStringRef) -> CfIndex;
+        fn CFStringGetMaximumSizeForEncoding(length: CfIndex, encoding: u32) -> CfIndex;
+        fn CFStringGetCString(
+            string: CfStringRef,
+            buffer: *mut c_char,
+            buffer_size: CfIndex,
+            encoding: u32,
+        ) -> bool;
+        fn CFStringCreateWithCString(
+            allocator: *const c_void,
+            string: *const c_char,
+            encoding: u32,
+        ) -> CfStringRef;
+        fn CFGetTypeID(value: *const c_void) -> usize;
+        fn CFBooleanGetTypeID() -> usize;
+        fn CFBooleanGetValue(value: *const c_void) -> bool;
+        fn CFStringGetTypeID() -> usize;
+        fn CFDictionaryGetTypeID() -> usize;
+        fn CFDictionaryGetValue(dictionary: CfDictionaryRef, key: *const c_void) -> *const c_void;
+        fn CFDictionaryGetCount(dictionary: CfDictionaryRef) -> CfIndex;
+        fn CFDictionaryGetKeysAndValues(
+            dictionary: CfDictionaryRef,
+            keys: *mut *const c_void,
+            values: *mut *const c_void,
+        );
+        fn CFRelease(value: *const c_void);
+    }
+
+    #[link(name = "IOKit", kind = "framework")]
+    unsafe extern "C" {
+        fn IODisplayCreateInfoDictionary(framebuffer: u32, options: u32) -> CfDictionaryRef;
+        fn IOServiceMatching(name: *const c_char) -> CfDictionaryRef;
+        fn IOServiceGetMatchingService(port: u32, matching: CfDictionaryRef) -> u32;
+        fn IORegistryEntryCreateCFProperty(
+            entry: u32,
+            key: CfStringRef,
+            allocator: *const c_void,
+            options: u32,
+        ) -> *const c_void;
+        fn IOObjectRelease(object: u32) -> i32;
+    }
+
+    #[link(name = "System")]
+    unsafe extern "C" {
+        fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+
+    struct DisplayServices {
+        get_brightness: GetBrightness,
+        set_brightness: SetBrightness,
+        _handle: usize,
+    }
+
+    static DISPLAY_SERVICES: OnceLock<Option<DisplayServices>> = OnceLock::new();
+
+    pub fn active_display_ids() -> Vec<DisplayId> {
+        let mut display_ids = [0; MAX_DISPLAYS as usize];
+        let mut count = 0;
+        let status =
+            unsafe { CGGetOnlineDisplayList(MAX_DISPLAYS, display_ids.as_mut_ptr(), &mut count) };
+        if status != 0 {
+            return Vec::new();
+        }
+        display_ids[..count.min(MAX_DISPLAYS) as usize]
+            .iter()
+            .copied()
+            .filter(|id| unsafe { CGDisplayIsBuiltin(*id) && CGDisplayIsActive(*id) })
+            .collect()
+    }
+
+    pub fn display_name(id: DisplayId) -> String {
+        display_product_name(id).unwrap_or_else(|| "Built-in Display".to_owned())
+    }
+
+    pub fn lid_is_closed() -> bool {
+        unsafe {
+            let matching = IOServiceMatching(c"IOPMrootDomain".as_ptr());
+            if matching.is_null() {
+                return false;
+            }
+            let service = IOServiceGetMatchingService(0, matching);
+            if service == 0 {
+                return false;
+            }
+            let key = CFStringCreateWithCString(
+                std::ptr::null(),
+                c"AppleClamshellState".as_ptr(),
+                UTF8_ENCODING,
+            );
+            if key.is_null() {
+                IOObjectRelease(service);
+                return false;
+            }
+            let value = IORegistryEntryCreateCFProperty(service, key, std::ptr::null(), 0);
+            IOObjectRelease(service);
+            CFRelease(key);
+            if value.is_null() {
+                return false;
+            }
+            let closed = CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue(value);
+            CFRelease(value);
+            closed
+        }
+    }
+
+    fn display_product_name(id: DisplayId) -> Option<String> {
+        let info =
+            unsafe { IODisplayCreateInfoDictionary(CGDisplayIOServicePort(id), 0x0000_0200) };
+        if info.is_null() {
+            return None;
+        }
+        let key = unsafe {
+            CFStringCreateWithCString(
+                std::ptr::null(),
+                c"DisplayProductName".as_ptr(),
+                UTF8_ENCODING,
+            )
+        };
+        if key.is_null() {
+            unsafe { CFRelease(info) };
+            return None;
+        }
+        let product_names = unsafe { CFDictionaryGetValue(info, key) };
+        let name = if !product_names.is_null()
+            && unsafe { CFGetTypeID(product_names) == CFStringGetTypeID() }
+        {
+            cf_string_to_rust(product_names)
+        } else if !product_names.is_null()
+            && unsafe { CFGetTypeID(product_names) == CFDictionaryGetTypeID() }
+        {
+            let count = unsafe { CFDictionaryGetCount(product_names) };
+            let mut values = vec![std::ptr::null(); count.max(0) as usize];
+            unsafe {
+                CFDictionaryGetKeysAndValues(
+                    product_names,
+                    std::ptr::null_mut(),
+                    values.as_mut_ptr(),
+                )
+            };
+            values
+                .into_iter()
+                .find(|value| {
+                    !value.is_null() && unsafe { CFGetTypeID(*value) == CFStringGetTypeID() }
+                })
+                .and_then(cf_string_to_rust)
+        } else {
+            None
+        };
+        unsafe {
+            CFRelease(key);
+            CFRelease(info);
+        }
+        name
+    }
+
+    fn cf_string_to_rust(string: CfStringRef) -> Option<String> {
+        let length = unsafe { CFStringGetLength(string) };
+        let maximum_size = unsafe { CFStringGetMaximumSizeForEncoding(length, UTF8_ENCODING) };
+        if maximum_size < 0 {
+            return None;
+        }
+        let mut buffer = vec![0_u8; maximum_size as usize + 1];
+        let converted = unsafe {
+            CFStringGetCString(
+                string,
+                buffer.as_mut_ptr().cast(),
+                buffer.len() as CfIndex,
+                UTF8_ENCODING,
+            )
+        };
+        converted.then(|| {
+            unsafe { CStr::from_ptr(buffer.as_ptr().cast()) }
+                .to_string_lossy()
+                .into_owned()
+        })
+    }
+
+    pub fn brightness(id: DisplayId) -> Option<f32> {
+        let services = display_services()?;
+        if !active_display_ids().contains(&id) {
+            return None;
+        }
+        let mut value = 0.0;
+        let status = unsafe { (services.get_brightness)(id, &mut value) };
+        (status == 0 && value.is_finite() && (0.0..=1.0).contains(&value)).then_some(value)
+    }
+
+    pub fn set_brightness(id: DisplayId, value: f32) -> Result<(), String> {
+        if !active_display_ids().contains(&id) {
+            return Err("Built-in display is no longer active".to_owned());
+        }
+        let services = display_services()
+            .ok_or_else(|| "DisplayServices brightness is unavailable".to_owned())?;
+        let status = unsafe { (services.set_brightness)(id, value) };
+        if status == 0 {
+            Ok(())
+        } else {
+            Err(format!("DisplayServices rejected brightness ({status})"))
+        }
+    }
+
+    fn display_services() -> Option<&'static DisplayServices> {
+        DISPLAY_SERVICES
+            .get_or_init(|| unsafe {
+                let path =
+                    c"/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices";
+                let handle = dlopen(path.as_ptr(), RTLD_LAZY);
+                if handle.is_null() {
+                    return None;
+                }
+                let get_brightness = dlsym(handle, c"DisplayServicesGetBrightness".as_ptr());
+                let set_brightness = dlsym(handle, c"DisplayServicesSetBrightness".as_ptr());
+                if get_brightness.is_null() || set_brightness.is_null() {
+                    return None;
+                }
+                Some(DisplayServices {
+                    get_brightness: std::mem::transmute::<*mut c_void, GetBrightness>(
+                        get_brightness,
+                    ),
+                    set_brightness: std::mem::transmute::<*mut c_void, SetBrightness>(
+                        set_brightness,
+                    ),
+                    _handle: handle as usize,
+                })
+            })
+            .as_ref()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,7 +548,7 @@ mod tests {
     #[test]
     fn parses_only_display_records_with_valid_uuids() {
         let output = format!(
-            "[1] DELL U5226KW ({DELL_UUID})\n[2] Office (wide) ({SECOND_UUID})\n[3] invalid (not-a-uuid)\n"
+            "[1] DELL U5226KW ({DELL_UUID})\n[2] Office (wide) ({SECOND_UUID})\n[3] invalid (not-a-uuid)\n[4] (null) (37D8832A-2D66-02CA-B9F7-8F30A301B230)\n"
         );
         assert_eq!(
             parse_displays(&output),

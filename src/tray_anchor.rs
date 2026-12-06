@@ -36,7 +36,7 @@ pub fn place<T: 'static>(
     tray: Option<&Tray>,
     window_width: f32,
     click: Option<ClickPoint>,
-) {
+) -> Option<f32> {
     let displays = rune::displays();
     if let Some([x, y, width, height]) = tray.and_then(Tray::rect) {
         let centre = x + width / 2;
@@ -50,8 +50,9 @@ pub fn place<T: 'static>(
                     (x - 2..x + width + 2).contains(&px) && (y - 2..y + height + 2).contains(&py)
                 })
         }) {
-            window.set_position(below(display, centre, y + height, window_width));
-            return;
+            let position = below(display, centre, y + height, window_width);
+            window.set_position(position);
+            return Some(available_height(display, position.1));
         }
     }
     if let Some(click) = click
@@ -62,8 +63,9 @@ pub fn place<T: 'static>(
     {
         let centre = (click.x * display.scale).round() as i32;
         let y = display.work_area().0.1;
-        window.set_position(below(display, centre, y, window_width));
-        return;
+        let position = below(display, centre, y, window_width);
+        window.set_position(position);
+        return Some(available_height(display, position.1));
     }
     window.place(
         DisplayTarget::Primary,
@@ -74,6 +76,18 @@ pub fn place<T: 'static>(
             inset: 14.0,
         },
     );
+    displays
+        .iter()
+        .find(|display| display.primary)
+        .map(|display| {
+            let top = display.work_area().0.1 + (34.0 * display.scale).round() as i32;
+            available_height(display, top)
+        })
+}
+
+fn available_height(display: &Display, top: i32) -> f32 {
+    let ((_, work_top), (_, work_height)) = display.work_area();
+    (f64::from(work_top + work_height as i32 - top) / display.scale - 8.0).max(100.0) as f32
 }
 
 fn below(display: &Display, centre: i32, bottom: i32, window_width: f32) -> (i32, i32) {

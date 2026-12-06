@@ -14,6 +14,8 @@ static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 pub struct Priorities {
     pub automatic: bool,
     pub compact_rows: bool,
+    pub larger_text: bool,
+    pub dim_closed_lid_mic: bool,
     #[serde(default = "default_notify_input")]
     pub notify_input: bool,
     pub notify_output: bool,
@@ -32,6 +34,8 @@ impl Default for Priorities {
         Self {
             automatic: false,
             compact_rows: false,
+            larger_text: false,
+            dim_closed_lid_mic: false,
             notify_input: true,
             notify_output: false,
             stereo_hfp: false,
@@ -99,9 +103,10 @@ impl Priorities {
         let input_ranks = ranks(&self.input);
 
         devices.sort_by_cached_key(|device| {
+            let uid = priority_uid(&device.uid);
             let rank = match device.direction {
-                Direction::Output => output_ranks.get(device.uid.as_str()).copied(),
-                Direction::Input => input_ranks.get(device.uid.as_str()).copied(),
+                Direction::Output => output_ranks.get(&uid).copied(),
+                Direction::Input => input_ranks.get(&uid).copied(),
             };
 
             (
@@ -118,11 +123,13 @@ impl Priorities {
     }
 
     pub fn is_hidden(&self, device: &Device) -> bool {
+        let uid = priority_uid(&device.uid);
         match device.direction {
             Direction::Input => &self.hidden_input,
             Direction::Output => &self.hidden_output,
         }
-        .contains(&device.uid)
+        .iter()
+        .any(|hidden| priority_uid(hidden) == uid)
     }
 
     pub fn remember_bluetooth(&mut self, devices: &[Device]) -> bool {
@@ -132,8 +139,9 @@ impl Priorities {
                 Direction::Input => &mut self.bluetooth_input,
                 Direction::Output => &mut self.bluetooth_output,
             };
-            if known.get(&device.uid) != Some(&device.name) {
-                known.insert(device.uid.clone(), device.name.clone());
+            let uid = priority_uid(&device.uid);
+            if known.get(&uid) != Some(&device.name) {
+                known.insert(uid, device.name.clone());
                 changed = true;
             }
         }
@@ -142,15 +150,17 @@ impl Priorities {
 
     pub fn disconnected_bluetooth(&self, devices: &[Device]) -> Vec<Device> {
         let mut offline = Vec::new();
+        let mut seen = devices
+            .iter()
+            .map(|device| (device.direction, priority_uid(&device.uid)))
+            .collect::<HashSet<_>>();
         for (direction, known) in [
             (Direction::Input, &self.bluetooth_input),
             (Direction::Output, &self.bluetooth_output),
         ] {
             for (uid, name) in known {
-                if devices
-                    .iter()
-                    .any(|device| device.direction == direction && device.uid == *uid)
-                {
+                let key = priority_uid(uid);
+                if seen.contains(&(direction, key.clone())) {
                     continue;
                 }
                 let Ok(Some(paired)) = crate::audio::paired_device_for_uid(uid) else {
@@ -159,20 +169,31 @@ impl Priorities {
                 if paired.connected {
                     continue;
                 }
-                offline.push(Device {
-                    id: 0,
-                    uid: uid.clone(),
-                    name: if paired.name.is_empty() {
-                        name.clone()
-                    } else {
-                        paired.name
-                    },
-                    direction,
-                    active: false,
-                    available: false,
-                    bluetooth: true,
-                    supports_stereo_hfp: false,
-                });
+                let name = if paired.name.is_empty() {
+                    name.clone()
+                } else {
+                    paired.name
+                };
+                seen.insert((direction, key.clone()));
+                offline.push(disconnected_device(key, name, direction));
+            }
+        }
+        for paired in crate::audio::paired_audio_devices().unwrap_or_default() {
+            if paired.connected {
+                continue;
+            }
+            let uid = format!("Bluetooth:{}", paired.address);
+            for (direction, supported) in [
+                (Direction::Input, paired.has_input),
+                (Direction::Output, paired.has_output),
+            ] {
+                if supported && seen.insert((direction, uid.clone())) {
+                    offline.push(disconnected_device(
+                        uid.clone(),
+                        paired.name.clone(),
+                        direction,
+                    ));
+                }
             }
         }
         offline
@@ -183,8 +204,11 @@ impl Priorities {
             Direction::Input => &mut self.hidden_input,
             Direction::Output => &mut self.hidden_output,
         };
-        if !hidden.remove(&device.uid) {
-            hidden.insert(device.uid.clone());
+        let uid = priority_uid(&device.uid);
+        let original = hidden.len();
+        hidden.retain(|candidate| priority_uid(candidate) != uid);
+        if hidden.len() == original {
+            hidden.insert(uid);
         }
     }
 
@@ -265,10 +289,29 @@ fn create_temporary_file(path: &Path) -> Result<(File, PathBuf), String> {
     Err("Could not allocate a temporary audio priorities file".to_owned())
 }
 
-fn ranks(order: &[String]) -> HashMap<&str, usize> {
+pub fn priority_uid(uid: &str) -> String {
+    crate::audio::address_from_audio_uid(uid)
+        .map_or_else(|| uid.to_owned(), |address| format!("Bluetooth:{address}"))
+}
+
+fn disconnected_device(uid: String, name: String, direction: Direction) -> Device {
+    Device {
+        id: 0,
+        uid,
+        name,
+        direction,
+        active: false,
+        available: false,
+        bluetooth: true,
+        built_in: false,
+        supports_stereo_hfp: false,
+    }
+}
+
+fn ranks(order: &[String]) -> HashMap<String, usize> {
     let mut ranks = HashMap::new();
     for (index, uid) in order.iter().enumerate() {
-        ranks.entry(uid.as_str()).or_insert(index);
+        ranks.entry(priority_uid(uid)).or_insert(index);
     }
     ranks
 }
@@ -282,8 +325,8 @@ fn direction_rank(direction: Direction) -> u8 {
 
 fn unique_uids<'a>(uids: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut seen = HashSet::new();
-    uids.filter(|uid| seen.insert(*uid))
-        .map(str::to_owned)
+    uids.map(priority_uid)
+        .filter(|uid| seen.insert(uid.clone()))
         .collect()
 }
 
@@ -297,7 +340,7 @@ fn remember_connected_order(priorities: &mut Vec<String>, connected_order: Vec<S
     let mut seen = HashSet::new();
     let mut updated = Vec::with_capacity(priorities.len().max(connected.len()));
 
-    for uid in priorities.drain(..) {
+    for uid in priorities.drain(..).map(|uid| priority_uid(&uid)) {
         if !seen.insert(uid.clone()) {
             continue;
         }
@@ -329,6 +372,7 @@ mod tests {
             active: false,
             available: true,
             bluetooth: false,
+            built_in: false,
             supports_stereo_hfp: false,
         }
     }

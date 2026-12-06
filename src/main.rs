@@ -128,10 +128,9 @@ fn main() {
                 )
                 .inspect_err(|error| eprintln!("Audio activity monitor unavailable: {error}"))
                 .ok();
-                let watcher =
-                    audio::watch(move || picker_handle.update(|picker, _| picker.refresh(true)))
-                        .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))
-                        .ok();
+                let watcher = audio::watch(move || picker_handle.update(Picker::audio_changed))
+                    .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))
+                    .ok();
                 (monitor, watcher)
             };
             runtime_resources.replace(Some((monitor, watcher, tray)));

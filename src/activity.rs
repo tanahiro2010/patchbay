@@ -161,7 +161,8 @@ impl Monitor {
                         popup.update(move |state, tx| {
                             *state = payload;
                             tx.animated();
-                            crate::tray_anchor::place(&handle, tray.as_deref(), WIDTH, None);
+                            let _ =
+                                crate::tray_anchor::place(&handle, tray.as_deref(), WIDTH, None);
                             handle.show();
                         });
                         expires = Some(Instant::now() + POPUP_DURATION);

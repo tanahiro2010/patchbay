@@ -9,7 +9,9 @@ pub mod airpods;
 mod better_display;
 mod bluetooth;
 
-pub use bluetooth::{address_from_audio_uid, disconnect, paired_device_for_uid, reconnect};
+pub use bluetooth::{
+    address_from_audio_uid, disconnect, paired_audio_devices, paired_device_for_uid, reconnect,
+};
 
 type AudioObjectId = u32;
 type AudioObjectPropertySelector = u32;
@@ -37,7 +39,8 @@ const PROPERTY_DEFAULT_INPUT: AudioObjectPropertySelector = u32::from_be_bytes(*
 const PROPERTY_NAME: AudioObjectPropertySelector = u32::from_be_bytes(*b"lnam");
 const PROPERTY_UID: AudioObjectPropertySelector = u32::from_be_bytes(*b"uid ");
 const PROPERTY_TRANSPORT: AudioObjectPropertySelector = u32::from_be_bytes(*b"tran");
-const TRANSPORT_BLUETOOTH: u32 = u32::from_be_bytes(*b"blth");
+const TRANSPORT_BUILT_IN: u32 = u32::from_be_bytes(*b"bltn");
+const TRANSPORT_BLUETOOTH: u32 = u32::from_be_bytes(*b"blue");
 const TRANSPORT_BLUETOOTH_LE: u32 = u32::from_be_bytes(*b"blea");
 const PROPERTY_IS_ALIVE: AudioObjectPropertySelector = u32::from_be_bytes(*b"livn");
 const PROPERTY_STREAMS: AudioObjectPropertySelector = u32::from_be_bytes(*b"stm#");
@@ -175,6 +178,7 @@ pub struct Device {
     pub active: bool,
     pub available: bool,
     pub bluetooth: bool,
+    pub built_in: bool,
     pub supports_stereo_hfp: bool,
 }
 
@@ -308,6 +312,7 @@ pub fn devices() -> Result<Vec<Device>, String> {
         if !device_is_alive(id) {
             continue;
         }
+        let transport = get_property::<u32>(id, PROPERTY_TRANSPORT, SCOPE_GLOBAL).ok();
         for direction in [Direction::Output, Direction::Input] {
             if !has_streams(id, direction.scope()) || !can_be_default(id, direction.scope()) {
                 continue;
@@ -332,9 +337,10 @@ pub fn devices() -> Result<Vec<Device>, String> {
                 active,
                 available: true,
                 bluetooth: matches!(
-                    get_property::<u32>(id, PROPERTY_TRANSPORT, SCOPE_GLOBAL),
-                    Ok(TRANSPORT_BLUETOOTH | TRANSPORT_BLUETOOTH_LE)
+                    transport,
+                    Some(TRANSPORT_BLUETOOTH | TRANSPORT_BLUETOOTH_LE)
                 ),
+                built_in: transport == Some(TRANSPORT_BUILT_IN),
                 supports_stereo_hfp: direction == Direction::Output
                     && airpods::supports_stereo_hfp(id),
             });

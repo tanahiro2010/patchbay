@@ -7,11 +7,31 @@ type Sel = *mut c_void;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BluetoothDevice {
-    pub uid: String,
+    pub uid: Option<String>,
     pub name: String,
     pub address: String,
     pub connected: bool,
+    pub has_output: bool,
+    pub has_input: bool,
 }
+
+const DEVICE_CLASS_AUDIO: u32 = 0x04;
+const MINOR_AUDIO_HEADSET: u32 = 0x01;
+const MINOR_AUDIO_HANDS_FREE: u32 = 0x02;
+const MINOR_AUDIO_MICROPHONE: u32 = 0x04;
+const MINOR_AUDIO_LOUDSPEAKER: u32 = 0x05;
+const MINOR_AUDIO_HEADPHONES: u32 = 0x06;
+const MINOR_AUDIO_PORTABLE: u32 = 0x07;
+const MINOR_AUDIO_CAR: u32 = 0x08;
+const MINOR_AUDIO_SET_TOP_BOX: u32 = 0x09;
+const MINOR_AUDIO_HIFI: u32 = 0x0a;
+const MINOR_AUDIO_VCR: u32 = 0x0b;
+const MINOR_AUDIO_VIDEO_DISPLAY_AND_LOUDSPEAKER: u32 = 0x0f;
+const SERVICE_CLASS_RENDERING: u32 = 0x020;
+const SERVICE_CLASS_CAPTURING: u32 = 0x040;
+const SDP_UUID_HEADSET: u16 = 0x1108;
+const SDP_UUID_AUDIO_SINK: u16 = 0x110b;
+const SDP_UUID_HANDS_FREE: u16 = 0x111e;
 
 #[link(name = "IOBluetooth", kind = "framework")]
 unsafe extern "C" {}
@@ -60,14 +80,50 @@ pub fn paired_device_for_uid(uid: &str) -> Result<Option<BluetoothDevice>, Strin
             .unwrap_or_else(|| address.clone());
 
         return Ok(Some(BluetoothDevice {
-            uid: uid.to_owned(),
+            uid: Some(uid.to_owned()),
             name,
             address,
             connected: send_bool(device, selector(c"isConnected")),
+            has_output: capabilities(device).0,
+            has_input: capabilities(device).1,
         }));
     }
 
     Ok(None)
+}
+
+/// Returns paired devices with sufficient cached evidence that they provide Bluetooth audio.
+pub fn paired_audio_devices() -> Result<Vec<BluetoothDevice>, String> {
+    let _pool = AutoreleasePool::new();
+    let devices = paired_devices()?;
+    let count = send_usize(devices, selector(c"count"));
+    let mut audio_devices = Vec::new();
+
+    for index in 0..count {
+        let device = unsafe { send_id_usize(devices, selector(c"objectAtIndex:"), index) };
+        let (has_output, has_input) = capabilities(device);
+        if !has_output && !has_input {
+            continue;
+        }
+
+        let Some(address) = address_string(device) else {
+            continue;
+        };
+        let name = string_property(device, c"nameOrAddress")
+            .filter(|name| canonical_address(name).as_deref() != Some(address.as_str()))
+            .unwrap_or_else(|| address.clone());
+
+        audio_devices.push(BluetoothDevice {
+            uid: None,
+            name,
+            address,
+            connected: send_bool(device, selector(c"isConnected")),
+            has_output,
+            has_input,
+        });
+    }
+
+    Ok(audio_devices)
 }
 
 /// Synchronously asks macOS to open a Bluetooth connection for this known audio route.
@@ -114,6 +170,12 @@ pub fn disconnect(uid: &str) -> Result<(), String> {
 /// Extracts a Bluetooth MAC address from a CoreAudio route UID and normalises it to
 /// uppercase, hyphen-separated octets.
 pub fn address_from_audio_uid(uid: &str) -> Option<String> {
+    if let Some((address, direction)) = uid.rsplit_once(':')
+        && matches!(direction, "input" | "output")
+        && let Some(address) = canonical_address(address)
+    {
+        return Some(address);
+    }
     let lower = uid.to_ascii_lowercase();
     let bluetooth_marker = lower.find("bluetooth")?;
     let suffix = &uid.as_bytes()[bluetooth_marker + "bluetooth".len()..];
@@ -125,6 +187,69 @@ pub fn address_from_audio_uid(uid: &str) -> Option<String> {
     }
 
     None
+}
+
+fn capabilities(device: Id) -> (bool, bool) {
+    let class = send_u32(device, selector(c"classOfDevice"));
+    let device_major = (class & 0x0000_1f00) >> 8;
+    let device_minor = (class & 0x0000_00fc) >> 2;
+    let service_classes = (class & 0x00ff_e000) >> 13;
+    let is_audio_class = device_major == DEVICE_CLASS_AUDIO;
+
+    let headset_class =
+        is_audio_class && matches!(device_minor, MINOR_AUDIO_HEADSET | MINOR_AUDIO_HANDS_FREE);
+    let microphone_class = is_audio_class && device_minor == MINOR_AUDIO_MICROPHONE;
+    let output_class = is_audio_class
+        && matches!(
+            device_minor,
+            MINOR_AUDIO_HEADSET
+                | MINOR_AUDIO_HANDS_FREE
+                | MINOR_AUDIO_LOUDSPEAKER
+                | MINOR_AUDIO_HEADPHONES
+                | MINOR_AUDIO_PORTABLE
+                | MINOR_AUDIO_CAR
+                | MINOR_AUDIO_SET_TOP_BOX
+                | MINOR_AUDIO_HIFI
+                | MINOR_AUDIO_VCR
+                | MINOR_AUDIO_VIDEO_DISPLAY_AND_LOUDSPEAKER
+        );
+
+    let (has_headset_service, has_audio_sink_service) = cached_audio_services(device);
+    let has_input = headset_class
+        || microphone_class
+        || (is_audio_class && service_classes & SERVICE_CLASS_CAPTURING != 0)
+        || has_headset_service;
+    let has_output = output_class
+        || (is_audio_class && service_classes & SERVICE_CLASS_RENDERING != 0)
+        || has_headset_service
+        || has_audio_sink_service;
+
+    (has_output, has_input)
+}
+
+fn cached_audio_services(device: Id) -> (bool, bool) {
+    let services = unsafe { send_id(device, selector(c"services")) };
+    if services.is_null() {
+        return (false, false);
+    }
+
+    let count = send_usize(services, selector(c"count"));
+    let mut has_headset_service = false;
+    let mut has_audio_sink_service = false;
+
+    for index in 0..count {
+        let service = unsafe { send_id_usize(services, selector(c"objectAtIndex:"), index) };
+        has_headset_service |=
+            send_bool_u16(service, selector(c"matchesUUID16:"), SDP_UUID_HEADSET)
+                || send_bool_u16(service, selector(c"matchesUUID16:"), SDP_UUID_HANDS_FREE);
+        has_audio_sink_service |=
+            send_bool_u16(service, selector(c"matchesUUID16:"), SDP_UUID_AUDIO_SINK);
+        if has_headset_service && has_audio_sink_service {
+            break;
+        }
+    }
+
+    (has_headset_service, has_audio_sink_service)
 }
 
 fn with_route_device(
@@ -258,6 +383,18 @@ fn send_bool(receiver: Id, selector: Sel) -> bool {
     unsafe { send(receiver, selector) != 0 }
 }
 
+fn send_bool_u16(receiver: Id, selector: Sel, argument: u16) -> bool {
+    let send: unsafe extern "C" fn(Id, Sel, u16) -> i8 =
+        unsafe { transmute(objc_msgSend as *const ()) };
+    unsafe { send(receiver, selector, argument) != 0 }
+}
+
+fn send_u32(receiver: Id, selector: Sel) -> u32 {
+    let send: unsafe extern "C" fn(Id, Sel) -> u32 =
+        unsafe { transmute(objc_msgSend as *const ()) };
+    unsafe { send(receiver, selector) }
+}
+
 fn send_i32(receiver: Id, selector: Sel) -> i32 {
     let send: unsafe extern "C" fn(Id, Sel) -> i32 =
         unsafe { transmute(objc_msgSend as *const ()) };
@@ -268,4 +405,17 @@ unsafe fn send_c_string(receiver: Id, selector: Sel) -> *const c_char {
     let send: unsafe extern "C" fn(Id, Sel) -> *const c_char =
         unsafe { transmute(objc_msgSend as *const ()) };
     unsafe { send(receiver, selector) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::address_from_audio_uid;
+
+    #[test]
+    fn recognises_native_bluetooth_route_uids() {
+        let expected = Some("08-00-27-10-20-3A".to_owned());
+        assert_eq!(address_from_audio_uid("08-00-27-10-20-3a:input"), expected);
+        assert_eq!(address_from_audio_uid("08:00:27:10:20:3A:output"), expected);
+        assert_eq!(address_from_audio_uid("USB:08-00-27-10-20-3A:input"), None);
+    }
 }

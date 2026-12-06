@@ -175,16 +175,16 @@ jq -e '
   any(.elements[]; .key == "brightness-studio" and .role == "slider") and
   any(.elements[]; .text == "69%") and
   any(.elements[]; .text == "31%") and
-  all(.elements[]; .key != "devices-scroll")
+  all(.elements[]; .key != "audio-devices")
 ' "$scratch/displays-result.0.json"
 jq -e '
-  any(.elements[]; .key == "devices-scroll") and
+  any(.elements[]; .key == "audio-devices") and
   all(.elements[]; .key != "brightness-studio")
 ' "$scratch/displays-result.json"
 
 cat > "$scratch/bluetooth.json" <<'JSON'
 {"events": [
-  {"t": 0.10, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30:Input"},
+  {"t": 0.10, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30"},
   {"t": 0.55, "type": "key", "name": "Enter"}
 ]}
 JSON
@@ -198,10 +198,10 @@ jq -e '[.elements[] | select(.label != null and (.label | startswith("Sony Headp
 
 cat > "$scratch/bluetooth-mouse.json" <<'JSON'
 {"events": [
-  {"t": 0.20, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30:Input"},
-  {"t": 0.35, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30:Input"},
-  {"t": 0.91, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30:Input"},
-  {"t": 1.05, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30:Input"}
+  {"t": 0.20, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30"},
+  {"t": 0.35, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30"},
+  {"t": 0.91, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30"},
+  {"t": 1.05, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30"}
 ]}
 JSON
 

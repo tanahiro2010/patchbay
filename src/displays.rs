@@ -13,7 +13,8 @@ pub struct DisplayLevel {
     pub display: Display,
     pub level: f32,
     previewing: bool,
-    pending: usize,
+    in_flight: bool,
+    requested: Option<f32>,
 }
 
 #[derive(Default)]
@@ -32,7 +33,7 @@ impl DisplayPanel {
         Self {
             ready: true,
             levels: [
-                ("studio", "Studio Display", 0.64),
+                ("studio", "Editing Monitor", 0.64),
                 ("desk", "Desk Monitor", 0.31),
             ]
             .into_iter()
@@ -43,7 +44,8 @@ impl DisplayPanel {
                 },
                 level,
                 previewing: false,
-                pending: 0,
+                in_flight: false,
+                requested: None,
             })
             .collect(),
             ..Self::default()
@@ -61,15 +63,21 @@ impl DisplayPanel {
         let (sender, receiver) = mpsc::channel::<(Display, f32)>();
         self.sender = Some(sender);
         thread::spawn(move || {
+            let mut refresh = true;
             loop {
-                let levels: Vec<_> = display::displays()
-                    .into_iter()
-                    .filter_map(|device| display::brightness(&device).map(|level| (device, level)))
-                    .collect();
-                handle.update_if(move |picker, _| {
-                    let panel = &mut picker.displays;
-                    panel.session == session && panel.refresh(levels)
-                });
+                if refresh {
+                    let levels = display::displays()
+                        .into_iter()
+                        .filter_map(|device| {
+                            display::brightness(&device).map(|level| (device, level))
+                        })
+                        .collect();
+                    handle.update_if(move |picker, _| {
+                        let panel = &mut picker.displays;
+                        panel.session == session && panel.refresh(levels)
+                    });
+                    refresh = false;
+                }
 
                 match receiver.recv_timeout(Duration::from_secs(1)) {
                     Ok((device, level)) => {
@@ -80,12 +88,13 @@ impl DisplayPanel {
                                 return;
                             }
                             if let Some(entry) = panel.entry(&device.uuid) {
-                                entry.pending = entry.pending.saturating_sub(1);
+                                entry.in_flight = false;
                             }
                             panel.issue = result.err();
+                            panel.send_requested(&device.uuid);
                         });
                     }
-                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Timeout) => refresh = true,
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
             }
@@ -94,10 +103,15 @@ impl DisplayPanel {
 
     pub fn stop(&mut self) {
         self.session += 1;
-        self.sender = None;
+        let sender = self.sender.take();
         for entry in &mut self.levels {
+            if let Some(value) = entry.requested.take()
+                && let Some(sender) = &sender
+            {
+                let _ = sender.send((entry.display.clone(), value));
+            }
             entry.previewing = false;
-            entry.pending = 0;
+            entry.in_flight = false;
         }
     }
 
@@ -112,10 +126,11 @@ impl DisplayPanel {
                     .levels
                     .iter()
                     .find(|entry| entry.display.uuid == device.uuid);
-                let pending = old.map_or(0, |entry| entry.pending);
+                let requested = old.and_then(|entry| entry.requested);
+                let in_flight = old.is_some_and(|entry| entry.in_flight);
                 let previewing = old.is_some_and(|entry| entry.previewing);
                 let level = old
-                    .filter(|_| pending != 0 || previewing)
+                    .filter(|_| in_flight || requested.is_some() || previewing)
                     .map_or(level, |entry| entry.level);
                 changed |= self.levels.get(index).is_none_or(|entry| {
                     entry.display.uuid != device.uuid
@@ -126,7 +141,8 @@ impl DisplayPanel {
                     display: device,
                     level,
                     previewing,
-                    pending,
+                    in_flight,
+                    requested,
                 }
             })
             .collect();
@@ -165,18 +181,15 @@ impl DisplayPanel {
         self.select(uuid);
         if let Some(entry) = self.entry(uuid) {
             entry.previewing = true;
-            entry.level = level.clamp(0.0, 1.0);
         }
+        self.set(uuid, level);
     }
 
     pub fn finish_drag(&mut self, uuid: &str, level: f32, original: f32, cancelled: bool) {
         if let Some(entry) = self.entry(uuid) {
             entry.previewing = false;
-            entry.level = original;
         }
-        if !cancelled {
-            self.set(uuid, level);
-        }
+        self.set(uuid, if cancelled { original } else { level });
     }
 
     pub fn set(&mut self, uuid: &str, level: f32) {
@@ -184,20 +197,31 @@ impl DisplayPanel {
             return;
         }
         let level = level.clamp(0.0, 1.0);
-        let sender = self.sender.clone();
         let Some(entry) = self.entry(uuid) else {
             return;
         };
         if entry.level == level {
             return;
         }
+        entry.level = level;
+        entry.requested = Some(level);
+        self.send_requested(uuid);
+    }
+
+    fn send_requested(&mut self, uuid: &str) {
+        let sender = self.sender.clone();
+        let Some(entry) = self.entry(uuid).filter(|entry| !entry.in_flight) else {
+            return;
+        };
+        let Some(level) = entry.requested.take() else {
+            return;
+        };
         if let Some(sender) = sender {
             if sender.send((entry.display.clone(), level)).is_err() {
                 self.issue = Some("Display controls are unavailable".to_owned());
-                return;
+            } else {
+                entry.in_flight = true;
             }
-            entry.pending += 1;
         }
-        entry.level = level;
     }
 }
