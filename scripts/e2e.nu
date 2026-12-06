@@ -86,7 +86,7 @@ def main [app: path, --out: path = 'target/e2e', --expected-bundle-id: string = 
             --exact
             --first
         ) | ignore
-        evidence $out airpods-controls $bundle_id
+        evidence $out airpods-controls $bundle_id $executable
 
         let target = (poll
             $out
@@ -151,7 +151,7 @@ def main [app: path, --out: path = 'target/e2e', --expected-bundle-id: string = 
         if $speakers_current.data?.match? != null {
             error make {msg: 'Selecting MacBook Pro Speakers changed the current output'}
         }
-        evidence $out selected-speakers $bundle_id
+        evidence $out selected-speakers $bundle_id $executable
 
         let settings = (poll
             $out
@@ -197,7 +197,7 @@ def main [app: path, --out: path = 'target/e2e', --expected-bundle-id: string = 
             --exact
             --first
         ) | ignore
-        evidence $out settings-version $bundle_id
+        evidence $out settings-version $bundle_id $executable
         print 'e2e: AirPods controls, non-switching device selection, Settings and version passed'
         null
     } catch {|error| $error }
@@ -244,28 +244,26 @@ def --wrapped poll [
     error make {msg: $'Timed out waiting for ($name): ($reply | to json --raw)'}
 }
 
-def evidence [out: path, name: string, bundle_id: string] {
+def evidence [
+    out: path
+    name: string
+    bundle_id: string
+    executable: string
+] {
     ad $out $'($name)-accessibility' snapshot --app $bundle_id | ignore
-    let windows = ad $out $'($name)-windows' list-windows --app $bundle_id
-    if not $windows.ok {
-        error make {msg: $'Could not list windows for ($name)'}
-    }
-    let window = $windows.data | where title == 'Device Switcher' | first
-    let path = $out | path join $'($name).png'
-    let screenshot = (ad
-        $out
-        $'($name)-screenshot'
-        screenshot
-        --app
-        $bundle_id
-        --window-id
-        $window.id
-        $path
-    )
-    if not $screenshot.ok {
+    let helper = path self picker-window.js
+    let pid = ^pgrep -x $executable | str trim
+    let picker = ^osascript -l JavaScript $helper $pid | complete
+    if $picker.exit_code != 0 {
         error make {
-            msg: $'Could not capture ($name): ($screenshot.error? | to json --raw)'
+            msg: $'Could not locate the on-screen picker for ($name): ($picker.stderr)'
         }
+    }
+    let path = $out | path join $'($name).png'
+    let id = $picker.stdout | str trim
+    let screenshot = ^screencapture -x -o -l $id $path | complete
+    if $screenshot.exit_code != 0 {
+        error make {msg: $'Could not capture ($name): ($screenshot.stderr)'}
     }
 }
 
