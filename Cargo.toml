@@ -3,7 +3,10 @@ members = ["crates/audio", "crates/callback", "crates/core", "crates/display", "
 resolver = "3"
 
 [workspace.dependencies]
-objc2 = "0.6"
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std"] }
+objc2-core-audio = { version = "0.3", default-features = false, features = ["std"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSEvent", "objc2-core-graphics"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEventTypes"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSString"] }

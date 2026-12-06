@@ -1,8 +1,9 @@
 use device_switcher_callback::{self as callback, Unregister};
+use objc2_core_foundation::{CFRetained, CFString};
 use std::collections::HashMap;
-use std::ffi::{CStr, c_void};
+use std::ffi::c_void;
 use std::mem::size_of;
-use std::ptr;
+use std::ptr::{self, NonNull};
 
 pub mod airpods;
 mod bluetooth;
@@ -12,153 +13,52 @@ use device_switcher_types::{
     ActiveRoute, Control, Controls, Device, Direction, address_from_audio_uid,
 };
 
-type AudioObjectId = u32;
-type AudioObjectPropertySelector = u32;
-type AudioObjectPropertyScope = u32;
-type AudioObjectPropertyElement = u32;
+use objc2_audio_toolbox::kAudioHardwareServiceDeviceProperty_VirtualMainVolume as PROPERTY_VIRTUAL_MAIN_VOLUME;
+use objc2_core_audio::{
+    AudioObjectAddPropertyListener, AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize,
+    AudioObjectHasProperty, AudioObjectID as AudioObjectId, AudioObjectIsPropertySettable,
+    AudioObjectPropertyAddress, AudioObjectPropertyElement, AudioObjectPropertyScope,
+    AudioObjectPropertySelector, AudioObjectRemovePropertyListener, AudioObjectSetPropertyData,
+    kAudioDevicePropertyDeviceCanBeDefaultDevice as PROPERTY_CAN_BE_DEFAULT,
+    kAudioDevicePropertyDeviceIsAlive as PROPERTY_IS_ALIVE,
+    kAudioDevicePropertyDeviceUID as PROPERTY_UID, kAudioDevicePropertyMute as PROPERTY_MUTE,
+    kAudioDevicePropertyStreams as PROPERTY_STREAMS,
+    kAudioDevicePropertyTransportType as PROPERTY_TRANSPORT,
+    kAudioDevicePropertyVolumeScalar as PROPERTY_VOLUME_SCALAR,
+    kAudioDeviceTransportTypeBluetooth as TRANSPORT_BLUETOOTH,
+    kAudioDeviceTransportTypeBluetoothLE as TRANSPORT_BLUETOOTH_LE,
+    kAudioDeviceTransportTypeBuiltIn as TRANSPORT_BUILT_IN,
+    kAudioHardwareBadObjectError as BAD_OBJECT_STATUS,
+    kAudioHardwarePropertyDefaultInputDevice as PROPERTY_DEFAULT_INPUT,
+    kAudioHardwarePropertyDefaultOutputDevice as PROPERTY_DEFAULT_OUTPUT,
+    kAudioHardwarePropertyDevices as PROPERTY_DEVICES,
+    kAudioHardwarePropertyProcessObjectList as PROPERTY_PROCESS_OBJECTS,
+    kAudioObjectPropertyElementMain as ELEMENT_MAIN, kAudioObjectPropertyName as PROPERTY_NAME,
+    kAudioObjectPropertyScopeGlobal as SCOPE_GLOBAL, kAudioObjectPropertyScopeInput as SCOPE_INPUT,
+    kAudioObjectPropertyScopeOutput as SCOPE_OUTPUT, kAudioObjectSystemObject,
+    kAudioProcessPropertyDevices as PROPERTY_PROCESS_DEVICES,
+    kAudioProcessPropertyIsRunningInput as PROPERTY_PROCESS_RUNNING_INPUT,
+    kAudioProcessPropertyIsRunningOutput as PROPERTY_PROCESS_RUNNING_OUTPUT,
+};
 type OsStatus = i32;
-type CfIndex = isize;
-type CfStringRef = *const c_void;
-type AudioObjectPropertyListenerProc = unsafe extern "C" fn(
-    AudioObjectId,
-    u32,
-    *const AudioObjectPropertyAddress,
-    *mut c_void,
-) -> OsStatus;
-
-const SYSTEM_OBJECT: AudioObjectId = 1;
-const SCOPE_GLOBAL: AudioObjectPropertyScope = u32::from_be_bytes(*b"glob");
-const SCOPE_INPUT: AudioObjectPropertyScope = u32::from_be_bytes(*b"inpt");
-const SCOPE_OUTPUT: AudioObjectPropertyScope = u32::from_be_bytes(*b"outp");
-const ELEMENT_MAIN: AudioObjectPropertyElement = 0;
-
-const PROPERTY_DEVICES: AudioObjectPropertySelector = u32::from_be_bytes(*b"dev#");
-const PROPERTY_DEFAULT_OUTPUT: AudioObjectPropertySelector = u32::from_be_bytes(*b"dOut");
-const PROPERTY_DEFAULT_INPUT: AudioObjectPropertySelector = u32::from_be_bytes(*b"dIn ");
-const PROPERTY_NAME: AudioObjectPropertySelector = u32::from_be_bytes(*b"lnam");
-const PROPERTY_UID: AudioObjectPropertySelector = u32::from_be_bytes(*b"uid ");
-const PROPERTY_TRANSPORT: AudioObjectPropertySelector = u32::from_be_bytes(*b"tran");
-const TRANSPORT_BUILT_IN: u32 = u32::from_be_bytes(*b"bltn");
-const TRANSPORT_BLUETOOTH: u32 = u32::from_be_bytes(*b"blue");
-const TRANSPORT_BLUETOOTH_LE: u32 = u32::from_be_bytes(*b"blea");
-const PROPERTY_IS_ALIVE: AudioObjectPropertySelector = u32::from_be_bytes(*b"livn");
-const PROPERTY_STREAMS: AudioObjectPropertySelector = u32::from_be_bytes(*b"stm#");
-const PROPERTY_CAN_BE_DEFAULT: AudioObjectPropertySelector = u32::from_be_bytes(*b"dflt");
-const PROPERTY_PROCESS_OBJECTS: AudioObjectPropertySelector = u32::from_be_bytes(*b"prs#");
-const PROPERTY_PROCESS_DEVICES: AudioObjectPropertySelector = u32::from_be_bytes(*b"pdv#");
-const PROPERTY_PROCESS_RUNNING_INPUT: AudioObjectPropertySelector = u32::from_be_bytes(*b"piri");
-const PROPERTY_PROCESS_RUNNING_OUTPUT: AudioObjectPropertySelector = u32::from_be_bytes(*b"piro");
-const PROPERTY_VOLUME_SCALAR: AudioObjectPropertySelector = u32::from_be_bytes(*b"volm");
-const PROPERTY_VIRTUAL_MAIN_VOLUME: AudioObjectPropertySelector = u32::from_be_bytes(*b"vmvc");
-const PROPERTY_MUTE: AudioObjectPropertySelector = u32::from_be_bytes(*b"mute");
-const BAD_OBJECT_STATUS: OsStatus = i32::from_be_bytes(*b"!obj");
+const SYSTEM_OBJECT: AudioObjectId = kAudioObjectSystemObject as AudioObjectId;
 const PROPERTY_ADDRESSES: [AudioObjectPropertyAddress; 3] = [
     AudioObjectPropertyAddress {
-        selector: PROPERTY_DEVICES,
-        scope: SCOPE_GLOBAL,
-        element: ELEMENT_MAIN,
+        mSelector: PROPERTY_DEVICES,
+        mScope: SCOPE_GLOBAL,
+        mElement: ELEMENT_MAIN,
     },
     AudioObjectPropertyAddress {
-        selector: PROPERTY_DEFAULT_OUTPUT,
-        scope: SCOPE_GLOBAL,
-        element: ELEMENT_MAIN,
+        mSelector: PROPERTY_DEFAULT_OUTPUT,
+        mScope: SCOPE_GLOBAL,
+        mElement: ELEMENT_MAIN,
     },
     AudioObjectPropertyAddress {
-        selector: PROPERTY_DEFAULT_INPUT,
-        scope: SCOPE_GLOBAL,
-        element: ELEMENT_MAIN,
+        mSelector: PROPERTY_DEFAULT_INPUT,
+        mScope: SCOPE_GLOBAL,
+        mElement: ELEMENT_MAIN,
     },
 ];
-const UTF8_ENCODING: u32 = 0x0800_0100;
-
-#[repr(C)]
-struct AudioObjectPropertyAddress {
-    selector: AudioObjectPropertySelector,
-    scope: AudioObjectPropertyScope,
-    element: AudioObjectPropertyElement,
-}
-
-#[link(name = "CoreAudio", kind = "framework")]
-unsafe extern "C" {
-    fn AudioObjectGetPropertyDataSize(
-        object_id: AudioObjectId,
-        address: *const AudioObjectPropertyAddress,
-        qualifier_data_size: u32,
-        qualifier_data: *const c_void,
-        data_size: *mut u32,
-    ) -> OsStatus;
-
-    fn AudioObjectGetPropertyData(
-        object_id: AudioObjectId,
-        address: *const AudioObjectPropertyAddress,
-        qualifier_data_size: u32,
-        qualifier_data: *const c_void,
-        data_size: *mut u32,
-        data: *mut c_void,
-    ) -> OsStatus;
-
-    fn AudioObjectSetPropertyData(
-        object_id: AudioObjectId,
-        address: *const AudioObjectPropertyAddress,
-        qualifier_data_size: u32,
-        qualifier_data: *const c_void,
-        data_size: u32,
-        data: *const c_void,
-    ) -> OsStatus;
-
-    fn AudioObjectIsPropertySettable(
-        object_id: AudioObjectId,
-        address: *const AudioObjectPropertyAddress,
-        is_settable: *mut u8,
-    ) -> OsStatus;
-
-    fn AudioObjectHasProperty(
-        object_id: AudioObjectId,
-        address: *const AudioObjectPropertyAddress,
-    ) -> u8;
-
-    fn AudioObjectAddPropertyListener(
-        object_id: AudioObjectId,
-        address: *const AudioObjectPropertyAddress,
-        listener: AudioObjectPropertyListenerProc,
-        client_data: *mut c_void,
-    ) -> OsStatus;
-
-    fn AudioObjectRemovePropertyListener(
-        object_id: AudioObjectId,
-        address: *const AudioObjectPropertyAddress,
-        listener: AudioObjectPropertyListenerProc,
-        client_data: *mut c_void,
-    ) -> OsStatus;
-}
-
-#[link(name = "AudioToolbox", kind = "framework")]
-unsafe extern "C" {
-    fn AudioHardwareServiceHasProperty(
-        object_id: AudioObjectId,
-        address: *const AudioObjectPropertyAddress,
-    ) -> u8;
-
-    fn AudioHardwareServiceIsPropertySettable(
-        object_id: AudioObjectId,
-        address: *const AudioObjectPropertyAddress,
-        is_settable: *mut u8,
-    ) -> OsStatus;
-}
-
-#[link(name = "CoreFoundation", kind = "framework")]
-unsafe extern "C" {
-    fn CFStringGetLength(string: CfStringRef) -> CfIndex;
-    fn CFStringGetMaximumSizeForEncoding(length: CfIndex, encoding: u32) -> CfIndex;
-    fn CFStringGetCString(
-        string: CfStringRef,
-        buffer: *mut i8,
-        buffer_size: CfIndex,
-        encoding: u32,
-    ) -> bool;
-    fn CFRelease(value: *const c_void);
-}
-
 trait CoreAudioDirection {
     fn scope(self) -> AudioObjectPropertyScope;
     fn default_property(self) -> AudioObjectPropertySelector;
@@ -216,8 +116,8 @@ impl Unregister for AudioListeners {
             unsafe {
                 AudioObjectRemovePropertyListener(
                     self.object_id,
-                    address,
-                    audio_property_changed,
+                    address.into(),
+                    Some(audio_property_changed),
                     info,
                 );
             }
@@ -261,7 +161,12 @@ fn watch_properties(
         };
         for address in addresses {
             let status = unsafe {
-                AudioObjectAddPropertyListener(object_id, &address, audio_property_changed, info)
+                AudioObjectAddPropertyListener(
+                    object_id,
+                    (&address).into(),
+                    Some(audio_property_changed),
+                    info,
+                )
             };
             if status != 0 {
                 listeners.unregister(info);
@@ -455,11 +360,15 @@ pub fn macos_controls_volume(device: &Device) -> bool {
         return true;
     }
     let address = property_address(PROPERTY_VIRTUAL_MAIN_VOLUME, SCOPE_OUTPUT);
+    // The virtual main volume is queried through AudioHardwareService for legacy drivers.
+    #[allow(deprecated)]
     let virtual_main = probe_property_access(
-        device.id,
-        &address,
-        AudioHardwareServiceHasProperty,
-        AudioHardwareServiceIsPropertySettable,
+        unsafe { objc2_audio_toolbox::AudioHardwareServiceHasProperty(device.id, &address) },
+        |settable| unsafe {
+            objc2_audio_toolbox::AudioHardwareServiceIsPropertySettable(
+                device.id, &address, settable,
+            )
+        },
     );
     volume_owned_by_macos(virtual_main, |element| {
         output_property_access(device.id, PROPERTY_VOLUME_SCALAR, element)
@@ -518,33 +427,26 @@ pub fn macos_controls_mute(device: &Device) -> bool {
 }
 
 fn output_property_access(id: u32, selector: u32, element: u32) -> PropertyAccess {
+    let address = AudioObjectPropertyAddress {
+        mSelector: selector,
+        mScope: SCOPE_OUTPUT,
+        mElement: element,
+    };
     probe_property_access(
-        id,
-        &AudioObjectPropertyAddress {
-            selector,
-            scope: SCOPE_OUTPUT,
-            element,
-        },
-        AudioObjectHasProperty,
-        AudioObjectIsPropertySettable,
+        unsafe { AudioObjectHasProperty(id, (&address).into()) },
+        |settable| unsafe { AudioObjectIsPropertySettable(id, (&address).into(), settable.into()) },
     )
 }
 
 fn probe_property_access(
-    id: AudioObjectId,
-    address: &AudioObjectPropertyAddress,
-    has_property: unsafe extern "C" fn(AudioObjectId, *const AudioObjectPropertyAddress) -> u8,
-    is_property_settable: unsafe extern "C" fn(
-        AudioObjectId,
-        *const AudioObjectPropertyAddress,
-        *mut u8,
-    ) -> OsStatus,
+    has_property: bool,
+    query_settable: impl FnOnce(&mut u8) -> i32,
 ) -> PropertyAccess {
-    if unsafe { has_property(id, address) } == 0 {
+    if !has_property {
         return PropertyAccess::Absent;
     }
     let mut is_settable = 0;
-    match unsafe { is_property_settable(id, address, &mut is_settable) } {
+    match query_settable(&mut is_settable) {
         0 if is_settable != 0 => PropertyAccess::Settable,
         0 => PropertyAccess::ReadOnly,
         _ => PropertyAccess::QueryFailed,
@@ -629,7 +531,9 @@ fn property_is_settable(
     address: &AudioObjectPropertyAddress,
 ) -> Result<bool, String> {
     let mut is_settable = 0u8;
-    let status = unsafe { AudioObjectIsPropertySettable(object_id, address, &mut is_settable) };
+    let status = unsafe {
+        AudioObjectIsPropertySettable(object_id, address.into(), (&mut is_settable).into())
+    };
     if status != 0 {
         return Err(format!("CoreAudio returned status {status}"));
     }
@@ -644,11 +548,11 @@ fn set_property_value<T>(
     let status = unsafe {
         AudioObjectSetPropertyData(
             object_id,
-            address,
+            address.into(),
             0,
             ptr::null(),
             size_of::<T>() as u32,
-            value as *const T as *const c_void,
+            NonNull::from(value).cast(),
         )
     };
     if status != 0 {
@@ -661,7 +565,13 @@ fn has_streams(device_id: AudioObjectId, scope: AudioObjectPropertyScope) -> boo
     let address = property_address(PROPERTY_STREAMS, scope);
     let mut data_size = 0;
     unsafe {
-        AudioObjectGetPropertyDataSize(device_id, &address, 0, ptr::null(), &mut data_size) == 0
+        AudioObjectGetPropertyDataSize(
+            device_id,
+            (&address).into(),
+            0,
+            ptr::null(),
+            (&mut data_size).into(),
+        ) == 0
             && data_size >= size_of::<AudioObjectId>() as u32
     }
 }
@@ -686,7 +596,13 @@ fn get_array_with_error<T: Copy>(
     let address = property_address(selector, scope);
     let mut data_size = 0;
     let status = unsafe {
-        AudioObjectGetPropertyDataSize(object_id, &address, 0, ptr::null(), &mut data_size)
+        AudioObjectGetPropertyDataSize(
+            object_id,
+            (&address).into(),
+            0,
+            ptr::null(),
+            (&mut data_size).into(),
+        )
     };
     if status != 0 {
         return Err(PropertyError::Status(status));
@@ -707,11 +623,11 @@ fn get_array_with_error<T: Copy>(
     let status = unsafe {
         AudioObjectGetPropertyData(
             object_id,
-            &address,
+            (&address).into(),
             0,
             ptr::null(),
-            &mut returned_size,
-            values.as_mut_ptr().cast(),
+            (&mut returned_size).into(),
+            NonNull::from(values.as_mut_slice()).cast(),
         )
     };
     if status != 0 {
@@ -755,11 +671,11 @@ fn read_property<T: Copy>(
     let status = unsafe {
         AudioObjectGetPropertyData(
             object_id,
-            address,
+            address.into(),
             0,
             ptr::null(),
-            &mut data_size,
-            value.as_mut_ptr().cast(),
+            (&mut data_size).into(),
+            NonNull::from(&mut value).cast(),
         )
     };
     if status != 0 {
@@ -785,63 +701,36 @@ fn get_cf_string_with_error(
     selector: AudioObjectPropertySelector,
 ) -> Result<String, PropertyError> {
     let address = property_address(selector, SCOPE_GLOBAL);
-    let mut string: CfStringRef = ptr::null();
-    let mut data_size = size_of::<CfStringRef>() as u32;
+    let mut string: *mut CFString = ptr::null_mut();
+    let mut data_size = size_of::<*mut CFString>() as u32;
     let status = unsafe {
         AudioObjectGetPropertyData(
             object_id,
-            &address,
+            (&address).into(),
             0,
             ptr::null(),
-            &mut data_size,
-            &mut string as *mut CfStringRef as *mut c_void,
+            (&mut data_size).into(),
+            NonNull::from(&mut string).cast(),
         )
     };
+    let string = NonNull::new(string).map(|p| unsafe { CFRetained::from_raw(p) });
     if status != 0 {
-        if !string.is_null() {
-            unsafe { CFRelease(string) };
-        }
         return Err(PropertyError::Status(status));
     }
-    if data_size as usize != size_of::<CfStringRef>() || string.is_null() {
-        if !string.is_null() {
-            unsafe { CFRelease(string) };
-        }
-        return Err(PropertyError::InvalidData(
+    string
+        .filter(|_| data_size as usize == size_of::<*mut CFString>())
+        .map(|string| string.to_string())
+        .ok_or(PropertyError::InvalidData(
             "CoreAudio returned an invalid string property",
-        ));
-    }
-
-    let value = unsafe { cf_string_to_string(string) };
-    unsafe { CFRelease(string) };
-    value
+        ))
 }
 
-unsafe fn cf_string_to_string(string: CfStringRef) -> Result<String, PropertyError> {
-    let length = unsafe { CFStringGetLength(string) };
-    let capacity = unsafe { CFStringGetMaximumSizeForEncoding(length, UTF8_ENCODING) };
-    if !(0..isize::MAX).contains(&capacity) {
-        return Err(PropertyError::InvalidData(
-            "CoreAudio returned an invalid string length",
-        ));
+#[cfg(test)]
+#[test]
+fn audio_names_are_decoded_as_unicode() {
+    for name in ["Ryo’s AirPods", ""] {
+        assert_eq!(CFString::from_str(name).to_string(), name);
     }
-
-    let mut buffer = vec![0u8; capacity as usize + 1];
-    let converted = unsafe {
-        CFStringGetCString(
-            string,
-            buffer.as_mut_ptr().cast(),
-            buffer.len() as CfIndex,
-            UTF8_ENCODING,
-        )
-    };
-    if !converted {
-        return Err(PropertyError::InvalidData(
-            "Could not decode an audio device string",
-        ));
-    }
-    let value = unsafe { CStr::from_ptr(buffer.as_ptr().cast()) };
-    Ok(value.to_string_lossy().into_owned())
 }
 
 fn property_address(
@@ -849,16 +738,16 @@ fn property_address(
     scope: AudioObjectPropertyScope,
 ) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress {
-        selector,
-        scope,
-        element: ELEMENT_MAIN,
+        mSelector: selector,
+        mScope: scope,
+        mElement: ELEMENT_MAIN,
     }
 }
 
-unsafe extern "C" fn audio_property_changed(
+unsafe extern "C-unwind" fn audio_property_changed(
     _object_id: AudioObjectId,
     _number_addresses: u32,
-    _addresses: *const AudioObjectPropertyAddress,
+    _addresses: NonNull<AudioObjectPropertyAddress>,
     client_data: *mut c_void,
 ) -> OsStatus {
     let _ = callback::dispatch(client_data, |callback: &WatchCallback| callback());

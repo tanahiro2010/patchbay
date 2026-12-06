@@ -12,3 +12,6 @@ workspace = true
 [dependencies]
 device-switcher-types = { path = "../types" }
 device-switcher-callback = { path = "../callback" }
+objc2-audio-toolbox = { workspace = true, features = ["objc2-core-audio"] }
+objc2-core-audio = { workspace = true, features = ["AudioHardware"] }
+objc2-core-foundation = { workspace = true, features = ["CFString"] }

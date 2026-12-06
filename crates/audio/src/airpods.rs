@@ -27,15 +27,18 @@ use std::time::{Duration, Instant};
 
 use super::{
     AudioObjectId, AudioObjectPropertyAddress, AudioObjectPropertyElement as Element,
-    AudioObjectPropertyScope as Scope, AudioObjectPropertySelector as Selector, CFRelease, CfIndex,
-    CfStringRef, ELEMENT_MAIN as MAIN, PROPERTY_DEFAULT_OUTPUT as DEFAULT_OUTPUT,
-    PROPERTY_DEVICES as DEVICES, PROPERTY_STREAMS as DEVICE_STREAMS, PROPERTY_UID as DEVICE_UID,
+    AudioObjectPropertyScope as Scope, AudioObjectPropertySelector as Selector,
+    ELEMENT_MAIN as MAIN, PROPERTY_DEFAULT_OUTPUT as DEFAULT_OUTPUT, PROPERTY_DEVICES as DEVICES,
+    PROPERTY_STREAMS as DEVICE_STREAMS, PROPERTY_UID as DEVICE_UID,
     PROPERTY_VOLUME_SCALAR as VOLUME_SCALAR, SCOPE_GLOBAL as GLOBAL, SCOPE_INPUT as INPUT,
-    SCOPE_OUTPUT as OUTPUT, SYSTEM_OBJECT, UTF8_ENCODING, Watcher, get_array, get_cf_string,
+    SCOPE_OUTPUT as OUTPUT, SYSTEM_OBJECT, Watcher, get_array, get_cf_string,
     get_cf_string_with_error, get_property, property_is_settable as is_settable, read_property,
     set_property_value as set_property, watch_properties,
 };
 
+type CfIndex = isize;
+type CfStringRef = *const c_void;
+const UTF8_ENCODING: u32 = 0x0800_0100;
 type CfNumberRef = *const c_void;
 type CfDictionaryRef = *const c_void;
 
@@ -88,6 +91,7 @@ struct DictionaryValueCallbacks {
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
+    fn CFRelease(value: *const c_void);
     fn CFStringCreateWithCString(
         allocator: *const c_void,
         string: *const c_char,
@@ -699,9 +703,9 @@ fn set_bluetooth_format(device_id: AudioObjectId, format: u32) -> Result<(), Str
 
 fn address(selector: Selector, scope: Scope, element: Element) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress {
-        selector,
-        scope,
-        element,
+        mSelector: selector,
+        mScope: scope,
+        mElement: element,
     }
 }
 
