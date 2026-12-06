@@ -15,3 +15,6 @@ device-switcher-callback = { path = "../callback" }
 objc2-audio-toolbox = { workspace = true, features = ["objc2-core-audio"] }
 objc2-core-audio = { workspace = true, features = ["AudioHardware"] }
 objc2-core-foundation = { workspace = true, features = ["CFString", "CFNumber", "CFDictionary"] }
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSArray", "NSEnumerator"] }
+objc2-io-bluetooth = { workspace = true, features = ["objc2", "Bluetooth", "IOBluetoothDevice", "IOBluetoothObject", "IOBluetoothSDPServiceRecord", "objc2-foundation"] }
