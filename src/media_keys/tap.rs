@@ -146,14 +146,13 @@ impl Drop for Tap {
 }
 
 fn run(shared: Arc<Shared>, ready: SyncSender<Ready>) {
-    let mut context = Box::new(Context {
+    let context = Box::into_raw(Box::new(Context {
         shared,
         latch: Latch::default(),
         revisions: [0; 5],
         port: ptr::null_mut(),
         ready: Some(ready),
-    });
-    let data = ptr::from_mut(context.as_mut()).cast();
+    }));
     unsafe {
         let port = CGEventTapCreate(
             SESSION_TAP,
@@ -161,27 +160,29 @@ fn run(shared: Arc<Shared>, ready: SyncSender<Ready>) {
             ACTIVE,
             1 << SYSTEM_DEFINED,
             event_tapped,
-            data,
+            context.cast(),
         );
         if port.is_null() {
-            if let Some(ready) = context.ready.take() {
+            if let Some(ready) = (*context).ready.take() {
                 let _ = ready.send(Err(if access::trusted() {
                     TapError::Create
                 } else {
                     TapError::NotTrusted
                 }));
             }
+            drop(Box::from_raw(context));
             return;
         }
-        context.port = port;
+        (*context).port = port;
         let source = CFMachPortCreateRunLoopSource(ptr::null(), port, 0);
         if !source.is_null() {
-            run_source(source, data);
+            run_source(source, context.cast());
             CFRunLoopSourceInvalidate(source);
             CFRelease(source);
         }
         CFMachPortInvalidate(port);
         CFRelease(port);
+        drop(Box::from_raw(context));
     }
 }
 
