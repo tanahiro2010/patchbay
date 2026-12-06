@@ -11,7 +11,6 @@
         packages = [
           rustToolchain
           pkgs.actionlint
-          pkgs.jq
           pkgs.just
           pkgs.nushell
           pkgs.nufmt

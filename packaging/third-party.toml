@@ -1,0 +1,32 @@
+# Copyright lines for crates whose MIT text cargo-about supplies from a template.
+[[crate]]
+names = ["rune", "rune-core", "rune-edit", "rune-gpu", "rune-image", "rune-media", "rune-spell", "rune-taffy", "rune-text"]
+copyright = ["Copyright (c) 2026 Anomaly"]
+
+[[crate]]
+names = ["objc2", "objc2-encode", "objc2-foundation", "objc2-app-kit", "objc-sys", "block2"]
+copyright = ["Copyright (c) Steven Sheldon", "Copyright 2026 Mads Marquart"]
+
+[[crate]]
+names = ["dispatch"]
+copyright = ["Copyright (c) Steven Sheldon"]
+
+[[crate]]
+names = ["taffy"]
+copyright = ["Copyright (c) 2018 Visly Inc.", "Copyright (c) 2026 Taffy Authors"]
+
+[[crate]]
+names = ["dpi", "libm"]
+copyright = []
+
+[[material]]
+name = "Inter"
+file = "Inter-LICENSE.txt"
+
+[[material]]
+name = "libm code in dpi"
+file = "dpi-LIBM-MIT.txt"
+
+[[material]]
+name = "m1ddc"
+file = "m1ddc-LICENSE"

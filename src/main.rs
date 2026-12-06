@@ -22,6 +22,12 @@ const TITLE: &str = "Device Switcher";
 const VERSION: &str = include_str!("../VERSION");
 const ID: &str = "com.ryoppippi.audio-switcher";
 
+fn version_label() -> String {
+    match option_env!("DEVICE_SWITCHER_NIGHTLY_REV") {
+        Some(rev) => format!("Nightly {rev}"),
+        None => format!("Version {}", VERSION.trim()),
+    }
+}
 fn main() {
     let fixture = std::env::args().any(|argument| argument == "--fixture-audio");
     let picker = App::new(AppSpec {

@@ -1,10 +1,20 @@
 {
   craneLib,
+  cargo-about,
+  cargo-deny,
   lib,
+  librsvg,
+  linkFarm,
   m1ddc,
+  nushell,
   runCommand,
   runeSource,
+  rustToolchain,
   stdenvNoCC,
+}:
+{
+  nightlyRev ? null,
+  tooling ? false,
 }:
 let
   version = lib.fileContents ./VERSION;
@@ -13,6 +23,7 @@ let
     fileset = lib.fileset.unions [
       ./Cargo.toml
       ./Cargo.lock
+      ./clippy.toml
       ./VERSION
       ./src
       ./crates/audio/Cargo.toml
@@ -27,6 +38,11 @@ let
     cargoVendorDir = import ./nix/cargo-vendor.nix { inherit craneLib lib runeSource; };
     strictDeps = true;
     doCheck = false;
+  };
+  noticeTexts = linkFarm "device-switcher-notice-texts" {
+    "Inter-LICENSE.txt" = "${runeSource}/crates/rune/assets/Inter-LICENSE.txt";
+    "dpi-LIBM-MIT.txt" = ./packaging/licences/dpi-LIBM-MIT.txt;
+    "m1ddc-LICENSE" = "${m1ddc.src}/LICENSE";
   };
   artifacts = import ./nix/cargo-artifacts.nix {
     inherit
@@ -46,42 +62,70 @@ let
     commonArgs
     // {
       inherit (artifacts) cargoArtifacts;
-      cargoExtraArgs = "--locked --package device-switcher";
-      env.NIX_LDFLAGS = "-dead_strip_dylibs";
+      cargoExtraArgs =
+        "--locked --package device-switcher" + lib.optionalString tooling " --features rune/tooling";
+      env = {
+        NIX_LDFLAGS = "-dead_strip_dylibs";
+      }
+      // lib.optionalAttrs (nightlyRev != null) {
+        DEVICE_SWITCHER_NIGHTLY_REV = nightlyRev;
+      };
       passthru = artifacts // {
-        inherit commonArgs;
+        inherit commonArgs licences;
       };
       meta = metadata // {
         mainProgram = "device-switcher";
       };
     }
   );
+  licences =
+    runCommand "device-switcher-licences"
+      {
+        nativeBuildInputs = [
+          rustToolchain
+          cargo-about
+          cargo-deny
+          nushell
+        ];
+      }
+      ''
+        nu --no-config-file ${./packaging/notices.nu} "$out" ${src} \
+          ${commonArgs.cargoVendorDir}/config.toml ${./deny.toml} ${./packaging/third-party.toml} ${noticeTexts}
+      '';
+  plist = stdenvNoCC.mkDerivation {
+    name = "device-switcher-Info.plist";
+    dontUnpack = true;
+    installPhase = ''
+      substitute ${./packaging/Info.plist} "$out" \
+        --subst-var-by version "${version}" \
+        --subst-var-by nightlyRev "${if nightlyRev == null then "" else nightlyRev}"
+    '';
+  };
+  nightlyIcon =
+    runCommand "device-switcher-nightly.icns"
+      {
+        nativeBuildInputs = [
+          librsvg
+          nushell
+        ];
+      }
+      ''
+        nu --no-config-file ${./scripts/render-icon.nu} ${./packaging/nightly-icon.svg} "$out"
+      '';
 in
 stdenvNoCC.mkDerivation {
   pname = "device-switcher-app";
   name = "Device-Switcher.app";
   inherit version;
   dontUnpack = true;
+  dontFixup = true;
 
   installPhase = ''
     runHook preInstall
-    mkdir -p "$out/Contents/MacOS"
-    install -m 755 ${binary}/bin/device-switcher "$out/Contents/MacOS/device-switcher"
-    install -Dm755 ${m1ddc}/bin/m1ddc "$out/Contents/Helpers/m1ddc"
-    install -Dm644 ${m1ddc.src}/LICENSE "$out/Contents/Resources/m1ddc-LICENSE"
-    substitute ${./packaging/Info.plist} "$out/Contents/Info.plist" \
-      --subst-var-by version "${version}"
+    ${lib.getExe nushell} --no-config-file ${./scripts/install-app.nu} \
+      ${binary}/bin/device-switcher ${m1ddc}/bin/m1ddc ${m1ddc.src}/LICENSE \
+      ${licences} ${plist} "$out" ${lib.optionalString (nightlyRev != null) (toString nightlyIcon)}
     runHook postInstall
-  '';
-
-  postFixup = ''
-    executable="$out/Contents/MacOS/device-switcher"
-    if /usr/bin/otool -L "$executable" | tail -n +2 | grep -F /nix/store/; then
-      exit 1
-    fi
-    /usr/bin/codesign --force --sign - "$out/Contents/Helpers/m1ddc"
-    /usr/bin/codesign --force --sign - "$out"
-    /usr/bin/codesign --verify --deep --strict "$out"
   '';
 
   passthru = { inherit binary; };

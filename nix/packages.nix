@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ inputs, self, ... }:
 {
   perSystem =
     { pkgs, ... }:
@@ -7,17 +7,21 @@
         rust-bin = inputs.rust-overlay.lib.mkRustBin { } pkgs;
       };
       craneLib = (inputs.crane.mkLib pkgs).overrideToolchain rustToolchain;
-      app = pkgs.callPackage ../package.nix {
-        inherit craneLib;
+      mkApp = pkgs.callPackage ../package.nix {
+        inherit craneLib rustToolchain;
         runeSource = inputs.rune-source;
       };
+      app = mkApp { nightlyRev = self.shortRev or self.dirtyShortRev or "unknown"; };
     in
     {
       _module.args = { inherit craneLib rustToolchain; };
       packages = {
         inherit app;
         default = app;
+        app-stable = mkApp { };
         device-switcher = app.binary;
+        device-switcher-fixtures = (mkApp { tooling = true; }).binary;
+        changelogithub = pkgs.callPackage ./changelogithub { };
         rust-toolchain = rustToolchain;
       };
     };

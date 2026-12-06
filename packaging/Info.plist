@@ -16,6 +16,8 @@
 	<string>@version@</string>
 	<key>CFBundleVersion</key>
 	<string>@version@</string>
+	<key>DeviceSwitcherNightlyRevision</key>
+	<string>@nightlyRev@</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>LSUIElement</key>

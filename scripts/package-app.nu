@@ -1,0 +1,71 @@
+#!/usr/bin/env nix
+#! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
+
+use ./bundle.nu [copy-bundle plist-value]
+
+const SETTINGS = path self ../packaging/dmg/settings.py
+const ENTITLEMENTS = path self ../packaging/Entitlements.plist
+
+def main [
+    channel: string
+    --app: path
+    --out: path = 'dist'
+    --identity: string = '-'
+    --build: int
+    --notarize
+] {
+    let package = match $channel {
+        nightly => 'app'
+        stable => 'app-stable'
+        _ => { error make {msg: $'Unknown release channel ($channel)'} }
+    }
+    let built = if $app == null {
+        ^nix build $'.#($package)' --no-link --print-out-paths | str trim
+    } else {
+        $app | path expand
+    }
+    let revision = plist-value $built DeviceSwitcherNightlyRevision
+    if ($channel == nightly) != ($revision != '') {
+        error make {msg: $'The app bundle does not match the ($channel) channel'}
+    }
+    let out = $out | path expand
+    mkdir $out
+    let scratch = mktemp --directory
+    let bundle = $scratch | path join 'Device Switcher.app'
+    let zip = $scratch | path join Device-Switcher-macos-arm64.zip
+    let dmg = $scratch | path join Device-Switcher-macos-arm64.dmg
+    let failure = try {
+        copy-bundle $built $bundle
+        if $build != null {
+            ^/usr/bin/plutil -replace CFBundleVersion -string ($build | into string) ($bundle | path join Contents Info.plist)
+        }
+        let signing = if $identity == '-' { [] } else { [--timestamp --options runtime] }
+        ^/usr/bin/codesign --force ...$signing --sign $identity ($bundle | path join Contents Helpers m1ddc)
+        ^/usr/bin/codesign --force ...$signing --entitlements $ENTITLEMENTS --sign $identity $bundle
+        ^/usr/bin/codesign --verify --deep --strict $bundle
+        if $notarize {
+            ^/usr/bin/ditto -c -k --sequesterRsrc --keepParent $bundle $zip
+            notarize $zip
+            ^/usr/bin/xcrun stapler staple $bundle
+            ^/usr/sbin/spctl --assess --type execute $bundle
+            rm $zip
+        }
+        ^/usr/bin/ditto -c -k --sequesterRsrc --keepParent $bundle $zip
+        ^nix shell --inputs-from . nixpkgs#python3Packages.dmgbuild --command dmgbuild -s $SETTINGS -D $'app=($bundle)' 'Device Switcher' $dmg
+        ^/usr/bin/codesign --force ...$signing --sign $identity $dmg
+        ^/usr/bin/codesign --verify --strict $dmg
+        if $notarize {
+            notarize $dmg
+            ^/usr/bin/xcrun stapler staple $dmg
+            ^/usr/sbin/spctl --assess --type open --context context:primary-signature $dmg
+        }
+        mv --force $zip $dmg $out
+        null
+    } catch {|err| $err }
+    rm --recursive $scratch
+    if $failure != null { error make $failure }
+}
+
+def notarize [file: path] {
+    ^/usr/bin/xcrun notarytool submit $file --key $env.NOTARY_KEY_PATH --key-id $env.NOTARY_KEY_ID --issuer $env.NOTARY_ISSUER --wait
+}
