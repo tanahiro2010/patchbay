@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
+pub mod modes;
+
 const BUILTIN_PREFIX: &str = "builtin:";
 static DDC_COMMAND: Mutex<()> = Mutex::new(());
 static MAXIMA: LazyLock<Mutex<Maxima>> = LazyLock::new(|| Mutex::new(Maxima::default()));
@@ -46,6 +48,55 @@ fn record_write(result: Result<(), String>) -> Result<(), String> {
 pub struct Display {
     pub uuid: String,
     pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Screen {
+    pub id: u32,
+    pub uuid: String,
+    pub name: String,
+    pub builtin: bool,
+}
+
+impl Screen {
+    pub fn owns(&self, display: &Display) -> bool {
+        self.uuid.eq_ignore_ascii_case(&display.uuid)
+            || display.uuid == format!("{BUILTIN_PREFIX}{}", self.id)
+    }
+}
+
+pub fn screens() -> Vec<Screen> {
+    #[cfg(target_os = "macos")]
+    return builtin::screens();
+    #[cfg(not(target_os = "macos"))]
+    return Vec::new();
+}
+
+pub fn screen_modes(_id: u32) -> Result<modes::ModeList, String> {
+    #[cfg(target_os = "macos")]
+    return builtin::screen_modes(_id);
+    #[cfg(not(target_os = "macos"))]
+    return Err("Resolution switching needs macOS".to_owned());
+}
+
+pub fn set_screen_mode(
+    _id: u32,
+    _uuid: &str,
+    _resolution: modes::Resolution,
+) -> Result<modes::ModeTarget, String> {
+    #[cfg(target_os = "macos")]
+    return builtin::set_screen_mode(_id, _uuid, _resolution);
+    #[cfg(not(target_os = "macos"))]
+    return Err("Resolution switching needs macOS".to_owned());
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn cg_error(code: i32) -> String {
+    match code {
+        1001 => "macOS rejected that resolution".to_owned(),
+        1004 => "Display is busy (full screen or captured)".to_owned(),
+        _ => format!("Couldn't change resolution (CoreGraphics error {code})"),
+    }
 }
 
 pub fn displays() -> Vec<Display> {
@@ -407,10 +458,17 @@ fn executable() -> Option<PathBuf> {
 mod builtin {
     use std::collections::HashMap;
     use std::ffi::{CStr, c_char, c_void};
+    use std::ptr;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
+    use super::modes::{self, ModeInfo, ModeList, ModeTarget, Resolution};
+    use super::{Screen, cg_error};
+
     type DisplayId = u32;
+    type CGDisplayModeRef = *const c_void;
+    type CGDisplayConfigRef = *mut c_void;
+    type CfArrayRef = *const c_void;
     type CfIndex = isize;
     type CfStringRef = *const c_void;
     type CfDictionaryRef = *const c_void;
@@ -422,6 +480,7 @@ mod builtin {
     const MAX_DISPLAYS: u32 = 32;
     const RTLD_LAZY: i32 = 1;
     const UTF8_ENCODING: u32 = 0x0800_0100;
+    const CONFIGURE_PERMANENTLY: u32 = 2;
     // kIOPMMessageClamshellStateChange, from IOKit/pwr_mgt/IOPM.h.
     const CLAMSHELL_STATE_CHANGED: u32 = (0x38 << 26) | (13 << 14) | 0x100;
 
@@ -436,8 +495,32 @@ mod builtin {
         ) -> i32;
         fn CGDisplayIsBuiltin(display: DisplayId) -> i32;
         fn CGDisplayIsActive(display: DisplayId) -> i32;
+        fn CGDisplayIsInMirrorSet(display: DisplayId) -> u32;
+        fn CGDisplayMirrorsDisplay(display: DisplayId) -> DisplayId;
         fn CGDisplayIOServicePort(display: DisplayId) -> u32;
         fn CGMainDisplayID() -> DisplayId;
+        static kCGDisplayShowDuplicateLowResolutionModes: CfStringRef;
+        fn CGDisplayCopyAllDisplayModes(display: DisplayId, options: CfDictionaryRef)
+        -> CfArrayRef;
+        fn CGDisplayCopyDisplayMode(display: DisplayId) -> CGDisplayModeRef;
+        fn CGDisplayModeGetWidth(mode: CGDisplayModeRef) -> usize;
+        fn CGDisplayModeGetHeight(mode: CGDisplayModeRef) -> usize;
+        fn CGDisplayModeGetPixelWidth(mode: CGDisplayModeRef) -> usize;
+        fn CGDisplayModeGetPixelHeight(mode: CGDisplayModeRef) -> usize;
+        fn CGDisplayModeGetRefreshRate(mode: CGDisplayModeRef) -> f64;
+        fn CGDisplayModeGetIOFlags(mode: CGDisplayModeRef) -> u32;
+        fn CGDisplayModeGetIODisplayModeID(mode: CGDisplayModeRef) -> i32;
+        fn CGDisplayModeIsUsableForDesktopGUI(mode: CGDisplayModeRef) -> bool;
+        fn CGDisplayModeRelease(mode: CGDisplayModeRef);
+        fn CGBeginDisplayConfiguration(config: *mut CGDisplayConfigRef) -> i32;
+        fn CGConfigureDisplayWithDisplayMode(
+            config: CGDisplayConfigRef,
+            display: DisplayId,
+            mode: CGDisplayModeRef,
+            options: CfDictionaryRef,
+        ) -> i32;
+        fn CGCompleteDisplayConfiguration(config: CGDisplayConfigRef, option: u32) -> i32;
+        fn CGCancelDisplayConfiguration(config: CGDisplayConfigRef) -> i32;
         fn CGDisplayRegisterReconfigurationCallback(
             callback: ReconfigurationCallback,
             context: *mut c_void,
@@ -456,6 +539,19 @@ mod builtin {
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
         static kCFRunLoopCommonModes: CfStringRef;
+        static kCFBooleanTrue: *const c_void;
+        static kCFTypeDictionaryKeyCallBacks: c_void;
+        static kCFTypeDictionaryValueCallBacks: c_void;
+        fn CFArrayGetCount(array: CfArrayRef) -> CfIndex;
+        fn CFArrayGetValueAtIndex(array: CfArrayRef, index: CfIndex) -> *const c_void;
+        fn CFDictionaryCreate(
+            allocator: *const c_void,
+            keys: *const *const c_void,
+            values: *const *const c_void,
+            count: CfIndex,
+            key_callbacks: *const c_void,
+            value_callbacks: *const c_void,
+        ) -> CfDictionaryRef;
         fn CFRunLoopGetMain() -> *mut c_void;
         fn CFRunLoopAddSource(run_loop: *mut c_void, source: *mut c_void, mode: CfStringRef);
         fn CFRunLoopRemoveSource(run_loop: *mut c_void, source: *mut c_void, mode: CfStringRef);
@@ -697,6 +793,175 @@ mod builtin {
         unsafe { CGMainDisplayID() }
     }
 
+    pub(super) fn screens() -> Vec<Screen> {
+        let main = main_display_id();
+        let mut screens = online_display_ids()
+            .into_iter()
+            .filter(|id| unsafe {
+                CGDisplayIsActive(*id) != 0
+                    && (CGDisplayIsInMirrorSet(*id) == 0 || CGDisplayMirrorsDisplay(*id) == 0)
+            })
+            .filter_map(|id| {
+                Some(Screen {
+                    id,
+                    uuid: display_uuid(id)?,
+                    name: display_name(id),
+                    builtin: unsafe { CGDisplayIsBuiltin(id) != 0 },
+                })
+            })
+            .collect::<Vec<_>>();
+        screens.sort_by(|a, b| {
+            (!a.builtin, a.id != main, &a.name).cmp(&(!b.builtin, b.id != main, &b.name))
+        });
+        screens
+    }
+
+    struct Cf(*const c_void);
+
+    impl Cf {
+        fn owned(value: *const c_void) -> Option<Self> {
+            if value.is_null() {
+                None
+            } else {
+                Some(Self(value))
+            }
+        }
+    }
+
+    impl Drop for Cf {
+        fn drop(&mut self) {
+            unsafe { CFRelease(self.0) };
+        }
+    }
+
+    struct DisplayMode(CGDisplayModeRef);
+
+    impl Drop for DisplayMode {
+        fn drop(&mut self) {
+            unsafe { CGDisplayModeRelease(self.0) };
+        }
+    }
+
+    fn mode_info(mode: CGDisplayModeRef) -> ModeInfo {
+        unsafe {
+            ModeInfo {
+                id: CGDisplayModeGetIODisplayModeID(mode),
+                resolution: Resolution {
+                    width: CGDisplayModeGetWidth(mode) as u32,
+                    height: CGDisplayModeGetHeight(mode) as u32,
+                    pixel_width: CGDisplayModeGetPixelWidth(mode) as u32,
+                    pixel_height: CGDisplayModeGetPixelHeight(mode) as u32,
+                },
+                refresh_mhz: (CGDisplayModeGetRefreshRate(mode) * 1000.0).round() as u32,
+                flags: CGDisplayModeGetIOFlags(mode),
+                desktop: CGDisplayModeIsUsableForDesktopGUI(mode),
+            }
+        }
+    }
+
+    fn current_mode(id: DisplayId) -> Option<ModeInfo> {
+        let mode = unsafe { CGDisplayCopyDisplayMode(id) };
+        if mode.is_null() {
+            return None;
+        }
+        let mode = DisplayMode(mode);
+        Some(mode_info(mode.0))
+    }
+
+    struct DisplayModes(Cf);
+
+    impl DisplayModes {
+        fn copy(id: DisplayId) -> Result<Self, String> {
+            let unavailable = || "Couldn't list display resolutions".to_owned();
+            unsafe {
+                // Some displays omit every HiDPI mode without this option.
+                let options = Cf::owned(CFDictionaryCreate(
+                    ptr::null(),
+                    &raw const kCGDisplayShowDuplicateLowResolutionModes,
+                    &raw const kCFBooleanTrue,
+                    1,
+                    &raw const kCFTypeDictionaryKeyCallBacks,
+                    &raw const kCFTypeDictionaryValueCallBacks,
+                ))
+                .ok_or_else(unavailable)?;
+                Cf::owned(CGDisplayCopyAllDisplayModes(id, options.0))
+                    .map(Self)
+                    .ok_or_else(unavailable)
+            }
+        }
+
+        fn iter(&self) -> impl Iterator<Item = CGDisplayModeRef> + '_ {
+            let Self(Cf(array)) = *self;
+            (0..unsafe { CFArrayGetCount(array) })
+                .map(move |index| unsafe { CFArrayGetValueAtIndex(array, index) })
+                .filter(|mode| !mode.is_null())
+        }
+    }
+
+    pub(super) fn screen_modes(id: DisplayId) -> Result<ModeList, String> {
+        let modes = DisplayModes::copy(id)?
+            .iter()
+            .map(mode_info)
+            .collect::<Vec<_>>();
+        Ok(modes::mode_list(&modes, current_mode(id).as_ref()))
+    }
+
+    pub(super) fn set_screen_mode(
+        id: DisplayId,
+        uuid: &str,
+        resolution: Resolution,
+    ) -> Result<ModeTarget, String> {
+        if !display_uuid(id).is_some_and(|actual| actual.eq_ignore_ascii_case(uuid)) {
+            return Err("Display changed; try again".to_owned());
+        }
+        let modes = DisplayModes::copy(id)?;
+        let modes_with_info = modes
+            .iter()
+            .map(|mode| (mode_info(mode), mode))
+            .collect::<Vec<_>>();
+        let infos = modes_with_info
+            .iter()
+            .map(|(info, _)| *info)
+            .collect::<Vec<_>>();
+        let current = current_mode(id);
+        let unavailable = || "That resolution is no longer available".to_owned();
+        let picked = modes::find(&infos, resolution, current.as_ref()).ok_or_else(unavailable)?;
+        if let Some(current) = current
+            && picked.resolution == current.resolution
+            && picked.refresh_mhz == current.refresh_mhz
+        {
+            return Ok(current.into());
+        }
+        let (_, mode) = modes_with_info
+            .into_iter()
+            .find(|(info, _)| *info == picked)
+            .ok_or_else(unavailable)?;
+        // The ID can be reassigned while the mode list is being copied.
+        if !display_uuid(id).is_some_and(|actual| actual.eq_ignore_ascii_case(uuid)) {
+            return Err("Display changed; try again".to_owned());
+        }
+        unsafe {
+            let mut config = ptr::null_mut();
+            let status = CGBeginDisplayConfiguration(&mut config);
+            if status != 0 {
+                return Err(cg_error(status));
+            }
+            let status = CGConfigureDisplayWithDisplayMode(config, id, mode, ptr::null());
+            if status != 0 {
+                CGCancelDisplayConfiguration(config);
+                return Err(cg_error(status));
+            }
+            let status = CGCompleteDisplayConfiguration(config, CONFIGURE_PERMANENTLY);
+            if status != 0 {
+                return Err(cg_error(status));
+            }
+        }
+        current_mode(id)
+            .filter(|mode| mode.resolution == resolution)
+            .map(Into::into)
+            .ok_or_else(|| "macOS kept the previous resolution".to_owned())
+    }
+
     fn online_display_ids() -> Vec<DisplayId> {
         let mut display_ids = [0; MAX_DISPLAYS as usize];
         let mut count = 0;
@@ -710,23 +975,20 @@ mod builtin {
 
     pub(crate) fn display_uuid(id: DisplayId) -> Option<String> {
         unsafe {
-            let uuid = CGDisplayCreateUUIDFromDisplayID(id);
-            if uuid.is_null() {
-                return None;
-            }
-            let value = CFUUIDCreateString(std::ptr::null(), uuid);
-            CFRelease(uuid);
-            if value.is_null() {
-                return None;
-            }
-            let uuid = cf_string_to_rust(value);
-            CFRelease(value);
-            uuid.map(|value| value.to_ascii_uppercase())
+            let uuid = Cf::owned(CGDisplayCreateUUIDFromDisplayID(id))?;
+            let value = Cf::owned(CFUUIDCreateString(ptr::null(), uuid.0))?;
+            cf_string_to_rust(value.0).map(|value| value.to_ascii_uppercase())
         }
     }
 
     pub fn display_name(id: DisplayId) -> String {
-        display_product_name(id).unwrap_or_else(|| "Built-in Display".to_owned())
+        display_product_name(id).unwrap_or_else(|| {
+            if unsafe { CGDisplayIsBuiltin(id) != 0 } {
+                "Built-in Display".to_owned()
+            } else {
+                "Display".to_owned()
+            }
+        })
     }
 
     pub fn lid_is_closed() -> bool {
@@ -899,6 +1161,40 @@ mod builtin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screen_owns_ddc_and_builtin() {
+        let screen = Screen {
+            id: 42,
+            uuid: DELL_UUID.to_owned(),
+            name: "Display".to_owned(),
+            builtin: true,
+        };
+        for uuid in [
+            DELL_UUID.to_owned(),
+            DELL_UUID.to_ascii_lowercase(),
+            "builtin:42".to_owned(),
+        ] {
+            assert!(screen.owns(&Display {
+                uuid,
+                name: String::new()
+            }));
+        }
+        assert!(!screen.owns(&Display {
+            uuid: "builtin:40".to_owned(),
+            name: String::new()
+        }));
+    }
+
+    #[test]
+    fn cg_error_messages() {
+        assert_eq!(cg_error(1001), "macOS rejected that resolution");
+        assert_eq!(cg_error(1004), "Display is busy (full screen or captured)");
+        assert_eq!(
+            cg_error(1002),
+            "Couldn't change resolution (CoreGraphics error 1002)"
+        );
+    }
 
     const DELL_UUID: &str = "5F129C20-8DDC-4167-B365-41567CECAD93";
     const SECOND_UUID: &str = "A0B1C2D3-0001-0002-0003-010203040506";
