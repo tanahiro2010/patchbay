@@ -5,14 +5,14 @@ use rune::{
 
 use crate::audio::{Device, Direction};
 use crate::displays;
-use crate::picker::{AUDIO_HEADER, DEVICE_LIST, Picker, device_key};
+use crate::picker::{AUDIO_HEADER, DEVICE_LIST, Picker, device_key, device_scroll};
 
 const ROW_HEIGHT: f32 = 43.0;
 const COMPACT_ROW_HEIGHT: f32 = 34.0;
 const HEADING_HEIGHT: f32 = 24.0;
 const SECTION_GAP: f32 = 6.0;
 const CONTROLS_HEIGHT: f32 = 50.0;
-const MAX_VISIBLE_ROWS: usize = 7;
+const MAX_ROWS_PER_DIRECTION: usize = 4;
 const SLIDER_WIDTH: f32 = 207.0;
 const SLIDER_HEIGHT: f32 = 26.0;
 const KNOB: f32 = 14.0;
@@ -618,33 +618,40 @@ fn device_section(
         Direction::Output => "OUTPUT",
         Direction::Input => "INPUT",
     };
-    let mut found = false;
-    let mut section =
-        col()
-            .w_full()
-            .child(row().h(HEADING_HEIGHT).px(9.0).center_y().child(label(
-                title,
-                10.0,
-                700.0,
-                palette.secondary,
-            )));
+    let mut list = col().w_full();
+    let mut count = 0;
     for (rank, (index, device)) in devices
         .iter()
         .enumerate()
         .filter(|(_, device)| device.direction == direction)
         .enumerate()
     {
-        found = true;
-        section = section.child(device_row(device, index, rank + 1, picker, palette));
+        count += 1;
+        list = list.child(device_row(device, index, rank + 1, picker, palette));
     }
-    if !found {
-        section = section.child(
+    if count == 0 {
+        list = list.child(
             el().h(device_row_height(picker))
                 .px(11.0)
                 .center_y()
                 .child(label("No devices", 13.0, 500.0, palette.secondary)),
         );
     }
+    let section = col()
+        .w_full()
+        .child(row().h(HEADING_HEIGHT).px(9.0).center_y().child(label(
+            title,
+            10.0,
+            700.0,
+            palette.secondary,
+        )))
+        .child(
+            el().key(device_scroll(direction))
+                .w_full()
+                .h(count.clamp(1, MAX_ROWS_PER_DIRECTION) as f32 * device_row_height(picker))
+                .scroll(ScrollSpec::default())
+                .child(list),
+        );
     if devices.is_empty() {
         section
     } else {
@@ -798,39 +805,19 @@ fn audio_section(picker: &Picker, palette: &Palette) -> El {
         return section;
     }
     let devices = picker.visible_devices();
-    let outputs = devices
-        .iter()
-        .filter(|device| device.direction == Direction::Output)
-        .count();
-    let rows = outputs.max(1) + (devices.len() - outputs).max(1);
-    let controls_height = if devices.is_empty() {
-        0.0
-    } else {
-        2.0 * CONTROLS_HEIGHT
-    };
-    let height = 2.0 * (HEADING_HEIGHT + SECTION_GAP)
-        + 1.0
-        + controls_height
-        + rows.min(MAX_VISIBLE_ROWS) as f32 * device_row_height(picker);
-
     section = section.child(
-        el().key(DEVICE_LIST)
+        col()
+            .key(DEVICE_LIST)
             .label("Audio devices")
             .focusable(true)
             .autofocus()
             .no_focus_ring()
             .on_key(Picker::key)
             .w_full()
-            .h(height)
-            .scroll(ScrollSpec::default())
-            .child(
-                col()
-                    .w_full()
-                    .gap(SECTION_GAP)
-                    .child(device_section(picker, &devices, Direction::Input, palette))
-                    .child(el().w_full().h(1.0).fill(palette.border))
-                    .child(device_section(picker, &devices, Direction::Output, palette)),
-            ),
+            .gap(SECTION_GAP)
+            .child(device_section(picker, &devices, Direction::Input, palette))
+            .child(el().w_full().h(1.0).fill(palette.border))
+            .child(device_section(picker, &devices, Direction::Output, palette)),
     );
     if let Some(message) = &picker.problem {
         section = section.child(label(message.clone(), 11.0, 600.0, palette.warning));

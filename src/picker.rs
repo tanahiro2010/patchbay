@@ -498,7 +498,7 @@ impl Picker {
 
     fn reveal_selected(&self, tx: &mut Tx) {
         if let Some(device) = self.visible_devices().get(self.selected) {
-            tx.scroll_into_view_in(DEVICE_LIST, device_key(device));
+            tx.scroll_into_view_in(device_scroll(device.direction), device_key(device));
         }
     }
 
@@ -1069,6 +1069,13 @@ impl Picker {
 
 pub fn device_key(device: &Device) -> String {
     format!("device-{}-{}", device.direction.label(), device.uid)
+}
+
+pub fn device_scroll(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Input => "input-devices-scroll",
+        Direction::Output => "output-devices-scroll",
+    }
 }
 
 fn same_devices(
