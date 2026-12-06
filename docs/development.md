@@ -1,6 +1,6 @@
 # Development
 
-Requires an Apple silicon Mac running macOS 26 or later and Nix. The local app has an ad-hoc signature.
+Building requires an Apple silicon Mac running macOS 26 or later and Nix. The local app has an ad-hoc signature.
 
 Each ad-hoc rebuild loses its Accessibility grant. Run `tccutil reset Accessibility com.ryoppippi.audio-switcher`, then grant access again in System Settings. The hardware key tap runs only in live mode. E2E and tooling use the fixture picker.
 
@@ -8,6 +8,8 @@ Each ad-hoc rebuild loses its Accessibility grant. Run `tccutil reset Accessibil
 nix build .#app
 ^open (realpath result)
 ```
+
+To skip building, download the unsigned **Device-Switcher-macos-arm64** artefact from a successful main-branch [CI run](https://github.com/x-ryoppippi/device-switcher/actions/workflows/ci.yml). Like a local build, it needs Accessibility access granted again after each update.
 
 Enter `nix develop` to load the pinned Rust toolchain and install the Git hooks. If you use direnv, run `direnv allow` once. The hooks run formatting and Gitleaks and check Conventional Commit titles. The PR title check uses the same validator.
 
