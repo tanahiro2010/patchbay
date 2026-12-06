@@ -19,7 +19,7 @@ export def record [out: path, scenario: closure] {
                 o> $progress e> $errors)
             0
         } catch {|err|
-            $'($err.msg)(char nl)' | save --append $errors
+            $err.rendered | ansi strip | save --append $errors
             $err.exit_code? | default 1
         }
         $status | job send 0 --tag 1
