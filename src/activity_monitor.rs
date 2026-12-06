@@ -10,14 +10,12 @@ use std::{
 
 use rune::{AppHandle, Tray};
 
-use crate::activity_view::WIDTH;
-use crate::audio::airpods::{Status, StereoHfp};
-use crate::audio::{self, Direction};
-use crate::messages::Report;
-use crate::picker::Root;
-use crate::ui::ReportSink;
+use device_switcher_audio::{self as audio, airpods::StereoHfp};
 use device_switcher_core::activity::activity_change;
 use device_switcher_core::activity::{MIC_ALERT, OUTPUT_ALERT, Popup, STEREO_HFP};
+use device_switcher_core::{messages::Report, picker::Root};
+use device_switcher_types::{Direction, airpods::Status};
+use device_switcher_ui::{ReportSink, activity_view::WIDTH};
 
 const SAMPLE: Duration = Duration::from_millis(500);
 const POPUP_DURATION: Duration = Duration::from_secs(4);

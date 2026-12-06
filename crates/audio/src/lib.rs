@@ -9,8 +9,8 @@ pub mod airpods;
 mod bluetooth;
 
 pub use bluetooth::{disconnect, paired_devices, reconnect};
-pub use device_switcher_types::{
-    ActiveRoute, BluetoothDevice, Control, Controls, Device, Direction, address_from_audio_uid,
+use device_switcher_types::{
+    ActiveRoute, Control, Controls, Device, Direction, address_from_audio_uid,
 };
 
 type AudioObjectId = u32;

@@ -4,8 +4,8 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-pub use device_switcher_types::display::{Display, Screen};
-pub use device_switcher_types::modes;
+use device_switcher_types::display::{Display, Screen};
+use device_switcher_types::modes;
 mod remembered_audio;
 
 use remembered_audio::RememberedAudio;
@@ -16,7 +16,7 @@ static MAXIMA: LazyLock<Mutex<Maxima>> = LazyLock::new(|| Mutex::new(Maxima::def
 static AUDIO_LEVELS: LazyLock<Mutex<RememberedAudio>> = LazyLock::new(Mutex::default);
 static WRITE_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-pub use device_switcher_types::Control;
+use device_switcher_types::Control;
 
 pub fn load_audio_levels(path: PathBuf) {
     if let Ok(mut levels) = AUDIO_LEVELS.lock() {

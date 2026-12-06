@@ -1,6 +1,9 @@
-pub mod access;
-use device_switcher_core::media_keys::{AudioSteps, Steps, fold, stepped, stepped_volume};
-pub use device_switcher_core::media_keys::{KeyAccess, Outcome, TAP_ERROR, policy};
+mod access;
+use device_switcher_core::media_keys::{
+    AudioSteps, KeyAccess, Outcome, Steps, TAP_ERROR, fold,
+    policy::{Action, Gate},
+    stepped, stepped_volume,
+};
 mod tap;
 
 use std::collections::HashMap;
@@ -10,16 +13,16 @@ use std::sync::{Arc, OnceLock, RwLock};
 use std::thread::{self, JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
-use device_switcher_display::{self as display, Display, DisplayWatcher};
+use device_switcher_display::{self as display, DisplayWatcher};
 use rune::AppHandle;
 
-use crate::audio::{self, Control, Device, Direction};
-use crate::messages::Report;
-use crate::picker::Root;
-use crate::ui::ReportSink;
+use crate::audio::monitor_for_audio;
+use device_switcher_audio as audio;
+use device_switcher_core::{messages::Report, picker::Root};
+use device_switcher_types::{Control, Device, Direction, display::Display};
+use device_switcher_ui::ReportSink;
 
 use self::access::TrustWatcher;
-use self::policy::{Action, Gate};
 use self::tap::{Tap, TapError};
 
 const REFRESH_DELAY: Duration = Duration::from_millis(300);
@@ -562,7 +565,7 @@ fn active_route() -> Option<Route> {
     if audio::macos_controls_volume(&device) {
         return None;
     }
-    let level = read_volume(audio::monitor_for_audio(&device).ok()?)?;
+    let level = read_volume(monitor_for_audio(&device).ok()?)?;
     let muted = if audio::macos_controls_mute(&device) {
         Control::Unavailable
     } else {

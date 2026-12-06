@@ -56,8 +56,8 @@ view, and normally uses instanced GPU drawing with Metal on macOS. Worker result
 reach the UI through `AppHandle`. An `update_if` closure runs on the UI thread and
 reports whether it changed state the view reads. Returning `false` avoids a view
 commit and redraw from that update alone. `update` always marks state dirty.
-[Picker view](../src/view.rs#L1627-L1655),
-[Rune dependency](../Cargo.toml#L17-L19),
+[Picker view](../crates/ui/src/view.rs#L1719),
+[Rune dependency](../Cargo.toml#L10),
 [Rune frame model](https://github.com/anomalyco/rune/blob/9d01cca8194c3d052bb04d4c7ef629382870223d/ARCHITECTURE.md#L59-L81),
 [Metal and instancing](https://github.com/anomalyco/rune/blob/9d01cca8194c3d052bb04d4c7ef629382870223d/ARCHITECTURE.md#L124-L134),
 [update contract](https://github.com/anomalyco/rune/blob/9d01cca8194c3d052bb04d4c7ef629382870223d/crates/rune/src/app/handle.rs#L133-L148).
@@ -67,42 +67,42 @@ commit and redraw from that update alone. `update` always marks state dirty.
   resolution changes. The external audio poller and writer handle DDC volume
   and mute. The display crate runs the packaged `m1ddc` helper synchronously,
   one command at a time. Display refreshes send snapshots for the picker to
-  compare. Write completions use `update`.
-  [Display worker](../src/displays.rs#L92-L164),
-  [screen comparison](../src/displays.rs#L277-L295),
-  [external audio workers](../src/picker.rs#L71-L221),
-  [DDC subprocess](../crates/display/src/lib.rs#L531-L543),
-  [CoreGraphics configuration](../crates/display/src/lib.rs#L1019-L1072).
+  compare. Brightness and mode write completions request a view update.
+  [Display worker](../src/display_worker.rs#L10),
+  [screen comparison](../crates/core/src/displays.rs#L249),
+  [external audio workers](../src/audio_worker.rs#L45),
+  [DDC subprocess](../crates/display/src/lib.rs#L512),
+  [CoreGraphics configuration](../crates/display/src/lib.rs#L1000).
 - **Bluetooth, audio activity and hardware keys.** IOBluetooth connect and
   disconnect calls run on a worker. The audio activity monitor samples process
   routes in the background and posts popups on activity changes. The hardware
   key tap has its own run loop. It uses cached routing information and a bounded
   queue to hand requests to a worker that batches actions, performs display I/O
   and reports outcomes to the picker.
-  [Bluetooth worker](../src/picker.rs#L1231-L1284),
-  [IOBluetooth calls](../crates/audio/src/bluetooth.rs#L88-L123),
-  [activity monitor](../src/activity.rs#L107-L177),
-  [tap thread](../src/media_keys/tap.rs#L108-L124),
-  [tap dispatch](../src/media_keys/tap.rs#L270-L323),
-  [media-key worker](../src/media_keys/mod.rs#L141-L171),
-  [batch and result handling](../src/media_keys/mod.rs#L474-L615).
+  [Bluetooth worker](../src/audio_worker.rs#L21),
+  [IOBluetooth calls](../crates/audio/src/bluetooth.rs#L85),
+  [activity monitor](../src/activity_monitor.rs#L46),
+  [tap thread](../src/media_keys/tap.rs#L109),
+  [tap dispatch](../src/media_keys/tap.rs#L253),
+  [media-key worker](../src/media_keys/mod.rs#L245),
+  [batch and result handling](../src/media_keys/mod.rs#L393).
 - **Audio discovery and native controls.** System audio and lid notifications
   share a flag that allows one pending picker refresh. The closure still
   enumerates CoreAudio devices and reads paired Bluetooth devices on the UI
   thread. It compares the resulting state after doing that work. Opening the
   picker also refreshes synchronously. Native controls watch the current input
-  and output while the picker is open, and their callbacks use unconditional
-  `update`. Native control reads, volume and mute writes, and route selection still
+  and output while the picker is open, and each control-change report requests
+  a view update. Native control reads, volume and mute writes, and route selection still
   have synchronous UI paths. The write helpers can also fall back to DDC if
   the output's native control is unavailable when the write runs.
-  [Notification coalescing](../src/main.rs#L198-L215),
-  [picker refresh](../src/picker.rs#L503-L567),
-  [audio enumeration](../crates/audio/src/lib.rs#L329-L381),
-  [opening the picker](../src/picker.rs#L587-L616),
-  [route selection](../src/picker.rs#L1205-L1224),
-  [native control watchers](../src/picker.rs#L1328-L1391),
-  [picker writes](../src/picker.rs#L1449-L1538),
-  [write fallbacks](../crates/audio/src/lib.rs#L602-L659).
+  [Notification coalescing](../src/main.rs#L233),
+  [picker refresh](../crates/core/src/picker.rs#L457),
+  [audio enumeration](../crates/audio/src/lib.rs#L293),
+  [opening the picker](../crates/core/src/picker.rs#L681),
+  [route selection](../crates/core/src/picker.rs#L1250),
+  [native control watchers](../src/platform/audio_worker.rs#L224),
+  [picker writes](../src/platform/audio_worker.rs#L327),
+  [write fallbacks](../src/audio.rs#L5).
 
 Rust checks which values can move between threads (`Send`) and which can be
 shared by reference (`Sync`). Rune requires `Send` for queued closures and
@@ -112,8 +112,8 @@ CoreAudio callback and other native interfaces still rely on correct unsafe code
 and OS API contracts.
 [Rust's concurrency traits](https://doc.rust-lang.org/nomicon/send-and-sync.html),
 [Rune's closure bounds](https://github.com/anomalyco/rune/blob/9d01cca8194c3d052bb04d4c7ef629382870223d/crates/rune/src/app/handle.rs#L133-L148),
-[audio callback registration](../crates/audio/src/lib.rs#L269-L323),
-[CoreAudio callback](../crates/audio/src/lib.rs#L928-L944).
+[audio callback registration](../crates/audio/src/lib.rs#L256),
+[CoreAudio callback](../crates/audio/src/lib.rs#L870).
 
 ## The same design in Swift
 

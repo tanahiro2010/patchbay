@@ -1,11 +1,15 @@
 use super::MacPlatform;
 use crate::{
-    audio::{self, Control, Device, Direction},
+    audio::{set_muted, set_volume},
     audio_worker::{poll_external_controls, start_external_writer},
+};
+use device_switcher_audio as audio;
+use device_switcher_core::{
     effects::{AudioEffect, AudioReply, AudioReport, ExternalWrite, Probe, VolumeGesture},
     messages::Report,
-    ui::ReportSink,
 };
+use device_switcher_types::{Control, Controls, Device, Direction};
+use device_switcher_ui::ReportSink;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -15,7 +19,7 @@ use std::sync::{
 #[derive(Default)]
 struct ControlSlot {
     device: Option<(u32, String)>,
-    controls: audio::Controls,
+    controls: Controls,
     watcher: Option<audio::Watcher>,
     external_volume: Control<f32>,
     external_muted: Control<bool>,
@@ -240,7 +244,7 @@ impl MacPlatform {
                 slot.mute_writes_pending = 0;
                 slot.volume_revision.fetch_add(1, Ordering::Relaxed);
                 slot.mute_revision.fetch_add(1, Ordering::Relaxed);
-                slot.controls = audio::Controls::default();
+                slot.controls = Controls::default();
             }
             if let Some(device) = device.as_ref() {
                 let native = audio::native_controls(device);
@@ -353,7 +357,7 @@ impl MacPlatform {
                 slot.volume_writes_pending = slot.volume_writes_pending.saturating_add(1);
             }
         } else {
-            self.audio.problem = Some(audio::set_volume(&device, value).err());
+            self.audio.problem = Some(set_volume(&device, value).err());
             if self.audio.problem.as_ref().is_some_and(Option::is_some) {
                 self.audio.slots[control_index(direction)].controls.volume = original;
             }
@@ -398,7 +402,7 @@ impl MacPlatform {
                     slot.mute_writes_pending = slot.mute_writes_pending.saturating_add(1);
                 }
             } else {
-                self.audio.problem = Some(audio::set_muted(&device, next).err());
+                self.audio.problem = Some(set_muted(&device, next).err());
             }
             self.update_controls();
         }
@@ -450,7 +454,7 @@ mod tests {
             ..ControlSlot::default()
         };
         assert!(!slot.hardware_volume(true, 1, "display", Some(0.3), Some(false)));
-        assert_eq!(slot.controls, audio::Controls::default());
+        assert_eq!(slot.controls, Controls::default());
         slot.requested_volume = None;
         assert!(slot.hardware_volume(true, 1, "display", Some(0.3), Some(false)));
         assert_eq!(slot.controls.volume, Control::Known(0.3));

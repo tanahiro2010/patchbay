@@ -4,10 +4,8 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Duration;
 
-use crate::displays::Write;
-use crate::messages::Report;
-use crate::picker::Root;
-use crate::ui::ReportSink;
+use device_switcher_core::{displays::Write, messages::Report, picker::Root};
+use device_switcher_ui::ReportSink;
 
 pub fn start(handle: AppHandle<Root>, session: u64) -> Sender<Write> {
     let (sender, receiver) = mpsc::channel();

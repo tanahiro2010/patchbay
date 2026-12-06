@@ -18,7 +18,26 @@ just ci-check
 just ci-build
 ```
 
-Crane caches Rust dependencies and the hardware workspace crates. Hawk uses the matching Rust driver. Blacksmith also runs Hestia cache GC daily with a manual dry-run option.
+Hawk uses the matching Rust driver. Blacksmith also runs Hestia cache GC daily with a manual dry-run option.
+
+## Architecture
+
+| Location | What belongs here | Workspace dependencies |
+| --- | --- | --- |
+| `crates/types` | Data shared across boundaries, including devices, routes, controls, screens and modes | None |
+| `crates/audio` | CoreAudio queries, listeners and writes, IOBluetooth and AirPods monitoring | types |
+| `crates/display` | CoreGraphics display configuration, lid state and DDC commands | types |
+| `crates/core` | Picker state, priority and input policy, messages, effects and the fixture platform | types |
+| `crates/ui` | Rune views, palette, icons, tray rasterisation, key translation and transaction handling | core, types |
+| `src/` | App and window setup, instance handling, macOS event taps, workers and `MacPlatform` | All five libraries |
+
+To add a picker action, define its `Msg` in core and send it from the Rune handler in ui. The UI builds a `Frame` from the current transaction and calls `Root::dispatch`. The root owns the `Model` and its `Platform`. Core can probe the platform synchronously, for example to read the selected route after a write. It applies platform effects in order and returns UI effects for the same handler to apply to Rune’s `Tx`, including focus, animation and wake deadlines.
+
+For a new hardware operation, implement the effect on `MacPlatform` and model the fixture response in `FakePlatform`. Workers queue results through `AppHandle<Root>` as `Msg::Report`. Dispatch tells Rune whether the report needs a view update. Keep platform preferences live where input depends on them. For example, the app supplies the function that reads the current double-click interval for a frame.
+
+`just ci-check` verifies that the normal dependency graphs of types and core exclude Rune, objc2 and the hardware crates. The ui check inspects direct dependencies for objc2, its framework crates, libc, audio and display. Rune brings its own native dependencies. The portability check compiles types, core and their tests for Linux.
+
+Crane builds external dependencies, then hardware (types, audio and display), core, ui and the app. A view edit reuses the hardware and core artefacts. Clippy and test caches also end at core. The release app still links with fat LTO. The `dependency-cache-keys` check exercises these rebuild boundaries.
 
 ## Launching a second copy
 
@@ -28,7 +47,7 @@ A directory lock lets one process at a time create or recover the socket. macOS 
 
 ## Menu bar icon
 
-The tray draws the picker’s vector glyphs from `src/view.rs` with `rune::text::icon_coverage`. Add new kinds in `DeviceKind::of` and map them in `kind_glyph`. The picker uses its current output snapshot to update the icon when the kind changes and the tooltip when the name changes. Rune sets the VoiceOver label when it creates the tray. Updating it with the output name needs support in Rune.
+The tray draws the picker’s vector glyphs from `crates/ui/src/icons.rs` with `rune::text::icon_coverage`. Add new kinds in `DeviceKind::of` and map them in `kind_glyph`. The picker uses its current output snapshot to update the icon when the kind changes and the tooltip when the name changes. Rune sets the VoiceOver label when it creates the tray. Updating it with the output name needs support in Rune.
 
 Fixture, tooling and native E2E modes run without a tray. Unit tests cover the icon choice and template pixels, and the settings fixture exercises the radio buttons.
 

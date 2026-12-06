@@ -7,12 +7,16 @@ use std::sync::{
 use std::thread;
 use std::time::Duration;
 
-use crate::audio::{self, Device, Direction};
-use crate::bluetooth::{Action, Request};
-use crate::effects::{AudioReport, ExternalWrite};
-use crate::messages::Report;
-use crate::picker::Root;
-use crate::ui::ReportSink;
+use crate::audio::{external_controls, set_muted, set_volume};
+use device_switcher_audio as audio;
+use device_switcher_core::{
+    bluetooth::{Action, Request},
+    effects::{AudioReport, ExternalWrite},
+    messages::Report,
+    picker::Root,
+};
+use device_switcher_types::{Device, Direction};
+use device_switcher_ui::ReportSink;
 
 pub fn bluetooth(handle: AppHandle<Root>, address: String, request: Request) {
     let connect = matches!(request.action, Action::Connect(_));
@@ -54,7 +58,7 @@ pub fn poll_external_controls(
             let volume_revision_snapshot = volume_revision.load(Ordering::Relaxed);
             let mute_revision_snapshot = mute_revision.load(Ordering::Relaxed);
             let native = audio::native_controls(&device);
-            let external = audio::external_controls(&device);
+            let external = external_controls(&device);
             let unavailable = external.is_none();
             let controls = external.unwrap_or_default();
             handle.report(Report::Audio(AudioReport::ExternalControls {
@@ -96,8 +100,8 @@ pub fn start_external_writer(
             });
             let result = if still_active {
                 match request {
-                    ExternalWrite::Volume { value, .. } => audio::set_volume(&device, value),
-                    ExternalWrite::Mute { muted, .. } => audio::set_muted(&device, muted),
+                    ExternalWrite::Volume { value, .. } => set_volume(&device, value),
+                    ExternalWrite::Mute { muted, .. } => set_muted(&device, muted),
                 }
             } else {
                 Err("The active output changed before its control update".to_owned())

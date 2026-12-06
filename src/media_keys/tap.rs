@@ -13,8 +13,8 @@ use objc2_core_graphics::CGEvent;
 use crate::ffi::CGEventGetLocation;
 use device_switcher_types::ClickPoint;
 
-use super::policy::{self, Latch, Phase, Verdict};
 use super::{QueuedAction, Shared, access};
+use device_switcher_core::media_keys::policy::{self, Latch, Phase, Verdict};
 
 type TapCallback =
     unsafe extern "C-unwind" fn(*mut c_void, u32, *mut c_void, *mut c_void) -> *mut c_void;

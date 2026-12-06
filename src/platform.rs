@@ -1,12 +1,13 @@
-use crate::audio::{self, BluetoothDevice, Device, Direction};
-use crate::displays::{DisplayEffect, Write};
-use crate::effects::{AudioEffect, AudioReply, MediaKeys, Platform, Probe};
-use crate::{
+use device_switcher_audio as audio;
+use device_switcher_core::displays::{DisplayEffect, Write};
+use device_switcher_core::effects::{AudioEffect, AudioReply, MediaKeys, Platform, Probe};
+use device_switcher_core::media_keys::{KeyAccess, TAP_ERROR};
+use device_switcher_core::{
     effects::{Receipt, SystemEffect, Window},
     picker::{Root, WIDTH},
 };
-use device_switcher_core::media_keys::{KeyAccess, TAP_ERROR};
 use device_switcher_core::{priorities::PriorityFile, tray::TrayGlyph};
+use device_switcher_types::{BluetoothDevice, Device, Direction};
 use rune::{AppHandle, Tray};
 use std::sync::{
     Arc, Weak,
@@ -23,8 +24,8 @@ pub struct MacPlatform {
     services: Arc<Services>,
     sender: Option<Sender<Write>>,
     shown: Option<(TrayGlyph, String)>,
-    pub alerts: Arc<AtomicU8>,
-    pub file: PriorityFile,
+    alerts: Arc<AtomicU8>,
+    file: PriorityFile,
 }
 
 #[derive(Default)]

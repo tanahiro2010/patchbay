@@ -1,16 +1,21 @@
-use device_switcher_core::{displays, effects, messages, picker, tray::TrayGlyph};
-use device_switcher_ui::{self as ui, activity_view};
+use device_switcher_core::{
+    TITLE,
+    activity::Popup,
+    messages::{Msg, Report},
+    picker::{self, Model, Root},
+    priorities,
+    tray::TrayGlyph,
+};
+use device_switcher_ui::{self as ui, activity_view, send};
 mod activity_monitor;
 mod audio;
 mod audio_worker;
 mod display_worker;
 mod ffi;
-mod platform;
-use messages::Msg;
-use ui::send;
 mod instance;
 mod launch;
 mod media_keys;
+mod platform;
 mod tray_anchor;
 
 use std::{
@@ -22,8 +27,6 @@ use std::{
     },
 };
 
-use device_switcher_core::{TITLE, activity::Popup, bluetooth, priorities};
-use picker::{Model, Root};
 use rune::{
     AnyWindowSpec, App, AppSpec, MacWindowOptions, RunOptions, Tray, TrayEvent, TrayItem, TraySpec,
     WindowOptions, WindowSpec,
@@ -233,11 +236,11 @@ fn main() {
                     let queued = queued.clone();
                     picker_handle.update_if(move |picker, tx| {
                         queued.store(false, Ordering::Release);
-                        send(picker, tx, Msg::Report(messages::Report::DevicesChanged))
+                        send(picker, tx, Msg::Report(Report::DevicesChanged))
                     });
                 }
             };
-            let watcher = audio::watch(refresh.clone())
+            let watcher = device_switcher_audio::watch(refresh.clone())
                 .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))
                 .ok();
             let lid_watcher = device_switcher_display::LidWatcher::new(refresh.clone())

@@ -111,7 +111,7 @@ unsafe extern "C" {
     static kCFTypeDictionaryValueCallBacks: DictionaryValueCallbacks;
 }
 
-pub use device_switcher_types::airpods::Status;
+use device_switcher_types::airpods::Status;
 
 #[derive(Clone, Debug)]
 struct Headset {
