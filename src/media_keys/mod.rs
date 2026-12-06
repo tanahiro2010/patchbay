@@ -427,7 +427,6 @@ impl Worker {
             return;
         }
         if audio::better_display_running() {
-            self.schedule_refresh(RETRY_DELAY);
             return;
         }
         self.route = active_route();
@@ -480,7 +479,6 @@ impl Worker {
         }
         if audio::better_display_running() {
             self.shared.disarm();
-            self.schedule_refresh(RETRY_DELAY);
             return;
         }
         for (device, steps) in batch.audio {
