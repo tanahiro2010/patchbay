@@ -210,7 +210,7 @@ fn run(executable: &Path, args: &[String]) -> Result<std::process::Output, Strin
     }
 }
 
-fn running_executable() -> Option<PathBuf> {
+pub(super) fn running_executable() -> Option<PathBuf> {
     let output = Command::new("/usr/bin/pgrep")
         .args(["-x", PROCESS_NAME])
         .stdin(Stdio::null())

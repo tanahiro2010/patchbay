@@ -50,6 +50,7 @@ const PROPERTY_PROCESS_DEVICES: AudioObjectPropertySelector = u32::from_be_bytes
 const PROPERTY_PROCESS_RUNNING_INPUT: AudioObjectPropertySelector = u32::from_be_bytes(*b"piri");
 const PROPERTY_PROCESS_RUNNING_OUTPUT: AudioObjectPropertySelector = u32::from_be_bytes(*b"piro");
 const PROPERTY_VOLUME_SCALAR: AudioObjectPropertySelector = u32::from_be_bytes(*b"volm");
+const PROPERTY_VIRTUAL_MAIN_VOLUME: AudioObjectPropertySelector = u32::from_be_bytes(*b"vmvc");
 const PROPERTY_MUTE: AudioObjectPropertySelector = u32::from_be_bytes(*b"mute");
 const BAD_OBJECT_STATUS: OsStatus = i32::from_be_bytes(*b"!obj");
 const PROPERTY_ADDRESSES: [AudioObjectPropertyAddress; 3] = [
@@ -124,6 +125,15 @@ unsafe extern "C" {
         address: *const AudioObjectPropertyAddress,
         listener: AudioObjectPropertyListenerProc,
         client_data: *mut c_void,
+    ) -> OsStatus;
+}
+
+#[link(name = "AudioToolbox", kind = "framework")]
+unsafe extern "C" {
+    fn AudioHardwareServiceIsPropertySettable(
+        object_id: AudioObjectId,
+        address: *const AudioObjectPropertyAddress,
+        is_settable: *mut u8,
     ) -> OsStatus;
 }
 
@@ -475,6 +485,55 @@ pub fn native_controls(device: &Device) -> Controls {
     Controls { volume, muted }
 }
 
+pub fn macos_controls_volume(device: &Device) -> bool {
+    if device.direction != Direction::Output || !device_is_current(device) {
+        return true;
+    }
+    let address = property_address(PROPERTY_VIRTUAL_MAIN_VOLUME, SCOPE_OUTPUT);
+    let mut is_settable = 0;
+    let status =
+        unsafe { AudioHardwareServiceIsPropertySettable(device.id, &address, &mut is_settable) };
+    volume_owned_by_macos((status == 0).then_some(is_settable != 0), |element| {
+        output_property_is_settable(device.id, PROPERTY_VOLUME_SCALAR, element)
+    })
+}
+
+fn volume_owned_by_macos(vmvc: Option<bool>, element_settable: impl Fn(u32) -> bool) -> bool {
+    vmvc.unwrap_or(true) || (0..=2).any(element_settable)
+}
+
+#[cfg(test)]
+#[test]
+fn volume_ownership_checks_virtual_main_and_all_output_elements() {
+    assert!(volume_owned_by_macos(Some(true), |_| false));
+    for settable_element in 0..=2 {
+        assert!(volume_owned_by_macos(Some(false), |element| element == settable_element));
+    }
+    assert!(!volume_owned_by_macos(Some(false), |_| false));
+    assert!(volume_owned_by_macos(None, |_| false));
+}
+
+pub fn macos_controls_mute(device: &Device) -> bool {
+    !device_is_current(device)
+        || (0..=1).any(|element| output_property_is_settable(device.id, PROPERTY_MUTE, element))
+}
+
+fn output_property_is_settable(id: u32, selector: u32, element: u32) -> bool {
+    property_is_settable(
+        id,
+        &AudioObjectPropertyAddress {
+            selector,
+            scope: SCOPE_OUTPUT,
+            element,
+        },
+    )
+    .unwrap_or(false)
+}
+
+pub fn better_display_running() -> bool {
+    better_display::running_executable().is_some()
+}
+
 pub fn set_volume(device: &Device, value: f32) -> Result<(), String> {
     if !value.is_finite() || !(0.0..=1.0).contains(&value) {
         return Err("Volume must be between 0 and 1".to_owned());
@@ -518,7 +577,7 @@ pub fn external_controls(device: &Device) -> Option<Controls> {
     (controls.volume.is_some() || controls.muted.is_some()).then_some(controls)
 }
 
-fn monitor_for_audio(device: &Device) -> Result<device_switcher_display::Display, String> {
+pub fn monitor_for_audio(device: &Device) -> Result<device_switcher_display::Display, String> {
     device_switcher_display::display_for_audio(&device.name).ok_or_else(|| {
         format!(
             "Could not resolve {} to a controllable display",
@@ -574,7 +633,7 @@ fn device_is_alive(id: AudioObjectId) -> bool {
     get_property::<u32>(id, PROPERTY_IS_ALIVE, SCOPE_GLOBAL).is_ok_and(|alive| alive != 0)
 }
 
-fn device_is_current(device: &Device) -> bool {
+pub fn device_is_current(device: &Device) -> bool {
     device_is_alive(device.id)
         && get_cf_string(device.id, PROPERTY_UID).is_ok_and(|uid| uid == device.uid)
 }
