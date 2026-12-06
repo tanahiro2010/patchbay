@@ -113,6 +113,11 @@ unsafe extern "C" {
         is_settable: *mut u8,
     ) -> OsStatus;
 
+    fn AudioObjectHasProperty(
+        object_id: AudioObjectId,
+        address: *const AudioObjectPropertyAddress,
+    ) -> u8;
+
     fn AudioObjectAddPropertyListener(
         object_id: AudioObjectId,
         address: *const AudioObjectPropertyAddress,
@@ -130,6 +135,11 @@ unsafe extern "C" {
 
 #[link(name = "AudioToolbox", kind = "framework")]
 unsafe extern "C" {
+    fn AudioHardwareServiceHasProperty(
+        object_id: AudioObjectId,
+        address: *const AudioObjectPropertyAddress,
+    ) -> u8;
+
     fn AudioHardwareServiceIsPropertySettable(
         object_id: AudioObjectId,
         address: *const AudioObjectPropertyAddress,
@@ -490,44 +500,100 @@ pub fn macos_controls_volume(device: &Device) -> bool {
         return true;
     }
     let address = property_address(PROPERTY_VIRTUAL_MAIN_VOLUME, SCOPE_OUTPUT);
-    let mut is_settable = 0;
-    let status =
-        unsafe { AudioHardwareServiceIsPropertySettable(device.id, &address, &mut is_settable) };
-    volume_owned_by_macos((status == 0).then_some(is_settable != 0), |element| {
-        output_property_is_settable(device.id, PROPERTY_VOLUME_SCALAR, element)
+    let virtual_main = probe_property_access(
+        device.id,
+        &address,
+        AudioHardwareServiceHasProperty,
+        AudioHardwareServiceIsPropertySettable,
+    );
+    volume_owned_by_macos(virtual_main, |element| {
+        output_property_access(device.id, PROPERTY_VOLUME_SCALAR, element)
     })
 }
 
-fn volume_owned_by_macos(vmvc: Option<bool>, element_settable: impl Fn(u32) -> bool) -> bool {
-    vmvc.unwrap_or(true) || (0..=2).any(element_settable)
+#[derive(Clone, Copy)]
+enum PropertyAccess {
+    Absent,
+    ReadOnly,
+    Settable,
+    QueryFailed,
+}
+
+impl PropertyAccess {
+    fn owned_by_macos(self) -> bool {
+        matches!(self, Self::Settable | Self::QueryFailed)
+    }
+}
+
+fn volume_owned_by_macos(
+    virtual_main: PropertyAccess,
+    element_access: impl Fn(u32) -> PropertyAccess,
+) -> bool {
+    virtual_main.owned_by_macos() || (0..=2).any(|element| element_access(element).owned_by_macos())
 }
 
 #[cfg(test)]
 #[test]
 fn volume_ownership_checks_virtual_main_and_all_output_elements() {
-    assert!(volume_owned_by_macos(Some(true), |_| false));
-    for settable_element in 0..=2 {
-        assert!(volume_owned_by_macos(Some(false), |element| element == settable_element));
+    use PropertyAccess::{Absent, QueryFailed, ReadOnly, Settable};
+
+    for access in [Absent, ReadOnly] {
+        assert!(!volume_owned_by_macos(access, |_| Absent));
+        assert!(!volume_owned_by_macos(access, |_| ReadOnly));
     }
-    assert!(!volume_owned_by_macos(Some(false), |_| false));
-    assert!(volume_owned_by_macos(None, |_| false));
+    for access in [Settable, QueryFailed] {
+        assert!(volume_owned_by_macos(access, |_| Absent));
+        for matching_element in 0..=2 {
+            assert!(volume_owned_by_macos(Absent, |element| {
+                if element == matching_element {
+                    access
+                } else {
+                    Absent
+                }
+            }));
+        }
+    }
 }
 
 pub fn macos_controls_mute(device: &Device) -> bool {
     !device_is_current(device)
-        || (0..=1).any(|element| output_property_is_settable(device.id, PROPERTY_MUTE, element))
+        || (0..=1).any(|element| {
+            output_property_access(device.id, PROPERTY_MUTE, element).owned_by_macos()
+        })
 }
 
-fn output_property_is_settable(id: u32, selector: u32, element: u32) -> bool {
-    property_is_settable(
+fn output_property_access(id: u32, selector: u32, element: u32) -> PropertyAccess {
+    probe_property_access(
         id,
         &AudioObjectPropertyAddress {
             selector,
             scope: SCOPE_OUTPUT,
             element,
         },
+        AudioObjectHasProperty,
+        AudioObjectIsPropertySettable,
     )
-    .unwrap_or(false)
+}
+
+fn probe_property_access(
+    id: AudioObjectId,
+    address: &AudioObjectPropertyAddress,
+    has_property: unsafe extern "C" fn(AudioObjectId, *const AudioObjectPropertyAddress) -> u8,
+    is_property_settable: unsafe extern "C" fn(
+        AudioObjectId,
+        *const AudioObjectPropertyAddress,
+        *mut u8,
+    ) -> OsStatus,
+) -> PropertyAccess {
+    if unsafe { has_property(id, address) } == 0 {
+        return PropertyAccess::Absent;
+    }
+    let mut is_settable = 0;
+    match unsafe { is_property_settable(id, address, &mut is_settable) } {
+        0 if is_settable != 0 => PropertyAccess::Settable,
+        0 => PropertyAccess::ReadOnly,
+        _ => PropertyAccess::QueryFailed,
+    }
 }
 
 pub fn better_display_running() -> bool {
