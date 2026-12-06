@@ -19,6 +19,7 @@
           config.treefmt.build.wrapper
           config.repo-hooks.runner
         ];
+        DEVICE_SWITCHER_M1DDC = pkgs.lib.getExe pkgs.m1ddc;
         inherit (config.repo-hooks) shellHook;
       };
     };

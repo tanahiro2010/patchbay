@@ -1,6 +1,6 @@
 use crate::audio::{Device, Direction};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -18,10 +18,13 @@ pub struct Priorities {
     pub notify_input: bool,
     pub notify_output: bool,
     pub stereo_hfp: bool,
+    pub bluetooth_disconnection: bool,
     output: Vec<String>,
     input: Vec<String>,
     hidden_input: BTreeSet<String>,
     hidden_output: BTreeSet<String>,
+    bluetooth_input: BTreeMap<String, String>,
+    bluetooth_output: BTreeMap<String, String>,
 }
 
 impl Default for Priorities {
@@ -32,10 +35,13 @@ impl Default for Priorities {
             notify_input: true,
             notify_output: false,
             stereo_hfp: false,
+            bluetooth_disconnection: false,
             output: Vec::new(),
             input: Vec::new(),
             hidden_input: BTreeSet::new(),
             hidden_output: BTreeSet::new(),
+            bluetooth_input: BTreeMap::new(),
+            bluetooth_output: BTreeMap::new(),
         }
     }
 }
@@ -117,6 +123,59 @@ impl Priorities {
             Direction::Output => &self.hidden_output,
         }
         .contains(&device.uid)
+    }
+
+    pub fn remember_bluetooth(&mut self, devices: &[Device]) -> bool {
+        let mut changed = false;
+        for device in devices.iter().filter(|device| device.bluetooth) {
+            let known = match device.direction {
+                Direction::Input => &mut self.bluetooth_input,
+                Direction::Output => &mut self.bluetooth_output,
+            };
+            if known.get(&device.uid) != Some(&device.name) {
+                known.insert(device.uid.clone(), device.name.clone());
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn disconnected_bluetooth(&self, devices: &[Device]) -> Vec<Device> {
+        let mut offline = Vec::new();
+        for (direction, known) in [
+            (Direction::Input, &self.bluetooth_input),
+            (Direction::Output, &self.bluetooth_output),
+        ] {
+            for (uid, name) in known {
+                if devices
+                    .iter()
+                    .any(|device| device.direction == direction && device.uid == *uid)
+                {
+                    continue;
+                }
+                let Ok(Some(paired)) = crate::audio::paired_device_for_uid(uid) else {
+                    continue;
+                };
+                if paired.connected {
+                    continue;
+                }
+                offline.push(Device {
+                    id: 0,
+                    uid: uid.clone(),
+                    name: if paired.name.is_empty() {
+                        name.clone()
+                    } else {
+                        paired.name
+                    },
+                    direction,
+                    active: false,
+                    available: false,
+                    bluetooth: true,
+                    supports_stereo_hfp: false,
+                });
+            }
+        }
+        offline
     }
 
     pub fn toggle_hidden(&mut self, device: &Device) {
@@ -268,6 +327,8 @@ mod tests {
             name: name.to_owned(),
             direction,
             active: false,
+            available: true,
+            bluetooth: false,
             supports_stereo_hfp: false,
         }
     }

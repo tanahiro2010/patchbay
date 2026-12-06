@@ -22,5 +22,7 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Device Switcher reconnects and disconnects paired audio devices when you request it.</string>
 </dict>
 </plist>

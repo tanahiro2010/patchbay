@@ -1,10 +1,11 @@
 use rune::{
-    Color, Cursor, Cx, El, Icon, Key, Phase, Pick, ScrollSpec, SystemMaterial, TextStyle,
-    Transition, col, el, icon, row, spacer, text,
+    Color, Cursor, Cx, El, Icon, Key, Phase, Pick, PopupItem, PopupMenu, ScrollSpec,
+    SystemMaterial, TextStyle, Transition, col, el, icon, row, spacer, text,
 };
 
 use crate::audio::{Device, Direction};
-use crate::picker::{DEVICE_LIST, Picker, device_key};
+use crate::displays;
+use crate::picker::{AUDIO_HEADER, DEVICE_LIST, Picker, device_key};
 
 const ROW_HEIGHT: f32 = 43.0;
 const COMPACT_ROW_HEIGHT: f32 = 34.0;
@@ -12,6 +13,10 @@ const HEADING_HEIGHT: f32 = 24.0;
 const SECTION_GAP: f32 = 6.0;
 const CONTROLS_HEIGHT: f32 = 50.0;
 const MAX_VISIBLE_ROWS: usize = 7;
+const SLIDER_WIDTH: f32 = 207.0;
+const SLIDER_HEIGHT: f32 = 26.0;
+const KNOB: f32 = 14.0;
+const SLIDER_TRAVEL: f32 = SLIDER_WIDTH - KNOB;
 
 const MICROPHONE: Icon = Icon {
     name: "microphone",
@@ -193,6 +198,13 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
                     picker.priorities.notify_output,
                     palette,
                     Picker::toggle_output_alert,
+                ))
+                .child(switch(
+                    "bluetooth-disconnection",
+                    "Bluetooth disconnection",
+                    picker.priorities.bluetooth_disconnection,
+                    palette,
+                    Picker::toggle_bluetooth_disconnection,
                 )),
         );
     }
@@ -318,7 +330,13 @@ fn device_row(
     } else {
         (11.0, 24.0)
     };
-    let status = if device.active { ", current" } else { "" };
+    let status = if !device.available {
+        ", disconnected"
+    } else if device.active {
+        ", current"
+    } else {
+        ""
+    };
     let mut line = row()
         .key(&key)
         .data(DeviceRow(key.clone()))
@@ -395,10 +413,39 @@ fn device_row(
                 .child(label(rank.to_string(), 11.0, 600.0, palette.secondary)),
         )
         .child(
-            label(device.name.clone(), 14.0, 600.0, palette.text)
-                .grow(1.0)
-                .shrink(),
+            label(
+                device.name.clone(),
+                14.0,
+                600.0,
+                if device.available {
+                    palette.text
+                } else {
+                    palette.secondary.alpha(0.65)
+                },
+            )
+            .grow(1.0)
+            .shrink(),
         );
+    if !device.available {
+        let target = key;
+        return line
+            .help("Double-click or press Return to reconnect")
+            .on_double_press(move |picker: &mut Picker| {
+                picker.set_bluetooth_connection(&target, true)
+            })
+            .child(label("Disconnected", 11.0, 500.0, palette.secondary));
+    }
+    if device.bluetooth && picker.priorities.bluetooth_disconnection {
+        line = line.on_secondary_press(move |_: &mut Picker, _, tx| {
+            let target = key.clone();
+            let menu = PopupMenu::new().item(PopupItem::new("disconnect", "Disconnect"));
+            tx.popup_menu(menu, key.as_str(), move |picker: &mut Picker, picked, _| {
+                if picked == Some("disconnect") {
+                    picker.set_bluetooth_connection(&target, false);
+                }
+            });
+        });
+    }
     if device.active {
         line = line.child(label("Current", 11.0, 650.0, palette.accent));
     }
@@ -458,23 +505,12 @@ fn controls(picker: &Picker, direction: Direction, palette: &Palette) -> El {
 }
 
 fn volume_slider(direction: Direction, level: f32, muted: bool, palette: &Palette) -> El {
-    const WIDTH: f32 = 207.0;
-    const HEIGHT: f32 = 26.0;
-    const KNOB: f32 = 14.0;
-    const TRACK: f32 = 4.0;
-    let travel = WIDTH - KNOB;
-    let position = level * travel;
-    let track_y = (HEIGHT - TRACK) / 2.0;
-    el().key(format!("volume-slider-{}", direction.label()))
-        .role("slider")
+    slider_track(level, muted, palette)
+        .key(format!("volume-slider-{}", direction.label()))
         .label(match direction {
             Direction::Input => "Input gain",
             Direction::Output => "Output volume",
         })
-        .focusable(true)
-        .range_value(f64::from(level), 0.0, 1.0)
-        .range_step(0.05)
-        .a11y_value(format!("{:.0}%", level * 100.0))
         .on_set_value(move |picker: &mut Picker, value, _| {
             picker.set_volume(direction, value as f32)
         })
@@ -501,7 +537,7 @@ fn volume_slider(direction: Direction, level: f32, muted: bool, palette: &Palett
             let value = if drag.cancelled() {
                 drag.data
             } else {
-                (drag.x - KNOB / 2.0) / travel
+                (drag.x - KNOB / 2.0) / SLIDER_TRAVEL
             };
             picker.preview_volume(direction, value);
             if drag.phase == Phase::Up {
@@ -509,9 +545,20 @@ fn volume_slider(direction: Direction, level: f32, muted: bool, palette: &Palett
             }
             tx.instant();
         })
-        .size(WIDTH, HEIGHT)
+}
+
+fn slider_track(level: f32, muted: bool, palette: &Palette) -> El {
+    const TRACK: f32 = 4.0;
+    let position = level * SLIDER_TRAVEL;
+    let track_y = (SLIDER_HEIGHT - TRACK) / 2.0;
+    el().role("slider")
+        .focusable(true)
+        .range_value(f64::from(level), 0.0, 1.0)
+        .range_step(0.05)
+        .a11y_value(format!("{:.0}%", level * 100.0))
+        .size(SLIDER_WIDTH, SLIDER_HEIGHT)
         .child(
-            el().size(WIDTH, TRACK)
+            el().size(SLIDER_WIDTH, TRACK)
                 .absolute(0.0, track_y)
                 .radius(TRACK / 2.0)
                 .fill(palette.field)
@@ -530,7 +577,7 @@ fn volume_slider(direction: Direction, level: f32, muted: bool, palette: &Palett
         )
         .child(
             el().size(KNOB, KNOB)
-                .absolute(position, (HEIGHT - KNOB) / 2.0)
+                .absolute(position, (SLIDER_HEIGHT - KNOB) / 2.0)
                 .radius(KNOB / 2.0)
                 .fill(palette.text)
                 .a11y_hidden(),
@@ -605,8 +652,151 @@ fn device_section(
     }
 }
 
-pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
-    let palette = Palette::new(cx);
+fn disclosure(
+    key: &str,
+    title: &str,
+    expanded: bool,
+    palette: &Palette,
+    toggle: fn(&mut Picker, &mut rune::Tx),
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(title)
+        .expanded(expanded)
+        .focusable(true)
+        .on_press_tx(toggle)
+        .w_full()
+        .h(29.0)
+        .px(3.0)
+        .gap(8.0)
+        .center_y()
+        .child(el().w(9.0).center().child(label(
+            if expanded { "⌄" } else { "›" },
+            14.0,
+            600.0,
+            palette.accent,
+        )))
+        .child(label(title, 12.0, 600.0, palette.text))
+}
+
+fn display_controls(picker: &Picker, palette: &Palette) -> El {
+    let mut section = col().w_full().gap(5.0).child(disclosure(
+        displays::HEADER,
+        "Displays",
+        picker.displays.expanded,
+        palette,
+        Picker::toggle_displays,
+    ));
+    if !picker.displays.expanded {
+        return section;
+    }
+    if picker.displays.levels.is_empty() {
+        let status = if picker.displays.ready {
+            "No adjustable displays"
+        } else {
+            "Finding displays…"
+        };
+        return section.child(label(status, 11.0, 500.0, palette.secondary));
+    }
+
+    for entry in &picker.displays.levels {
+        let uuid = &entry.display.uuid;
+        let level = entry.level;
+        let slider = slider_track(level, false, palette)
+            .key(format!("brightness-{uuid}"))
+            .label(format!("{} brightness", entry.display.name))
+            .help("Use arrow keys to adjust brightness")
+            .on_focus_change({
+                let uuid = uuid.clone();
+                move |picker: &mut Picker, focused, _| {
+                    if focused {
+                        picker.displays.select(&uuid);
+                    }
+                }
+            })
+            .on_set_value({
+                let uuid = uuid.clone();
+                move |picker: &mut Picker, value, _| picker.displays.set(&uuid, value as f32)
+            })
+            .on_step({
+                let uuid = uuid.clone();
+                move |picker: &mut Picker, steps, _| {
+                    if let Some(level) = picker.displays.level(&uuid) {
+                        picker.displays.set(&uuid, level + steps as f32 * 0.05);
+                    }
+                }
+            })
+            .on_key({
+                let uuid = uuid.clone();
+                move |picker: &mut Picker, event, _| {
+                    if event.mods.cmd || event.mods.ctrl || event.mods.alt {
+                        return false;
+                    }
+                    let current = picker.displays.level(&uuid).unwrap_or(level);
+                    let next = match event.key {
+                        Key::Left | Key::Down => current - 0.05,
+                        Key::Right | Key::Up => current + 0.05,
+                        _ => return false,
+                    };
+                    picker.displays.set(&uuid, next);
+                    true
+                }
+            })
+            .on_drag({
+                let uuid = uuid.clone();
+                move |picker: &mut Picker, drag, tx| {
+                    if drag.phase == Phase::Down {
+                        drag.data = picker.displays.level(&uuid).unwrap_or(level);
+                    }
+                    let next = (drag.x - KNOB / 2.0) / SLIDER_TRAVEL;
+                    if drag.phase == Phase::Up {
+                        picker
+                            .displays
+                            .finish_drag(&uuid, next, drag.data, drag.cancelled());
+                    } else {
+                        picker.displays.preview(&uuid, next);
+                    }
+                    tx.instant();
+                }
+            });
+        section = section.child(
+            col()
+                .w_full()
+                .gap(1.0)
+                .child(label(entry.display.name.clone(), 12.0, 600.0, palette.text))
+                .child(
+                    row()
+                        .w_full()
+                        .center_y()
+                        .gap(7.0)
+                        .child(slider)
+                        .child(label(
+                            format!("{:.0}%", level * 100.0),
+                            12.0,
+                            600.0,
+                            palette.text,
+                        )),
+                ),
+        );
+    }
+    if let Some(issue) = &picker.displays.issue {
+        section = section.child(label(issue.clone(), 11.0, 600.0, palette.warning));
+    }
+    section.child(hint("⌘[ / ⌘]", "Brightness", palette))
+}
+
+fn audio_section(picker: &Picker, palette: &Palette) -> El {
+    let mut section = col().w_full().gap(6.0).child(disclosure(
+        AUDIO_HEADER,
+        "Audio",
+        picker.audio_open,
+        palette,
+        Picker::toggle_audio,
+    ));
+    if !picker.audio_open {
+        return section;
+    }
     let devices = picker.visible_devices();
     let outputs = devices
         .iter()
@@ -623,7 +813,37 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
         + controls_height
         + rows.min(MAX_VISIBLE_ROWS) as f32 * device_row_height(picker);
 
-    let mut panel = col()
+    section = section.child(
+        el().key(DEVICE_LIST)
+            .label("Audio devices")
+            .focusable(true)
+            .autofocus()
+            .no_focus_ring()
+            .on_key(Picker::key)
+            .w_full()
+            .h(height)
+            .scroll(ScrollSpec::default())
+            .child(
+                col()
+                    .w_full()
+                    .gap(SECTION_GAP)
+                    .child(device_section(picker, &devices, Direction::Input, palette))
+                    .child(el().w_full().h(1.0).fill(palette.border))
+                    .child(device_section(picker, &devices, Direction::Output, palette)),
+            ),
+    );
+    if let Some(message) = &picker.problem {
+        section = section.child(label(message.clone(), 11.0, 600.0, palette.warning));
+    }
+    if let Some(device) = picker.selected_airpods() {
+        section = section.child(airpods_controls(picker, device, palette));
+    }
+    section
+}
+
+pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
+    let palette = Palette::new(cx);
+    let panel = col()
         .key("audio-panel")
         .w_full()
         .padding(16.0)
@@ -641,58 +861,40 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
                 .child(waveform(palette.accent))
                 .child(label(crate::TITLE, 18.0, 650.0, palette.text)),
         )
-        .child(
-            el().key(DEVICE_LIST)
-                .label("Audio devices")
-                .focusable(true)
-                .autofocus()
-                .no_focus_ring()
-                .on_key(Picker::key)
-                .w_full()
-                .h(height)
-                .scroll(ScrollSpec::default())
-                .child(
-                    col()
-                        .w_full()
-                        .gap(SECTION_GAP)
-                        .child(device_section(picker, &devices, Direction::Input, &palette))
-                        .child(el().w_full().h(1.0).fill(palette.border))
-                        .child(device_section(
-                            picker,
-                            &devices,
-                            Direction::Output,
-                            &palette,
-                        )),
-                ),
-        );
-    if let Some(message) = &picker.problem {
-        panel = panel.child(label(message.clone(), 11.0, 600.0, palette.warning));
-    }
-    if let Some(device) = picker.selected_airpods() {
-        panel = panel.child(airpods_controls(picker, device, &palette));
+        .child(audio_section(picker, &palette))
+        .child(el().w_full().h(1.0).fill(palette.border))
+        .child(display_controls(picker, &palette));
+    let panel = panel
+        .child(el().w_full().h(1.0).fill(palette.border))
+        .child(settings(picker, &palette));
+    if !picker.audio_open {
+        return panel;
     }
     let mut navigation = row()
         .gap(10.0)
         .center_y()
         .child(hint("↑↓ ←→", "Select", &palette));
-    if !picker.priorities.automatic {
+    if picker
+        .visible_devices()
+        .get(picker.selected)
+        .is_some_and(|device| !device.available)
+    {
+        navigation = navigation.child(hint("↵", "Reconnect", &palette));
+    } else if !picker.priorities.automatic {
         navigation = navigation.child(hint("↵", "Switch", &palette));
     }
-    panel
-        .child(el().w_full().h(1.0).fill(palette.border))
-        .child(settings(picker, &palette))
-        .child(
-            col()
-                .gap(5.0)
-                .child(navigation.child(hint("⌘J/K", "Reorder", &palette)))
-                .child(
-                    row()
-                        .gap(10.0)
-                        .center_y()
-                        .child(hint("⌘M", "Mute", &palette))
-                        .child(hint("⌘−/=", "Volume", &palette))
-                        .child(spacer())
-                        .child(keycap("Esc", &palette)),
-                ),
-        )
+    panel.child(
+        col()
+            .gap(5.0)
+            .child(navigation.child(hint("⌘J/K", "Reorder", &palette)))
+            .child(
+                row()
+                    .gap(10.0)
+                    .center_y()
+                    .child(hint("⌘M", "Mute", &palette))
+                    .child(hint("⌘−/=", "Volume", &palette))
+                    .child(spacer())
+                    .child(keycap("Esc", &palette)),
+            ),
+    )
 }

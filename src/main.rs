@@ -1,4 +1,5 @@
 mod activity;
+mod displays;
 mod picker;
 mod priorities;
 mod tray_anchor;
@@ -25,7 +26,14 @@ fn main() {
     let fixture = std::env::args().any(|argument| argument == "--fixture-audio");
     let picker = App::new(AppSpec {
         on_key: Some(Picker::key),
-        scenes: &[("settings", |picker| picker.settings_open = true)],
+        scenes: &[
+            ("settings", |picker| picker.settings_open = true),
+            ("displays", |picker| {
+                picker.audio_open = false;
+                picker.displays.expanded = true;
+            }),
+            ("bluetooth", Picker::preview_bluetooth),
+        ],
         ..AppSpec::new(TITLE, (picker::WIDTH, 400.0), Picker::preview, view::view)
     })
     .windowless()

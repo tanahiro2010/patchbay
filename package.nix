@@ -1,6 +1,7 @@
 {
   craneLib,
   lib,
+  m1ddc,
   runCommand,
   runeSource,
   stdenvNoCC,
@@ -16,6 +17,8 @@ let
       ./src
       ./crates/audio/Cargo.toml
       ./crates/audio/src
+      ./crates/display/Cargo.toml
+      ./crates/display/src
     ];
   };
   commonArgs = {
@@ -64,6 +67,8 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
     mkdir -p "$out/Contents/MacOS"
     install -m 755 ${binary}/bin/device-switcher "$out/Contents/MacOS/device-switcher"
+    install -Dm755 ${m1ddc}/bin/m1ddc "$out/Contents/Helpers/m1ddc"
+    install -Dm644 ${m1ddc.src}/LICENSE "$out/Contents/Resources/m1ddc-LICENSE"
     substitute ${./packaging/Info.plist} "$out/Contents/Info.plist" \
       --subst-var-by version "${version}"
     runHook postInstall
@@ -74,8 +79,9 @@ stdenvNoCC.mkDerivation {
     if /usr/bin/otool -L "$executable" | tail -n +2 | grep -F /nix/store/; then
       exit 1
     fi
+    /usr/bin/codesign --force --sign - "$out/Contents/Helpers/m1ddc"
     /usr/bin/codesign --force --sign - "$out"
-    /usr/bin/codesign --verify --strict "$out"
+    /usr/bin/codesign --verify --deep --strict "$out"
   '';
 
   passthru = { inherit binary; };

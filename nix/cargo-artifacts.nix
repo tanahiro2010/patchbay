@@ -10,20 +10,24 @@ let
     dummySrc = craneLib.mkDummySrc { inherit (commonArgs) src; };
   };
   dependencyArtifacts = craneLib.buildDepsOnly dependencyArgs;
-  audioSource = lib.fileset.toSource {
+  hardwareSource = lib.fileset.toSource {
     root = ../.;
-    fileset = ../crates/audio/src;
+    fileset = lib.fileset.unions [
+      ../crates/audio/src
+      ../crates/display/src
+    ];
   };
-  audioWorkspace = runCommand "device-switcher-audio-source" { } ''
+  hardwareWorkspace = runCommand "device-switcher-hardware-source" { } ''
     cp -R ${dependencyArgs.dummySrc} "$out"
     chmod -R u+w "$out"
-    cp -R ${audioSource}/crates/audio/src/. "$out/crates/audio/src/"
+    cp -R ${hardwareSource}/crates/audio/src/. "$out/crates/audio/src/"
+    cp -R ${hardwareSource}/crates/display/src/. "$out/crates/display/src/"
   '';
   cargoArtifacts = craneLib.mkCargoDerivation (
     (builtins.removeAttrs dependencyArgs [ "dummySrc" ])
     // {
-      pname = "device-switcher-audio";
-      src = audioWorkspace;
+      pname = "device-switcher-hardware";
+      src = hardwareWorkspace;
       cargoArtifacts = dependencyArtifacts;
       buildPhaseCargoCommand = "cargoWithProfile build --offline --locked --package device-switcher-audio";
       doInstallCargoArtifacts = true;

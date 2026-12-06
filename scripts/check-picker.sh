@@ -161,6 +161,55 @@ jq -e 'any(.elements[]; .text == "69%") and
        any(.elements[]; .text == "29%") and
        any(.elements[]; .key == "mute-Output" and .label == "Unmute Output")' "$scratch/volume-result.json"
 
+cat > "$scratch/displays.json" <<'JSON'
+{"events": [
+  {"t": 0.10, "type": "key", "name": "]", "cmd": true},
+  {"t": 0.35, "type": "tap", "key": "audio-header"},
+  {"t": 1.10, "type": "tap", "key": "displays-header"}
+]}
+JSON
+
+"${picker[@]}" --window picker --scene displays --size 360x800 --script "$scratch/displays.json" \
+  --at 1.50 --tree "$scratch/displays-result.json" --tree-at 0.28
+jq -e '
+  any(.elements[]; .key == "brightness-studio" and .role == "slider") and
+  any(.elements[]; .text == "69%") and
+  any(.elements[]; .text == "31%") and
+  all(.elements[]; .key != "devices-scroll")
+' "$scratch/displays-result.0.json"
+jq -e '
+  any(.elements[]; .key == "devices-scroll") and
+  all(.elements[]; .key != "brightness-studio")
+' "$scratch/displays-result.json"
+
+cat > "$scratch/bluetooth.json" <<'JSON'
+{"events": [
+  {"t": 0.10, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30:Input"},
+  {"t": 0.55, "type": "key", "name": "Enter"}
+]}
+JSON
+
+"${picker[@]}" --window picker --scene bluetooth --size 360x900 --script "$scratch/bluetooth.json" \
+  --at 0.85 --tree "$scratch/bluetooth-result.json" --tree-at 0.40
+jq -e '[.elements[] | select(.label != null and (.label | startswith("Sony Headphones") and endswith("disconnected")))] | length == 2' \
+  "$scratch/bluetooth-result.0.json"
+jq -e '[.elements[] | select(.label != null and (.label | startswith("Sony Headphones") and (endswith("disconnected") | not)))] | length == 2' \
+  "$scratch/bluetooth-result.json"
+
+cat > "$scratch/bluetooth-mouse.json" <<'JSON'
+{"events": [
+  {"t": 0.20, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30:Input"},
+  {"t": 0.35, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30:Input"},
+  {"t": 0.91, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30:Input"},
+  {"t": 1.05, "type": "tap", "key": "device-Input-Bluetooth:08-00-27-10-20-30:Input"}
+]}
+JSON
+
+"${picker[@]}" --window picker --scene bluetooth --size 360x900 --script "$scratch/bluetooth-mouse.json" \
+  --at 1.30 --tree "$scratch/bluetooth-mouse-result.json" --tree-at 0.70
+jq -e '[.elements[] | select(.label != null and (.label | startswith("Sony Headphones") and (endswith("disconnected") | not)))] | length == 2' \
+  "$scratch/bluetooth-mouse-result.0.json" "$scratch/bluetooth-mouse-result.json"
+
 "${picker[@]}" --window activity --tree "$scratch/activity.json" --snap "$scratch/activity.png"
 jq -e '
   [.elements[].text] | (index("MICROPHONE IN USE") != null) and (index("USB Audio Interface") != null)
