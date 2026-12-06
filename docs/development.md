@@ -24,6 +24,12 @@ A normal launch from Finder, a nightly or stable bundle, or `cargo run` shares o
 
 A directory lock lets one process at a time create or recover the socket. macOS releases the lock when setup finishes and closes the socket when the owner exits, even after a crash. The next launch can then replace the stale socket. When upgrading from a build that predates this protocol, quit the old copy once.
 
+## Menu bar icon
+
+The tray draws the picker’s vector glyphs from `src/view.rs` with `rune::text::icon_coverage`. Add new kinds in `DeviceKind::of` and map them in `kind_glyph`. The picker uses its current output snapshot to update the icon when the kind changes and the tooltip when the name changes. Rune sets the VoiceOver label when it creates the tray. Updating it with the output name needs support in Rune.
+
+Fixture, tooling and native E2E modes run without a tray. Unit tests cover the icon choice and template pixels, and the settings fixture exercises the radio buttons.
+
 ## Picker tests
 
 The Rune fixture suite checks layout, drag and keyboard ordering, visibility, volume, brightness, display resolution, Bluetooth and the activity popup.
