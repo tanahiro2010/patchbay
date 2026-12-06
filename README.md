@@ -38,17 +38,19 @@ Click a row to select it, or drag it up or down to change its priority within it
 
 ### Bluetooth audio
 
-Paired Bluetooth devices that the app has previously seen as an input or output stay in that priority list when disconnected. Double-click a dimmed row, or select it and press Return, to reconnect. Enable **Bluetooth disconnection** in **Settings** to add **Disconnect** to the right-click menu on connected rows.
+Paired Bluetooth audio devices appear in the relevant priority lists when macOS reports their audio capabilities or Device Switcher has seen their routes. Click **Connect**, double-click a dimmed row, or select it with the keyboard and press Return to reconnect. Enable **Bluetooth disconnection** in **Settings** to add **Disconnect** to the right-click menu on connected rows.
 
 ### Displays
 
-Expand **Displays** to adjust the hardware brightness of each compatible external monitor. Tab to a slider and use the arrow keys, or use ⌘[ and ⌘] for the selected monitor. The app uses DDC/CI directly on compatible connections.
+Expand **Displays** to adjust the active MacBook screen and compatible external monitors individually. Tab to a slider and use the arrow keys, or use ⌘[ and ⌘] for the selected display. On external monitors the app uses DDC/CI directly on compatible connections.
 
 ![Displays expanded with separate brightness sliders](docs/images/displays.png)
 
 ## Settings and activity
 
-Expand **Settings** below the device lists for the toggles. **Compact rows** reduces the spacing in the device list. Turn **Auto-switch by priority** on to switch to the first available device in each list. Reordering, connecting or disconnecting a device reapplies the priority for that list. **Current** shows the macOS default device, which you can also change manually. Priority is saved by device identity, so unplugging a device preserves its place. Use **Settings → Visible devices** to hide an input or output and restore it at the same priority. Automatic switching uses the first visible, available device.
+Expand **Settings** below the device lists. **Compact rows** reduces row spacing, and **Device text size** has 12- and 14-point options. Turn **Auto-switch by priority** on to keep the first visible, available device as the macOS default for its list. **Current** shows the macOS default. Priority is saved by device identity, so unplugging a device preserves its place. Use **Settings → Visible devices** to hide an input or output and restore it at the same priority.
+
+**Dim built-in mic when lid is closed** changes its appearance while leaving its saved priority and visibility intact.
 
 ![The Settings accordion expanded, with toggles for device activity](docs/images/settings.png)
 
