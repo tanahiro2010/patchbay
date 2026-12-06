@@ -240,7 +240,6 @@ pub struct Picker {
     pub airpods_status: Option<(u32, String)>,
     controls: [ControlSlot; 2],
     shown: bool,
-    pub audio_open: bool,
     pub max_height: Option<f32>,
     pub lid_closed: bool,
     pub displays: DisplayPanel,
@@ -260,6 +259,7 @@ pub struct Picker {
 impl Picker {
     pub fn new(handle: AppHandle<Self>, alerts: Arc<AtomicU8>) -> Self {
         let mut picker = Self {
+            displays: DisplayPanel::live(handle.clone()),
             handle: Some(handle),
             live_audio: true,
             alerts,
@@ -299,7 +299,6 @@ impl Picker {
             airpods_status: None,
             controls: [ControlSlot::default(), ControlSlot::default()],
             shown: false,
-            audio_open: true,
             max_height: None,
             lid_closed: false,
             displays: DisplayPanel::default(),
@@ -404,7 +403,7 @@ impl Picker {
     pub fn preview_graphite(&mut self) {
         self.preview_accent.get_or_insert(5);
         self.select_device("device-Output-MacBook Pro Speakers");
-        self.displays.expanded = true;
+        self.priorities.displays_open = true;
     }
 
     pub fn preview_unknown_ddc_volume(&mut self) {
@@ -611,11 +610,8 @@ impl Picker {
         self.select_active_output();
         self.focus_audio(tx, false);
         self.update_controls();
-        if self.displays.expanded
-            && self.live_audio
-            && let Some(handle) = self.handle.clone()
-        {
-            self.displays.start(handle);
+        if self.priorities.displays_open {
+            self.displays.start();
         }
         if let Some(handle) = &self.handle {
             self.max_height =
@@ -664,7 +660,7 @@ impl Picker {
     }
 
     fn focus_audio(&self, tx: &mut Tx, visible: bool) {
-        if self.audio_open {
+        if self.priorities.audio_open {
             tx.focus(DEVICE_LIST, visible);
         } else {
             tx.focus(AUDIO_HEADER, visible);
@@ -672,22 +668,28 @@ impl Picker {
     }
 
     pub fn toggle_audio(&mut self, tx: &mut Tx) {
-        self.audio_open = !self.audio_open;
+        self.priorities.audio_open = !self.priorities.audio_open;
+        self.save_section_preferences();
         self.focus_audio(tx, true);
     }
 
     pub fn toggle_displays(&mut self, tx: &mut Tx) {
-        self.displays.expanded = !self.displays.expanded;
-        if self.displays.expanded {
-            if self.live_audio
-                && let Some(handle) = self.handle.clone()
-            {
-                self.displays.start(handle);
-            }
+        self.priorities.displays_open = !self.priorities.displays_open;
+        self.save_section_preferences();
+        if self.priorities.displays_open {
+            self.displays.start();
         } else {
             self.displays.stop();
         }
         tx.focus(displays::HEADER, true);
+    }
+
+    fn save_section_preferences(&mut self) {
+        if self.priority_file.allows_automatic_save()
+            && let Err(error) = self.priority_file.save(&self.priorities)
+        {
+            self.problem = Some(error);
+        }
     }
 
     fn move_selection(&mut self, delta: isize) {
@@ -1547,7 +1549,7 @@ impl Picker {
     }
 
     pub fn device_list_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if !self.audio_open
+        if !self.priorities.audio_open
             || !matches!(
                 event.key,
                 Key::Enter | Key::Up | Key::Down | Key::Left | Key::Right | Key::Command('j' | 'k')
@@ -1631,8 +1633,12 @@ impl Picker {
             Key::Command('m') if !tx.key_repeat() => self.toggle_mute(Direction::Output),
             Key::Command('-') => self.adjust_volume(Direction::Output, -0.05),
             Key::Command('=') => self.adjust_volume(Direction::Output, 0.05),
-            Key::Command('[') if self.displays.expanded => self.displays.adjust_selected(-0.05),
-            Key::Command(']') if self.displays.expanded => self.displays.adjust_selected(0.05),
+            Key::Command('[') if self.priorities.displays_open => {
+                self.displays.adjust_selected(-0.05)
+            }
+            Key::Command(']') if self.priorities.displays_open => {
+                self.displays.adjust_selected(0.05)
+            }
             Key::Command('i') if !tx.key_repeat() => self.toggle_input_alert(),
             Key::Command('o') if !tx.key_repeat() => self.toggle_output_alert(),
             Key::Escape if self.settings_open => {
@@ -1758,6 +1764,40 @@ pub fn device_key(device: &Device) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disclosure_toggles_survive_reopening_and_reloading() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("priorities.json");
+        let mut picker = Picker::with_priorities(Ok(path.clone()));
+        let mut tx = Tx::default();
+        picker.open(&mut tx);
+        picker.toggle_audio(&mut tx);
+        let saved = Priorities::load(&path).unwrap();
+        assert!(!saved.audio_open);
+        assert!(!saved.displays_open);
+        picker.toggle_displays(&mut tx);
+        picker.dismiss();
+        picker.open(&mut tx);
+        assert!(!picker.priorities.audio_open);
+        assert!(picker.priorities.displays_open);
+
+        let mut restarted = Picker::with_priorities(Ok(path));
+        restarted.open(&mut tx);
+        assert!(!restarted.priorities.audio_open);
+        assert!(restarted.priorities.displays_open);
+    }
+
+    #[test]
+    fn a_failed_disclosure_save_keeps_the_new_state_in_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("priorities.json");
+        let mut picker = Picker::with_priorities(Ok(path.clone()));
+        std::fs::create_dir(path).unwrap();
+        picker.toggle_audio(&mut Tx::default());
+        assert!(!picker.priorities.audio_open);
+        assert!(picker.problem.is_some());
+    }
 
     #[test]
     fn hardware_key_toggle_persists_without_clearing_audio_errors() {
@@ -1910,6 +1950,8 @@ mod tests {
         std::fs::write(&old_backup, b"older backup").unwrap();
         let mut picker = Picker::with_priorities(Ok(path.clone()));
         picker.update_devices(Picker::preview().devices);
+        picker.toggle_displays(&mut Tx::default());
+        assert!(picker.priorities.displays_open);
         assert!(picker.priority_file.load_error().is_some());
         assert_eq!(std::fs::read(&path).unwrap(), original);
         assert_eq!(dir.path().read_dir().unwrap().count(), 2);

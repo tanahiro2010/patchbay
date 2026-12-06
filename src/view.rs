@@ -1351,12 +1351,12 @@ fn display_controls(picker: &Picker, palette: &Palette) -> El {
     let mut section = col().w_full().child(disclosure(
         displays::HEADER,
         "Displays",
-        picker.displays.expanded,
+        picker.priorities.displays_open,
         None,
         palette,
         Picker::toggle_displays,
     ));
-    if !picker.displays.expanded {
+    if !picker.priorities.displays_open {
         return section;
     }
     let panel = &picker.displays;
@@ -1626,7 +1626,7 @@ fn audio_section(picker: &Picker, palette: &Palette) -> El {
     let mut section = col().w_full().gap(2.0).child(disclosure(
         AUDIO_HEADER,
         "Audio",
-        picker.audio_open,
+        picker.priorities.audio_open,
         None,
         palette,
         Picker::toggle_audio,
@@ -1637,7 +1637,7 @@ fn audio_section(picker: &Picker, palette: &Palette) -> El {
                 .child(label(error, 11.0, 600.0, palette.warning)),
         );
     }
-    if picker.audio_open {
+    if picker.priorities.audio_open {
         let devices = picker.visible_devices();
         let mut lists = col()
             .key(DEVICE_LIST)

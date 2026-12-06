@@ -38,7 +38,6 @@ enum Write {
 
 #[derive(Default)]
 pub struct DisplayPanel {
-    pub expanded: bool,
     pub ready: bool,
     pub levels: Vec<DisplayLevel>,
     pub screens: Vec<ScreenEntry>,
@@ -46,10 +45,20 @@ pub struct DisplayPanel {
     pub applying: bool,
     selected: Option<String>,
     session: u64,
+    spawn_worker: Option<Box<dyn Fn(u64) -> Sender<Write>>>,
     sender: Option<Sender<Write>>,
 }
 
 impl DisplayPanel {
+    pub fn live(handle: AppHandle<Picker>) -> Self {
+        Self {
+            spawn_worker: Some(Box::new(move |session| {
+                Self::spawn_worker(handle.clone(), session)
+            })),
+            ..Self::default()
+        }
+    }
+
     pub fn fixture() -> Self {
         Self {
             ready: true,
@@ -89,16 +98,21 @@ impl DisplayPanel {
         }
     }
 
-    pub fn start(&mut self, handle: AppHandle<Picker>) {
+    pub fn start(&mut self) {
+        let Some(spawn_worker) = &self.spawn_worker else {
+            return;
+        };
         if self.sender.is_some() {
             return;
         }
         self.issue = None;
         self.ready = false;
         self.session += 1;
-        let session = self.session;
+        self.sender = Some(spawn_worker(self.session));
+    }
+
+    fn spawn_worker(handle: AppHandle<Picker>, session: u64) -> Sender<Write> {
         let (sender, receiver) = mpsc::channel();
-        self.sender = Some(sender);
         thread::spawn(move || {
             let mut refresh = true;
             loop {
@@ -162,6 +176,7 @@ impl DisplayPanel {
                 }
             }
         });
+        sender
     }
 
     pub fn stop(&mut self) {
@@ -422,6 +437,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn remembered_displays_start_a_worker_on_each_panel_open() {
+        let mut picker = Picker::preview();
+        picker.priorities = serde_json::from_str(r#"{"displays_open":true}"#).unwrap();
+        let (started, workers) = mpsc::channel();
+        picker.displays.spawn_worker = Some(Box::new(move |_| {
+            let (sender, receiver) = mpsc::channel();
+            started.send(receiver).unwrap();
+            sender
+        }));
+
+        let mut tx = rune::Tx::default();
+        for _ in 0..2 {
+            picker.open(&mut tx);
+            let worker = workers.try_recv().unwrap();
+            assert!(matches!(worker.try_recv(), Err(mpsc::TryRecvError::Empty)));
+            picker.dismiss();
+            assert!(matches!(
+                worker.try_recv(),
+                Err(mpsc::TryRecvError::Disconnected)
+            ));
+        }
+    }
+
+    #[test]
     fn a_hardware_key_result_does_not_replace_a_pending_brightness_drag() {
         let mut panel = DisplayPanel::fixture();
         assert!(panel.key_applied("studio", 0.75));
@@ -574,7 +613,7 @@ mod tests {
     #[test]
     fn screen_without_brightness_listed() {
         let mut picker = Picker::preview();
-        picker.displays.expanded = true;
+        picker.priorities.displays_open = true;
         picker
             .displays
             .levels
@@ -593,7 +632,7 @@ mod tests {
     #[test]
     fn brightness_only_level_still_rendered() {
         let mut picker = Picker::preview();
-        picker.displays.expanded = true;
+        picker.priorities.displays_open = true;
         picker
             .displays
             .screens

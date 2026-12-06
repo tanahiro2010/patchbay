@@ -68,6 +68,8 @@ pub struct Priorities {
     pub stereo_hfp: bool,
     pub bluetooth_disconnection: bool,
     pub hardware_keys: bool,
+    pub audio_open: bool,
+    pub displays_open: bool,
     output: Vec<String>,
     input: Vec<String>,
     hidden_input: BTreeSet<String>,
@@ -88,6 +90,8 @@ impl Default for Priorities {
             stereo_hfp: false,
             bluetooth_disconnection: false,
             hardware_keys: false,
+            audio_open: true,
+            displays_open: false,
             output: Vec::new(),
             input: Vec::new(),
             hidden_input: BTreeSet::new(),
@@ -409,6 +413,30 @@ fn remember_connected_order(priorities: &mut Vec<String>, connected_order: Vec<S
 mod tests {
     use super::Priorities;
     use crate::audio::{BluetoothDevice, Device, Direction};
+
+    #[test]
+    fn old_settings_expand_only_audio() {
+        let priorities: Priorities = serde_json::from_str(r#"{"compact_rows":true}"#).unwrap();
+        assert!(priorities.audio_open);
+        assert!(!priorities.displays_open);
+    }
+
+    #[test]
+    fn section_preferences_round_trip_independently() {
+        for audio_open in [false, true] {
+            for displays_open in [false, true] {
+                let priorities = Priorities {
+                    audio_open,
+                    displays_open,
+                    ..Priorities::default()
+                };
+                let saved = serde_json::to_vec(&priorities).unwrap();
+                let restored: Priorities = serde_json::from_slice(&saved).unwrap();
+                assert_eq!(restored.audio_open, audio_open);
+                assert_eq!(restored.displays_open, displays_open);
+            }
+        }
+    }
 
     #[test]
     fn old_priorities_leave_hardware_keys_off() {

@@ -50,14 +50,14 @@ fn main() {
         scenes: &[
             ("settings", |picker| {
                 picker.preview_bluetooth();
-                picker.audio_open = false;
+                picker.priorities.audio_open = false;
                 picker.settings_open = true;
                 picker.visibility_open = true;
                 picker.shortcuts_open = true;
             }),
             ("displays", |picker| {
-                picker.audio_open = false;
-                picker.displays.expanded = true;
+                picker.priorities.audio_open = false;
+                picker.priorities.displays_open = true;
             }),
             ("bluetooth", Picker::preview_bluetooth),
             ("graphite", Picker::preview_graphite),
