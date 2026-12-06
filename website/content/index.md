@@ -77,16 +77,9 @@ shortcuts:
 
 ## Install
 
-Device Switcher is distributed as a Homebrew cask from a private repository. You need an Apple silicon Mac running macOS 26 or later, and a GitHub account with access to [x-ryoppippi/device-switcher](https://github.com/x-ryoppippi/device-switcher).
+Download **Device-Switcher-macos-arm64** from a successful main-branch [CI run](https://github.com/x-ryoppippi/device-switcher/actions/workflows/ci.yml). You need an Apple silicon Mac running macOS 26 or later and GitHub access to the private repository.
 
-```sh
-gh auth setup-git
-brew tap x-ryoppippi/device-switcher https://github.com/x-ryoppippi/device-switcher.git
-brew trust --cask x-ryoppippi/device-switcher/device-switcher
-brew install --cask x-ryoppippi/device-switcher/device-switcher
-```
-
-The first command lets Homebrew reuse your GitHub CLI sign-in when it clones the tap. Once installed, click the menu bar icon to open the picker.
+Extract the nightly app, move it to Applications, and click the menu bar icon to open the picker. The first stable version will ship through the [release workflow](https://github.com/x-ryoppippi/device-switcher/blob/main/docs/releasing.md).
 
 ## Displays and Bluetooth
 

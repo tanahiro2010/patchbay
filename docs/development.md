@@ -1,32 +1,41 @@
 # Development
 
-Requires an Apple silicon Mac running macOS 26 or later and Nix. The local build runs without a Developer ID signature or notarisation.
+Requires an Apple silicon Mac running macOS 26 or later and Nix. The local app has an ad-hoc signature.
 
-```sh
+```nu
 nix build .#app
-open "$(realpath result)"
+^open (realpath result)
 ```
 
-Enter `nix develop` to load the pinned Rust toolchain and install the `hk` Git hooks. If you use direnv, run `direnv allow` once. The hooks run formatting and Gitleaks before committing, validate commit titles, and check formatting before pushing.
+Enter `nix develop` to load the pinned Rust toolchain and install the Git hooks. If you use direnv, run `direnv allow` once. The hooks run formatting and Gitleaks and check Conventional Commit titles. The PR title check uses the same validator.
 
-```sh
+```nu
 just ci-check
 just ci-build
-just hawk
 ```
 
-The release build uses Crane to cache external dependencies and the audio crate separately from the picker. Hawk uses its matching Rust driver. Blacksmith builds the app, then downloads that bundle in a separate macOS job for native E2E and the Rune fixture tests. The run provides the app archive, accessibility snapshots and screenshots. Hestia cache GC runs daily and supports a manual dry run.
+Crane caches Rust dependencies and the hardware workspace crates. Hawk uses the matching Rust driver. Blacksmith also runs Hestia cache GC daily with a manual dry-run option.
 
-The manual `tagpr` workflow prepares release pull requests when the release GitHub App is configured. CI builds are available from the private repository's Actions tab.
+## Picker tests
 
-The README images are captured from Rune's headless fixtures. The live windows use macOS Liquid Glass.
+The Rune fixture suite checks layout, drag and keyboard ordering, visibility, volume, brightness, Bluetooth and the activity popup.
 
-## Private Homebrew releases
+```nu
+nix build --no-link .#checks.aarch64-darwin.picker
+```
 
-The cask downloads a prebuilt app from a `brew-v<version>` tag in this private repository. Publish the app in an isolated Git commit so the binary stays out of the source history. Pin the tag and the artefact commit in the cask.
+This check builds a separate executable with Rune's offscreen tooling enabled. For iteration from the development shell, run `nu scripts/check-picker.nu` against the debug build. The README screenshots come from Rune fixtures.
 
-1. Build the intended source revision with `nix build .#app`.
-2. Copy the result to `Device Switcher.app` in a temporary Git repository. Verify the copied bundle with `codesign --verify --strict` and commit it.
-3. Push the artefact commit to a new `refs/tags/brew-v<version>` ref in this repository.
-4. Set the cask version from `VERSION` and its `revision` to the artefact commit. Verify the installation before publishing the cask update.
+Native E2E drives the packaged nightly bundle with `agent-desktop` and `--fixture-audio`. Grant Accessibility and Screen Recording access on the test Mac. Close any running Device Switcher copy before running the native test. CI uses a separate Blacksmith job and links the screenshots, recording and accessibility logs from the pull request.
 
+```nu
+nix shell --inputs-from . llm-agents#agent-desktop nixpkgs#ffmpeg nixpkgs#coreutils --command just e2e result --record
+```
+
+Add native scenarios in `scripts/e2e` and call them from `scripts/e2e.nu`. Match accessible properties for assertions and use a clickable reference only when sending an action.
+
+## Packaging and licences
+
+`just bundle-archive` copies the Nix app into a portable tarball. `just package-release nightly` produces a local ZIP and DMG. See [Releasing](releasing.md) for the signed nightly and stable workflows.
+
+The Nix bundle carries the third-party notices and m1ddc licence in `Contents/Resources`. `deny.toml` governs Cargo licences and `packaging/third-party.toml` records copyright notices for vendored code and assets.

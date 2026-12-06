@@ -194,7 +194,7 @@ function Page({ css, children }: ThemeProps & { css: string }) {
               <p class="lede">{hero.lede}</p>
               <p class="actions">
                 <a class="button button--primary" href="#install">
-                  Install with Homebrew
+                  Get a nightly build
                 </a>
                 <a class="button" href={repository}>
                   View on GitHub
