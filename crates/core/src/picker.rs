@@ -221,6 +221,7 @@ impl Model {
 pub struct Root {
     model: Model,
     platform: Box<dyn Platform>,
+    double_click_interval: fn() -> f64,
 }
 
 impl std::ops::Deref for Root {
@@ -232,7 +233,11 @@ impl std::ops::Deref for Root {
 
 impl Root {
     pub fn new(model: Model, platform: Box<dyn Platform>) -> Self {
-        Self { model, platform }
+        Self {
+            model,
+            platform,
+            double_click_interval: || 0.5,
+        }
     }
 
     pub fn model(&self) -> &Model {
@@ -276,9 +281,14 @@ impl Root {
         picker
     }
 
-    pub fn configured(mut self, version: String) -> Self {
+    pub fn configured(mut self, version: String, double_click_interval: fn() -> f64) -> Self {
         self.model.version = version;
+        self.double_click_interval = double_click_interval;
         self
+    }
+
+    pub fn double_click_interval(&self) -> f64 {
+        (self.double_click_interval)()
     }
 
     pub fn preview_settings(&mut self) {
@@ -1520,7 +1530,9 @@ mod tests {
         calls: Calls,
     }
     fn recording_picker() -> (Root, Calls) {
-        let Root { model, platform } = Root::preview();
+        let Root {
+            model, platform, ..
+        } = Root::preview();
         let calls = Calls::default();
         (
             Root::new(

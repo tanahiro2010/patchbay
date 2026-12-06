@@ -1,5 +1,5 @@
-use crate::audio::Direction;
-use crate::device_kind::DeviceKind;
+use device_switcher_core::device_kind::DeviceKind;
+use device_switcher_types::Direction;
 use rune::Icon;
 
 const MICROPHONE: Icon = Icon {

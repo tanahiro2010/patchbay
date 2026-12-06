@@ -10,7 +10,6 @@
       inherit (config.packages.device-switcher)
         commonArgs
         clippySrc
-        cargoArtifacts
         dependencyArtifacts
         stableLayerArgs
         layerArtifacts
@@ -21,7 +20,7 @@
           commonArgs
           // args
           // {
-            cargoArtifacts = check (stableLayerArgs // args // cacheArgs // { inherit cargoArtifacts; });
+            cargoArtifacts = check (stableLayerArgs // args // cacheArgs);
             doInstallCargoArtifacts = false;
           }
         );

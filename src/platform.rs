@@ -127,7 +127,7 @@ impl Platform for MacPlatform {
                 if let Some(tray) = self.services.tray.get().and_then(Weak::upgrade) {
                     let shown = self.shown.as_ref();
                     if shown.is_none_or(|(previous, _)| *previous != glyph) {
-                        tray.set_icon(crate::tray_icon::render(glyph))
+                        tray.set_icon(device_switcher_ui::tray_icon(glyph))
                             .map_err(|e| format!("Could not update the menu bar icon: {e}"))?;
                     }
                     if shown.is_none_or(|(_, previous)| *previous != tooltip) {

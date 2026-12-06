@@ -1,22 +1,20 @@
-use device_switcher_display::modes::{Resolution, refresh_label};
+use device_switcher_types::modes::{Resolution, refresh_label};
 use rune::{
     Align, Color, Curve, Cx, Easing, El, HasPopup, HelpKey, Icon, Key, LoopSpec, Phase, Pick,
     PopupAnchor, PopupItem, PopupMenu, ScrollSpec, SystemMaterial, TextStyle, Transition, Tx, col,
     el, icon, row, spacer, text,
 };
 
-use crate::bluetooth::Action;
-use crate::device_kind::DeviceKind;
-use crate::displays;
-use crate::effects::VolumeGesture;
 use crate::icons::{DISPLAY, LAPTOP, audio_glyph, kind_glyph};
-use crate::media_keys::KeyAccess;
-use crate::picker::{AUDIO_HEADER, DEVICE_LIST, Root, RowState, device_key};
-use crate::priorities::MenuBarIcon;
-use crate::{
-    messages::{DisplayMsg, Msg, Setting},
-    ui::{input, send},
-};
+use crate::{input, send};
+use device_switcher_core::bluetooth::Action;
+use device_switcher_core::device_kind::DeviceKind;
+use device_switcher_core::displays;
+use device_switcher_core::effects::VolumeGesture;
+use device_switcher_core::media_keys::KeyAccess;
+use device_switcher_core::messages::{DisplayMsg, Msg, Setting};
+use device_switcher_core::picker::{AUDIO_HEADER, DEVICE_LIST, Root, RowState, device_key};
+use device_switcher_core::priorities::MenuBarIcon;
 use device_switcher_types::{Device, Direction, address_from_audio_uid};
 
 const ROW_HEIGHT: f32 = 28.0;
@@ -1760,12 +1758,13 @@ pub fn activity_disc(direction: Direction, palette: &Palette) -> El {
 #[cfg(test)]
 mod display_tests {
     use super::*;
+    use device_switcher_core::{frame::Frame, messages::Report};
     #[test]
     fn screen_without_brightness_listed() {
         let mut picker = Root::preview();
         picker.preview_displays();
         picker.dispatch(
-            Msg::Report(crate::messages::Report::DisplaysUpdated {
+            Msg::Report(Report::DisplaysUpdated {
                 session: 0,
                 levels: vec![],
                 screens: picker
@@ -1775,7 +1774,7 @@ mod display_tests {
                     .map(|entry| (entry.screen.clone(), entry.modes.clone()))
                     .collect(),
             }),
-            crate::frame::Frame::default(),
+            Frame::default(),
         );
         let mut runtime = rune::Runtime::new(
             picker,
@@ -1793,7 +1792,7 @@ mod display_tests {
         let mut picker = Root::preview();
         picker.preview_displays();
         picker.dispatch(
-            Msg::Report(crate::messages::Report::DisplaysUpdated {
+            Msg::Report(Report::DisplaysUpdated {
                 session: 0,
                 levels: picker
                     .displays
@@ -1803,7 +1802,7 @@ mod display_tests {
                     .collect(),
                 screens: vec![],
             }),
-            crate::frame::Frame::default(),
+            Frame::default(),
         );
         let mut runtime = rune::Runtime::new(
             picker,

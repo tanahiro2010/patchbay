@@ -38,7 +38,7 @@ let
       ]
       || craneLib.filters.cargoTomlDefault path;
   };
-  layers = [
+  stableLayers = [
     {
       name = "hardware";
       crates = [
@@ -68,43 +68,45 @@ let
       ${lib.concatMapStringsSep "\n" (name: ''rm -rf "$out/crates/${name}"'') crates}
       cp -R ${realSource}/. "$out"
     '';
-  chain =
-    lib.foldl'
-      (
-        previous: layer:
-        let
-          crates = previous.crates ++ layer.crates;
-          args = artifactArgs // {
-            pname = "device-switcher-${layer.name}";
-            src = sourceFor crates [ ];
-            cargoArtifacts = previous.cargoArtifacts;
-            doInstallCargoArtifacts = true;
-          };
-          cargoArtifacts = craneLib.mkCargoDerivation (
-            args
-            // {
-              # Building the app target unifies dependency features exactly as in the final binary.
-              buildPhaseCargoCommand = appBuild;
-            }
-          );
-        in
-        {
-          inherit args cargoArtifacts crates;
-          layerArtifacts = previous.layerArtifacts // {
-            ${layer.name} = cargoArtifacts;
-          };
+  buildLayer =
+    previous: layer:
+    let
+      crates = previous.crates ++ layer.crates;
+      args = artifactArgs // {
+        pname = "device-switcher-${layer.name}";
+        src = sourceFor crates [ ];
+        cargoArtifacts = previous.cargoArtifacts;
+        doInstallCargoArtifacts = true;
+      };
+      cargoArtifacts = craneLib.mkCargoDerivation (
+        args
+        // {
+          # Building the app target unifies dependency features exactly as in the final binary.
+          buildPhaseCargoCommand = appBuild;
         }
-      )
-      {
-        crates = [ ];
-        cargoArtifacts = dependencyArtifacts;
-        layerArtifacts = { };
-      }
-      layers;
+      );
+    in
+    {
+      inherit args cargoArtifacts crates;
+      layerArtifacts = previous.layerArtifacts // {
+        ${layer.name} = cargoArtifacts;
+      };
+    };
+  stable = lib.foldl' buildLayer {
+    crates = [ ];
+    cargoArtifacts = dependencyArtifacts;
+    layerArtifacts = { };
+  } stableLayers;
+  chain = buildLayer stable {
+    name = "ui";
+    crates = [ "ui" ];
+  };
 in
 {
-  clippySrc = sourceFor chain.crates [ ../clippy.toml ];
-  stableLayerArgs = chain.args;
+  clippySrc = sourceFor stable.crates [ ../clippy.toml ];
+  stableLayerArgs = stable.args // {
+    inherit (stable) cargoArtifacts;
+  };
   inherit (chain) cargoArtifacts layerArtifacts;
   inherit cargoExtraArgs dependencyArtifacts;
 }

@@ -1,21 +1,17 @@
-use device_switcher_core::{displays, effects, frame, messages, picker};
+use device_switcher_core::{displays, effects, messages, picker, tray::TrayGlyph};
+use device_switcher_ui::{self as ui, activity_view};
 mod activity_monitor;
-mod activity_view;
 mod audio;
 mod audio_worker;
 mod display_worker;
 mod ffi;
 mod platform;
-mod ui;
 use messages::Msg;
 use ui::send;
-mod icons;
 mod instance;
 mod launch;
 mod media_keys;
 mod tray_anchor;
-mod tray_icon;
-mod view;
 
 use std::{
     cell::RefCell,
@@ -26,7 +22,7 @@ use std::{
     },
 };
 
-use device_switcher_core::{TITLE, activity::Popup, bluetooth, device_kind, priorities};
+use device_switcher_core::{TITLE, activity::Popup, bluetooth, priorities};
 use picker::{Model, Root};
 use rune::{
     AnyWindowSpec, App, AppSpec, MacWindowOptions, RunOptions, Tray, TrayEvent, TrayItem, TraySpec,
@@ -50,7 +46,13 @@ fn version_label() -> String {
     }
 }
 fn configure(picker: Root) -> Root {
-    picker.configured(version_label())
+    picker.configured(version_label(), || {
+        if rune::tooling::is_headless() {
+            0.5
+        } else {
+            objc2_app_kit::NSEvent::doubleClickInterval()
+        }
+    })
 }
 
 fn main() {
@@ -72,7 +74,7 @@ fn main() {
             TITLE,
             (picker::WIDTH, 400.0),
             || configure(Root::preview()),
-            view::view,
+            ui::view,
         )
     })
     .windowless()
@@ -257,7 +259,7 @@ fn main() {
 }
 
 fn install_tray(handle: rune::AppHandle<Root>) -> Result<Tray, rune::TrayError> {
-    let spec = TraySpec::new(ID, TITLE, tray_icon::render(tray_icon::TrayGlyph::Mark))
+    let spec = TraySpec::new(ID, TITLE, ui::tray_icon(TrayGlyph::Mark))
         .tooltip(TITLE)
         .menu(vec![
             TrayItem::action("open", "Open Device Switcher"),

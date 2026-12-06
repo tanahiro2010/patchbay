@@ -1,6 +1,14 @@
-use crate::frame::{Frame, Key, KeyInput, Mods, Motion, UiEffect};
-use crate::messages::Msg;
-use crate::picker::Root;
+pub mod activity_view;
+mod icons;
+mod tray_icon;
+mod view;
+
+pub use tray_icon::render as tray_icon;
+pub use view::view;
+
+use device_switcher_core::frame::{Frame, Key, KeyInput, Mods, Motion, UiEffect};
+use device_switcher_core::messages::{Msg, Report};
+use device_switcher_core::picker::Root;
 use rune::{Curve, Easing, Tx};
 
 pub fn modifiers(mods: rune::Mods) -> Mods {
@@ -34,11 +42,7 @@ pub fn input(event: &rune::KeyEvent) -> KeyInput {
 pub fn send(picker: &mut Root, tx: &mut Tx, msg: Msg) -> bool {
     let frame = Frame {
         now: tx.clock(),
-        double_click_interval: if rune::tooling::is_headless() {
-            0.5
-        } else {
-            objc2_app_kit::NSEvent::doubleClickInterval()
-        },
+        double_click_interval: picker.double_click_interval(),
         repeat: tx.key_repeat(),
         by_keys: tx.by_keys(),
         focused: tx.focused(),
@@ -70,10 +74,10 @@ pub fn open(picker: &mut Root, tx: &mut Tx) {
 }
 
 pub trait ReportSink {
-    fn report(&self, report: crate::messages::Report);
+    fn report(&self, report: Report);
 }
 impl ReportSink for rune::AppHandle<Root> {
-    fn report(&self, report: crate::messages::Report) {
+    fn report(&self, report: Report) {
         self.update_if(move |root, tx| send(root, tx, Msg::Report(report)));
     }
 }

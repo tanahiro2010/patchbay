@@ -1,0 +1,15 @@
+[package]
+name = "device-switcher-ui"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "MIT"
+
+[lints]
+workspace = true
+
+[dependencies]
+device-switcher-core = { path = "../core" }
+device-switcher-types = { path = "../types" }
+rune.workspace = true

@@ -30,6 +30,8 @@ let
       ./clippy.toml
       ./VERSION
       ./src
+      ./crates/ui/Cargo.toml
+      ./crates/ui/src
       ./crates/core/Cargo.toml
       ./crates/core/src
       ./crates/types/Cargo.toml

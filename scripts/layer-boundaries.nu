@@ -14,7 +14,7 @@ def main [] {
         | .workspace_members[] as $id
         | $packages[$id].name as $layer
         | select($layer == "device-switcher-types" or $layer == "device-switcher-core" or $layer == "device-switcher-ui")
-        | ($id | reachable($edges)) as $dep
+        | (if $layer == "device-switcher-ui" then $edges[$id][] else $id | reachable($edges) end) as $dep
         | $packages[$dep].name
         | select(startswith("objc2") or . == "device-switcher-audio" or . == "device-switcher-display"
             or (if $layer == "device-switcher-ui" then . == "libc" else . == "rune" or startswith("rune-") end))
