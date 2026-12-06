@@ -1,12 +1,15 @@
 mod activity_monitor;
 mod activity_view;
 mod audio;
+mod audio_worker;
+mod display_worker;
 mod displays;
 mod ffi;
 mod icons;
 mod instance;
 mod launch;
 mod media_keys;
+mod messages;
 mod picker;
 mod tray_anchor;
 mod tray_icon;
@@ -204,7 +207,7 @@ fn main() {
                     let queued = queued.clone();
                     picker_handle.update_if(move |picker, tx| {
                         queued.store(false, Ordering::Release);
-                        picker.audio_changed(tx)
+                        picker.dispatch(messages::Msg::Report(messages::Report::DevicesChanged), tx)
                     });
                 }
             };

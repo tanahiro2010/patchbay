@@ -1,12 +1,7 @@
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::thread;
-use std::time::Duration;
+use std::sync::mpsc::Sender;
 
-use device_switcher_display::modes::{ModeList, ModeTarget, Resolution, fixtures};
-use device_switcher_display::{self as display, Display, Screen};
-use rune::AppHandle;
-
-use crate::picker::Picker;
+use device_switcher_types::display::{Display, Screen};
+use device_switcher_types::modes::{ModeList, ModeTarget, Resolution, fixtures};
 
 pub const HEADER: &str = "displays-header";
 pub const RESOLUTION_PREFIX: &str = "resolution-";
@@ -26,7 +21,7 @@ pub struct ScreenEntry {
     pub pending: Option<Resolution>,
 }
 
-enum Write {
+pub enum Write {
     Brightness(Display, f32),
     Mode {
         id: u32,
@@ -50,11 +45,9 @@ pub struct DisplayPanel {
 }
 
 impl DisplayPanel {
-    pub fn live(handle: AppHandle<Picker>) -> Self {
+    pub fn live(spawn: impl Fn(u64) -> Sender<Write> + 'static) -> Self {
         Self {
-            spawn_worker: Some(Box::new(move |session| {
-                Self::spawn_worker(handle.clone(), session)
-            })),
+            spawn_worker: Some(Box::new(spawn)),
             ..Self::default()
         }
     }
@@ -111,72 +104,24 @@ impl DisplayPanel {
         self.sender = Some(spawn_worker(self.session));
     }
 
-    fn spawn_worker(handle: AppHandle<Picker>, session: u64) -> Sender<Write> {
-        let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            let mut refresh = true;
-            loop {
-                if refresh {
-                    let devices = display::displays();
-                    let screens = display::screens(&devices)
-                        .into_iter()
-                        .map(|screen| {
-                            let modes = display::screen_modes(screen.id).unwrap_or_default();
-                            (screen, modes)
-                        })
-                        .collect();
-                    let levels = devices
-                        .into_iter()
-                        .filter_map(|device| {
-                            display::brightness(&device).map(|level| (device, level))
-                        })
-                        .collect();
-                    handle.update_if(move |picker, _| {
-                        let panel = &mut picker.displays;
-                        panel.session == session
-                            && (panel.refresh(levels) | panel.refresh_screens(screens))
-                    });
-                    refresh = false;
-                }
+    pub fn refreshed(
+        &mut self,
+        session: u64,
+        levels: Vec<(Display, f32)>,
+        screens: Vec<(Screen, ModeList)>,
+    ) -> bool {
+        self.session == session && (self.refresh(levels) | self.refresh_screens(screens))
+    }
 
-                match receiver.recv_timeout(Duration::from_secs(1)) {
-                    Ok(Write::Brightness(device, level)) => {
-                        let result = display::set_brightness(&device, level);
-                        handle.update(move |picker, _| {
-                            let panel = &mut picker.displays;
-                            if panel.session != session {
-                                return;
-                            }
-                            if let Some(entry) = panel.entry(&device.uuid) {
-                                entry.in_flight = false;
-                            }
-                            panel.issue = result.err();
-                            panel.send_requested(&device.uuid);
-                        });
-                    }
-                    Ok(Write::Mode {
-                        id,
-                        uuid,
-                        name,
-                        resolution,
-                    }) => {
-                        let result = display::set_screen_mode(id, &uuid, resolution);
-                        handle.update(move |picker, _| {
-                            if picker
-                                .displays
-                                .resolution_applied(session, &uuid, &name, result)
-                            {
-                                picker.screens_reconfigured();
-                            }
-                        });
-                        refresh = true;
-                    }
-                    Err(RecvTimeoutError::Timeout) => refresh = true,
-                    Err(RecvTimeoutError::Disconnected) => break,
-                }
-            }
-        });
-        sender
+    pub fn brightness_written(&mut self, session: u64, uuid: &str, result: Result<(), String>) {
+        if self.session != session {
+            return;
+        }
+        if let Some(entry) = self.entry(uuid) {
+            entry.in_flight = false;
+        }
+        self.issue = result.err();
+        self.send_requested(uuid);
     }
 
     pub fn stop(&mut self) {
@@ -309,7 +254,7 @@ impl DisplayPanel {
         changed
     }
 
-    fn resolution_applied(
+    pub fn resolution_applied(
         &mut self,
         session: u64,
         uuid: &str,
@@ -435,6 +380,8 @@ impl DisplayPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::picker::Picker;
+    use std::sync::mpsc;
 
     #[test]
     fn remembered_displays_start_a_worker_on_each_panel_open() {

@@ -14,6 +14,7 @@ use device_switcher_display::{self as display, Display, DisplayWatcher};
 use rune::AppHandle;
 
 use crate::audio::{self, Control, Device, Direction};
+use crate::messages::{Report, ReportSink};
 use crate::picker::Picker;
 
 use self::access::TrustWatcher;
@@ -327,8 +328,7 @@ impl Worker {
     }
 
     fn report_access(&self, access: KeyAccess) {
-        self.picker
-            .update_if(move |picker, tx| picker.media_keys_status(access, tx));
+        self.picker.report(Report::KeyAccess(access));
     }
 
     fn schedule_refresh(&mut self, delay: Duration) {
@@ -533,8 +533,7 @@ impl Worker {
     }
 
     fn report(&self, outcome: Outcome) {
-        self.picker
-            .update_if(move |picker, _| picker.media_key_applied(outcome));
+        self.picker.report(Report::MediaKey(outcome));
     }
 }
 

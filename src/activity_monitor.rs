@@ -13,6 +13,7 @@ use rune::{AppHandle, Tray};
 use crate::activity_view::WIDTH;
 use crate::audio::airpods::{Status, StereoHfp};
 use crate::audio::{self, Direction};
+use crate::messages::{Report, ReportSink};
 use crate::picker::Picker;
 use device_switcher_core::activity::activity_change;
 use device_switcher_core::activity::{MIC_ALERT, OUTPUT_ALERT, Popup, STEREO_HFP};
@@ -59,7 +60,7 @@ impl Monitor {
                         .filter(|(id, _)| audio::default_device_id(Direction::Output) == Ok(*id));
                     if stereo_status != previous_stereo_status {
                         previous_stereo_status = stereo_status.clone();
-                        picker.update(move |picker, _| picker.airpods_status = stereo_status);
+                        picker.report(Report::AirPods(stereo_status));
                     }
                     let pending = if enabled & (MIC_ALERT | OUTPUT_ALERT) == 0 {
                         previous.clear();
