@@ -1,6 +1,7 @@
 mod activity;
 mod bluetooth;
 mod displays;
+mod instance;
 mod launch;
 mod picker;
 mod priorities;
@@ -127,8 +128,17 @@ fn main() {
         return;
     }
 
-    let alerts = Arc::new(AtomicU8::new(0));
     let picker_handle = picker.handle();
+    let reopen = picker_handle.clone();
+    match instance::start(move || reopen.update(Picker::open)) {
+        Ok(instance::Launch::Forwarded) => return,
+        Ok(instance::Launch::Primary) => {}
+        Err(error) => {
+            eprintln!("Could not establish the running Device Switcher instance: {error}");
+            std::process::exit(1);
+        }
+    }
+    let alerts = Arc::new(AtomicU8::new(0));
     let picker = picker.init({
         let handle = picker_handle.clone();
         let alerts = alerts.clone();

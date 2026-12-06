@@ -13,6 +13,7 @@ license = "MIT"
 [dependencies]
 device-switcher-audio = { path = "crates/audio" }
 device-switcher-display = { path = "crates/display" }
+libc = "0.2"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSString"] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "9d01cca8194c3d052bb04d4c7ef629382870223d", default-features = false, features = ["accessibility", "embedded-fonts", "metal-backend"] }
 serde = { version = "1", features = ["derive"] }

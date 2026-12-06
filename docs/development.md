@@ -16,6 +16,12 @@ just ci-build
 
 Crane caches Rust dependencies and the hardware workspace crates. Hawk uses the matching Rust driver. Blacksmith also runs Hestia cache GC daily with a manual dry-run option.
 
+## Launching a second copy
+
+A normal launch from Finder, a nightly or stable bundle, or `cargo run` shares one menu bar item per user. A second process sends an open-picker request to the first and exits. The socket lives under the bundle ID in macOS’s per-user runtime directory, so the executable path, home directory length and shell’s temporary directory do not affect handover.
+
+A directory lock lets one process at a time create or recover the socket. macOS releases the lock when setup finishes and closes the socket when the owner exits, even after a crash. The next launch can then replace the stale socket. When upgrading from a build that predates this protocol, quit the old copy once.
+
 ## Picker tests
 
 The Rune fixture suite checks layout, drag and keyboard ordering, visibility, volume, brightness, Bluetooth and the activity popup.
