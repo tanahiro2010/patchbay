@@ -1,5 +1,5 @@
 use crate::audio_worker::{poll_external_controls, start_external_writer};
-use crate::effects::{Effect, Window};
+use crate::effects::{Effect, Probe, Window};
 use crate::messages::{Msg, Report, ReportSink};
 use crate::platform::Desktop;
 use std::path::PathBuf;
@@ -78,7 +78,6 @@ pub struct Picker {
     pub version: String,
     double_click_interval: f64,
     desktop: Desktop,
-    live_audio: bool,
     devices: Vec<Device>,
     pub selected: usize,
     pub drop_target: Option<(String, bool)>,
@@ -115,11 +114,11 @@ impl Picker {
                 let handle = handle.clone();
                 move |session| crate::display_worker::start(handle.clone(), session)
             }),
-            live_audio: true,
             ..Self::with_priorities(priorities_path())
         };
         picker.desktop.handle = Some(handle);
         picker.desktop.alerts = alerts;
+        picker.desktop.live = true;
         picker.refresh();
         picker.publish_alerts();
         picker
@@ -139,7 +138,6 @@ impl Picker {
             version: String::new(),
             double_click_interval: 0.5,
             desktop: Desktop::new(PriorityFile::InMemory),
-            live_audio: false,
             devices: Vec::new(),
             selected: 0,
             drop_target: None,
@@ -385,8 +383,8 @@ impl Picker {
 
     fn refresh(&mut self) -> bool {
         let previous_lid = self.lid_closed;
-        self.lid_closed = device_switcher_display::lid_is_closed();
-        match audio::devices() {
+        self.lid_closed = self.desktop.lid_is_closed();
+        match self.desktop.devices() {
             Ok(devices) => self.update_devices(devices) || previous_lid != self.lid_closed,
             Err(error) => {
                 let changed =
@@ -410,8 +408,8 @@ impl Picker {
                 self.priorities = priorities;
             }
         }
-        if self.live_audio
-            && let Ok(paired) = audio::paired_devices()
+        if self.desktop.live
+            && let Ok(paired) = self.desktop.paired_devices()
         {
             self.paired = paired;
         }
@@ -668,7 +666,7 @@ impl Picker {
             slot.volume_revision.fetch_add(1, Ordering::Relaxed);
             slot.mute_revision.fetch_add(1, Ordering::Relaxed);
         }
-        if self.live_audio {
+        if self.desktop.live {
             if self.priorities.hardware_keys
                 && let Some(keys) = &self.media_keys
             {
@@ -896,16 +894,12 @@ impl Picker {
         if device.active {
             return;
         }
-        if self.live_audio {
-            let result = audio::select(device);
-            if let Ok(id) = audio::default_device_id(direction) {
-                self.mark_active(id, direction);
-            }
-            if let Err(error) = result {
-                self.problem = Some(error);
-            }
-        } else {
-            self.mark_active(device.id, direction);
+        let result = self.desktop.perform(Effect::SelectDefault(device));
+        if let Some(id) = self.desktop.default_device_id(direction) {
+            self.mark_active(id, direction);
+        }
+        if let Err(error) = result {
+            self.problem = Some(error);
         }
     }
 
@@ -964,7 +958,7 @@ impl Picker {
         let mut priorities = self.priorities.clone();
         priorities.skip_closed_lid_mic = !priorities.skip_closed_lid_mic;
         if self.save(priorities) {
-            self.update_lid(if self.live_audio {
+            self.update_lid(if self.desktop.live {
                 device_switcher_display::lid_is_closed()
             } else {
                 self.lid_closed
@@ -986,7 +980,7 @@ impl Picker {
     }
 
     pub fn connect_media_keys(&mut self, handle: media_keys::Handle) {
-        if self.live_audio {
+        if self.desktop.live {
             if !handle.set_wanted(self.priorities.hardware_keys, false)
                 && self.priorities.hardware_keys
             {
@@ -1006,7 +1000,7 @@ impl Picker {
         }
         self.key_access = if !on {
             KeyAccess::Off
-        } else if self.live_audio {
+        } else if self.desktop.live {
             if self
                 .media_keys
                 .as_ref()
@@ -1022,7 +1016,7 @@ impl Picker {
             KeyAccess::Needed
         };
         if !on
-            && self.live_audio
+            && self.desktop.live
             && let Some(keys) = &self.media_keys
         {
             keys.set_wanted(false, false);
@@ -1031,7 +1025,7 @@ impl Picker {
 
     pub fn allow_hardware_keys(&mut self, tx: &mut Step<'_>) {
         if self.priorities.hardware_keys && self.key_access == KeyAccess::Needed {
-            if self.live_audio {
+            if self.desktop.live {
                 if !self
                     .media_keys
                     .as_ref()
@@ -1262,7 +1256,7 @@ impl Picker {
 
     pub fn poll(&mut self, now: f64, tx: &mut Step<'_>) -> bool {
         let mut changed = false;
-        if self.live_audio {
+        if self.desktop.live {
             if self.shown
                 && self.priorities.hardware_keys
                 && self.key_access == KeyAccess::Needed
@@ -1329,16 +1323,17 @@ impl Picker {
         if !self.can_select(device) || self.priorities.automatic {
             return;
         }
-        if self.live_audio {
-            if let Err(error) = audio::select(device) {
-                self.problem = Some(error);
-                return;
-            }
+        let (id, direction, key) = (device.id, device.direction, device_key(device));
+        let device = (*device).clone();
+        if let Err(error) = self.desktop.perform(Effect::SelectDefault(&device)) {
+            self.problem = Some(error);
+            return;
+        }
+        if self.desktop.live {
             self.dismiss();
             self.refresh();
         } else {
-            let key = device_key(device);
-            self.mark_active(device.id, device.direction);
+            self.mark_active(id, direction);
             self.reselect(Some(&key));
         }
     }
@@ -1365,21 +1360,19 @@ impl Picker {
         let Some(request) = self.bluetooth.start(address.clone(), action) else {
             return;
         };
-        if !self.live_audio {
-            let delay = if self.desktop.handle.is_some() {
-                1.5
-            } else {
-                0.45
-            };
-            let deadline = tx.frame.now + delay;
-            self.fixture_connections.push((address, request, deadline));
-            tx.ui.push(UiEffect::WakeAt(deadline));
-            return;
+        match self.desktop.perform(Effect::Bluetooth {
+            address,
+            request,
+            now: tx.frame.now,
+        }) {
+            Ok(receipt) => {
+                if let Some((address, request, deadline)) = receipt.connection_due {
+                    self.fixture_connections.push((address, request, deadline));
+                    tx.ui.push(UiEffect::WakeAt(deadline));
+                }
+            }
+            Err(error) => self.problem = Some(error),
         }
-        let Some(handle) = self.desktop.handle.clone() else {
-            return;
-        };
-        crate::audio_worker::bluetooth(handle, address, request);
     }
 
     fn complete_fixture_connection(&mut self, address: &str, request: Request) {
@@ -1446,7 +1439,7 @@ impl Picker {
                 slot.mute_writes_pending = 0;
                 slot.volume_revision.fetch_add(1, Ordering::Relaxed);
                 slot.mute_revision.fetch_add(1, Ordering::Relaxed);
-                slot.controls = if !self.live_audio && device.is_some() {
+                slot.controls = if !self.desktop.live && device.is_some() {
                     audio::Controls {
                         volume: Control::Known(0.65),
                         muted: Control::Known(false),
@@ -1455,7 +1448,7 @@ impl Picker {
                     audio::Controls::default()
                 };
             }
-            if self.live_audio
+            if self.desktop.live
                 && let Some(device) = device.as_ref()
             {
                 let native = audio::native_controls(device);
@@ -1545,7 +1538,7 @@ impl Picker {
     }
 
     fn commit_volume(&mut self, direction: Direction, value: f32, original: Control<f32>) {
-        if !self.live_audio {
+        if !self.desktop.live {
             return;
         }
         let Some(device) = self.controlled_device(direction).cloned() else {
@@ -1596,7 +1589,7 @@ impl Picker {
             return;
         }
         let next = !muted.value().unwrap_or(false);
-        if !self.live_audio {
+        if !self.desktop.live {
             self.controls[control_index(direction)].controls.muted = Control::Known(next);
         } else if let Some(device) = self.controlled_device(direction).cloned() {
             if direction == Direction::Output
@@ -1691,7 +1684,7 @@ impl Picker {
     }
 
     pub fn key(&mut self, event: &KeyInput, tx: &mut Step<'_>) -> bool {
-        if !self.live_audio
+        if !self.desktop.live
             && let Some(key) = fixture_media_key(&event.key)
         {
             let phase = if tx.frame.repeat {
@@ -1702,13 +1695,13 @@ impl Picker {
             return self.simulate_media_key(key, phase, event.mods);
         }
         match event.key {
-            Key::Function(8) if !self.live_audio && !tx.frame.repeat => {
+            Key::Function(8) if !self.desktop.live && !tx.frame.repeat => {
                 self.fixture_external_default()
             }
-            Key::Function(9) if !self.live_audio && !tx.frame.repeat => {
+            Key::Function(9) if !self.desktop.live && !tx.frame.repeat => {
                 self.update_lid(!self.lid_closed);
             }
-            Key::Function(10) if !self.live_audio && !tx.frame.repeat => {
+            Key::Function(10) if !self.desktop.live && !tx.frame.repeat => {
                 let held = self.show_shortcuts || self.shortcut_deadline.is_some();
                 self.modifiers(
                     Mods {
@@ -1743,7 +1736,7 @@ impl Picker {
     }
 
     pub fn fixture_key_up(&mut self, event: &KeyInput, _: &mut Step<'_>) -> bool {
-        !self.live_audio
+        !self.desktop.live
             && fixture_media_key(&event.key)
                 .is_some_and(|key| self.simulate_media_key(key, Phase::Up, event.mods))
     }
@@ -1883,6 +1876,24 @@ mod tests {
             picker.desktop.performed,
             ["open", "place", "save", "alerts", "tray", "hide"]
         );
+    }
+
+    #[test]
+    fn manual_selection_and_bluetooth_emit_platform_commands() {
+        let mut picker = Picker::preview();
+        picker.preview_bluetooth();
+        picker.select_device("device-Output-MacBook Pro Speakers");
+        picker.desktop.performed.clear();
+        let mut step = Step::default();
+        picker.choose(&mut step);
+        assert!(picker.desktop.performed.contains(&"select"));
+        picker.set_bluetooth_connection(
+            "device-Output-Bluetooth:08-00-27-10-20-30",
+            true,
+            &mut step,
+        );
+        assert_eq!(picker.desktop.performed.last(), Some(&"bluetooth"));
+        assert_eq!(step.ui, [UiEffect::WakeAt(0.45)]);
     }
 
     #[test]

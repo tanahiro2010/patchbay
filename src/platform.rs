@@ -1,3 +1,5 @@
+use crate::audio::{self, BluetoothDevice, Device, Direction};
+use crate::effects::Probe;
 use crate::{
     effects::{Effect, Receipt, Window},
     picker::{Picker, WIDTH},
@@ -12,6 +14,8 @@ use std::sync::{
 pub struct Desktop {
     #[cfg(test)]
     pub performed: Vec<&'static str>,
+    pub live: bool,
+    defaults: [Option<u32>; 2],
     pub handle: Option<AppHandle<Picker>>,
     tray: Weak<Tray>,
     shown: Option<(TrayGlyph, String)>,
@@ -24,6 +28,8 @@ impl Desktop {
         Self {
             #[cfg(test)]
             performed: Vec::new(),
+            live: false,
+            defaults: [None; 2],
             handle: None,
             tray: Weak::new(),
             shown: None,
@@ -46,9 +52,33 @@ impl Desktop {
             Effect::SetAlerts(_) => "alerts",
             Effect::SetTray(..) => "tray",
             Effect::SavePriorities(_) => "save",
+            Effect::SelectDefault(_) => "select",
+            Effect::Bluetooth { .. } => "bluetooth",
         });
         let mut receipt = Receipt::default();
         match effect {
+            Effect::SelectDefault(device) => {
+                if self.live {
+                    audio::select(device)?;
+                } else {
+                    self.defaults[usize::from(device.direction == Direction::Output)] =
+                        Some(device.id);
+                }
+            }
+            Effect::Bluetooth {
+                address,
+                request,
+                now,
+            } => {
+                if self.live {
+                    if let Some(handle) = self.handle.clone() {
+                        crate::audio_worker::bluetooth(handle, address, request);
+                    }
+                } else {
+                    let delay = if self.handle.is_some() { 1.5 } else { 0.45 };
+                    receipt.connection_due = Some((address, request, now + delay));
+                }
+            }
             Effect::Window(window) => {
                 if let Some(handle) = &self.handle {
                     match window {
@@ -88,5 +118,24 @@ impl Desktop {
             Effect::SavePriorities(priorities) => self.file.save(priorities)?,
         }
         Ok(receipt)
+    }
+}
+
+impl Probe for Desktop {
+    fn devices(&self) -> Result<Vec<Device>, String> {
+        audio::devices()
+    }
+    fn paired_devices(&self) -> Result<Vec<BluetoothDevice>, String> {
+        audio::paired_devices()
+    }
+    fn lid_is_closed(&self) -> bool {
+        device_switcher_display::lid_is_closed()
+    }
+    fn default_device_id(&self, direction: Direction) -> Option<u32> {
+        if self.live {
+            audio::default_device_id(direction).ok()
+        } else {
+            self.defaults[usize::from(direction == Direction::Output)]
+        }
     }
 }
