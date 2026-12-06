@@ -8,6 +8,7 @@ mod media_keys;
 mod picker;
 mod priorities;
 mod tray_anchor;
+mod tray_icon;
 mod view;
 
 use std::{
@@ -22,8 +23,8 @@ use std::{
 use device_switcher_audio as audio;
 use picker::Picker;
 use rune::{
-    AnyWindowSpec, App, AppSpec, MacWindowOptions, RunOptions, Tray, TrayEvent, TrayIcon, TrayItem,
-    TraySpec, WindowOptions, WindowSpec,
+    AnyWindowSpec, App, AppSpec, MacWindowOptions, RunOptions, Tray, TrayEvent, TrayItem, TraySpec,
+    WindowOptions, WindowSpec,
 };
 
 const TITLE: &str = "Device Switcher";
@@ -231,16 +232,7 @@ fn main() {
 }
 
 fn install_tray(handle: rune::AppHandle<Picker>) -> Result<Tray, rune::TrayError> {
-    let mut pixels = vec![0; 32 * 32 * 4];
-    for (bar, height) in [8, 16, 24, 16, 8].into_iter().enumerate() {
-        for y in (32 - height) / 2..(32 + height) / 2 {
-            for x in 3 + bar * 5..6 + bar * 5 {
-                pixels[(y * 32 + x) * 4 + 3] = 255;
-            }
-        }
-    }
-
-    let spec = TraySpec::new(ID, TITLE, TrayIcon::rgba(32, 32, pixels).template(true))
+    let spec = TraySpec::new(ID, TITLE, tray_icon::TrayGlyph::Mark.render())
         .tooltip(TITLE)
         .menu(vec![
             TrayItem::action("open", "Open Device Switcher"),

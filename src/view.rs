@@ -65,6 +65,16 @@ const LAPTOP: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M3 11V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v7H3Zm0 0-2 2h14l-2-2" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>"#,
 };
+const EARBUDS: Icon = Icon {
+    name: "earbuds",
+    view: 16.0,
+    body: r#"<path d="M5 8.2 4 13m7-4.8 1 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M6.6 5 5.2 3.6a2.3 2.3 0 0 0-3.3 3.2l1.4 1.4c.6.6 1.5.6 2.1 0l1.2-1.3c.5-.5.5-1.4 0-1.9Zm2.8 0 1.4-1.4a2.3 2.3 0 0 1 3.3 3.2l-1.4 1.4c-.6.6-1.5.6-2.1 0L9.4 6.9c-.5-.5-.5-1.4 0-1.9Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>"#,
+};
+pub(crate) const TRAY_MARK: Icon = Icon {
+    name: "tray-mark",
+    view: 32.0,
+    body: r#"<g fill="currentColor"><rect x="3" y="12" width="3" height="8"/><rect x="8" y="8" width="3" height="16"/><rect x="13" y="4" width="3" height="24"/><rect x="18" y="8" width="3" height="16"/><rect x="23" y="12" width="3" height="8"/></g>"#,
+};
 const HEADPHONES: Icon = Icon {
     name: "headphones",
     view: 16.0,
@@ -684,7 +694,8 @@ fn audio_glyph(direction: Direction, muted: bool) -> &'static Icon {
 pub(crate) fn kind_glyph(kind: DeviceKind, direction: Direction) -> &'static Icon {
     match kind {
         DeviceKind::BuiltIn => &LAPTOP,
-        DeviceKind::Earbuds | DeviceKind::Headphones => &HEADPHONES,
+        DeviceKind::Earbuds => &EARBUDS,
+        DeviceKind::Headphones => &HEADPHONES,
         DeviceKind::Virtual => &WAVEFORM,
         DeviceKind::Display => &DISPLAY,
         DeviceKind::Phone => &PHONE,
