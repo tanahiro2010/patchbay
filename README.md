@@ -21,6 +21,8 @@ Click the menu bar icon to open the picker beneath it. Speakers, headphones and 
 
 Level and mute controls are available when the device exposes writable CoreAudio controls for that direction. Apps with their own device selection can continue to use a different device.
 
+Drag a row by its grip to change its priority within the output or input list.
+
 ## Settings and activity
 
 Expand **Settings** below the device lists for the toggles. Turn **Auto-switch by priority** on to use the highest-ranked available device when that direction's connected device list changes. Priority is saved by device identity, so unplugging a device preserves its place.

@@ -18,6 +18,7 @@ pub struct Picker {
     devices: Vec<Device>,
     pub query: TextEdit,
     pub selected: usize,
+    pub drop_target: Option<String>,
     pub priorities: Priorities,
     pub problem: Option<String>,
     pub airpods_status: Option<String>,
@@ -54,6 +55,7 @@ impl Picker {
             devices: Vec::new(),
             query: TextEdit::new(""),
             selected: 0,
+            drop_target: None,
             priorities: Priorities::default(),
             problem: None,
             airpods_status: None,
@@ -195,6 +197,7 @@ impl Picker {
 
     pub fn dismiss(&mut self) {
         self.settings_open = false;
+        self.drop_target = None;
         if let Some(handle) = &self.handle {
             handle.hide();
         }
@@ -240,24 +243,61 @@ impl Picker {
             + 1
     }
 
-    pub fn reorder(&mut self, delta: isize) {
+    fn reorder(&mut self, delta: isize) {
+        if let Some(destination) = self.selected.checked_add_signed(delta) {
+            self.move_priority(self.selected, destination);
+        }
+    }
+
+    pub fn drag_priority(
+        &mut self,
+        source: &str,
+        target: Option<&str>,
+        finished: bool,
+        tx: &mut Tx,
+    ) {
+        self.drop_target = None;
+        let Some(target) = target.filter(|target| *target != source) else {
+            return;
+        };
         let results = self.results();
-        let Some(left) = results.get(self.selected) else {
+        let (Some(from), Some(to)) = (
+            results
+                .iter()
+                .position(|device| device_key(device) == source),
+            results
+                .iter()
+                .position(|device| device_key(device) == target),
+        ) else {
             return;
         };
-        let next = if delta < 0 {
-            self.selected
-                .checked_sub(1)
-                .and_then(|index| results.get(index))
+        if results[from].direction != results[to].direction {
+            return;
+        }
+        if finished {
+            self.move_priority(from, to);
+            self.reveal_selected(tx);
         } else {
-            results.get(self.selected + 1)
-        };
-        let Some(right) = next.filter(|right| right.direction == left.direction) else {
+            self.drop_target = Some(target.to_owned());
+        }
+    }
+
+    fn move_priority(&mut self, from: usize, to: usize) {
+        let results = self.results();
+        let (Some(source), Some(target)) = (results.get(from), results.get(to)) else {
             return;
         };
-        let (uid, direction) = (left.uid.clone(), left.direction);
+        if source.direction != target.direction || from == to {
+            return;
+        }
+        let (uid, direction) = (source.uid.clone(), source.direction);
         let mut priorities = self.priorities.clone();
-        priorities.exchange(&self.devices, left, right);
+        priorities.move_group(
+            &self.devices,
+            direction,
+            &results[from.min(to)..=from.max(to)],
+            from < to,
+        );
         if self.save(priorities) {
             self.priorities.sort(&mut self.devices);
             self.reselect(Some((&uid, direction)));

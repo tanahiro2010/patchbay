@@ -1,6 +1,6 @@
 use rune::{
-    Color, Cx, El, ScrollSpec, SystemMaterial, TextStyle, Transition, col, el, row, spacer, text,
-    text_input,
+    Color, Cursor, Cx, El, Phase, Pick, ScrollSpec, SystemMaterial, TextStyle, Transition, col, el,
+    row, spacer, text, text_input,
 };
 
 use crate::audio::{Device, Direction};
@@ -183,10 +183,52 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
     settings
 }
 
-fn device_row(device: &Device, index: usize, selected: bool, rank: usize, palette: &Palette) -> El {
+struct DeviceRow(String);
+
+fn device_row(device: &Device, index: usize, picker: &Picker, palette: &Palette) -> El {
+    let key = device_key(device);
+    let selected = index == picker.selected;
+    let drop_target = picker.drop_target.as_deref() == Some(&key);
     let status = if device.active { ", current" } else { "" };
+    let grip = el()
+        .key(format!("grip-{key}"))
+        .size(16.0, 28.0)
+        .center()
+        .cursor(Cursor::Grab)
+        .child(label("⠿", 16.0, 600.0, palette.secondary))
+        .on_drag({
+            let source = key.clone();
+            move |picker: &mut Picker, drag, tx| {
+                if drag.phase == Phase::Down {
+                    return;
+                }
+                if drag.cancelled() {
+                    picker.drop_target = None;
+                    return;
+                }
+                let source = source.clone();
+                let [x, y] = drag.window_point();
+                let finished = drag.phase == Phase::Up;
+                tx.element_at_in_with(
+                    DEVICE_LIST,
+                    x,
+                    y,
+                    Pick::new().interactive(true),
+                    move |picker: &mut Picker, picked, tx| {
+                        let target = picked.as_ref().and_then(|hit| hit.data::<DeviceRow>());
+                        picker.drag_priority(
+                            &source,
+                            target.map(|row| row.0.as_str()),
+                            finished,
+                            tx,
+                        );
+                    },
+                );
+            }
+        });
     let mut line = row()
-        .key(device_key(device))
+        .key(&key)
+        .data(DeviceRow(key.clone()))
         .role("button")
         .label(format!(
             "{} {}{status}",
@@ -208,7 +250,9 @@ fn device_row(device: &Device, index: usize, selected: bool, rank: usize, palett
         })
         .border(
             1.0,
-            if selected {
+            if drop_target {
+                palette.accent
+            } else if selected {
                 palette.accent.alpha(0.36)
             } else {
                 Color::TRANSPARENT
@@ -219,7 +263,12 @@ fn device_row(device: &Device, index: usize, selected: bool, rank: usize, palett
                 .radius(7.0)
                 .center()
                 .fill(palette.field)
-                .child(label(rank.to_string(), 11.0, 600.0, palette.secondary)),
+                .child(label(
+                    picker.rank(device).to_string(),
+                    11.0,
+                    600.0,
+                    palette.secondary,
+                )),
         )
         .child(
             label(device.name.clone(), 14.0, 600.0, palette.text)
@@ -232,7 +281,7 @@ fn device_row(device: &Device, index: usize, selected: bool, rank: usize, palett
     if selected {
         line = line.child(keycap("↵", palette));
     }
-    line
+    line.child(grip)
 }
 
 fn controls(picker: &Picker, palette: &Palette) -> El {
@@ -339,13 +388,7 @@ fn device_section(
         .filter(|(_, device)| device.direction == direction)
     {
         found = true;
-        section = section.child(device_row(
-            device,
-            index,
-            index == picker.selected,
-            picker.rank(device),
-            palette,
-        ));
+        section = section.child(device_row(device, index, picker, palette));
     }
     if !found {
         let empty = if picker.query.text.trim().is_empty() {

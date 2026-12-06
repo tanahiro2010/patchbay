@@ -105,12 +105,17 @@ impl Priorities {
         });
     }
 
-    pub fn exchange(&mut self, devices: &[Device], left: &Device, right: &Device) {
-        if left.direction != right.direction || left.uid == right.uid {
+    pub fn move_group(
+        &mut self,
+        devices: &[Device],
+        direction: Direction,
+        affected: &[&Device],
+        towards_end: bool,
+    ) {
+        let mut affected_order = unique_uids(affected.iter().map(|device| device.uid.as_str()));
+        if affected_order.len() < 2 {
             return;
         }
-
-        let direction = left.direction;
         let connected_order = unique_uids(
             devices
                 .iter()
@@ -120,13 +125,12 @@ impl Priorities {
         let priorities = self.order_mut(direction);
         remember_connected_order(priorities, connected_order);
 
-        let Some(left_index) = priorities.iter().position(|uid| uid == &left.uid) else {
-            return;
-        };
-        let Some(right_index) = priorities.iter().position(|uid| uid == &right.uid) else {
-            return;
-        };
-        priorities.swap(left_index, right_index);
+        if towards_end {
+            affected_order.rotate_left(1);
+        } else {
+            affected_order.rotate_right(1);
+        }
+        remember_connected_order(priorities, affected_order);
     }
 
     pub fn preferred<'a>(&self, devices: &'a [Device], direction: Direction) -> Option<&'a Device> {
@@ -291,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn exchange_updates_connected_order_and_keeps_disconnected_slots() {
+    fn moving_between_visible_devices_keeps_filtered_and_disconnected_slots() {
         let mut priorities = Priorities {
             output: vec![
                 "speaker-a".to_owned(),
@@ -307,10 +311,12 @@ mod tests {
             device("speaker-a", "A", Direction::Output, 1),
             device("microphone", "Mic", Direction::Input, 4),
         ];
-        let left = devices[0].clone();
-        let right = devices[2].clone();
-
-        priorities.exchange(&devices, &left, &right);
+        priorities.move_group(
+            &devices,
+            Direction::Output,
+            &[&devices[0], &devices[2]],
+            true,
+        );
 
         assert_eq!(
             priorities.output,
