@@ -8,6 +8,7 @@ const AIRPODS = 'device-Output-AirPods Pro'
 const SPEAKERS = 'device-Output-MacBook Pro Speakers'
 const STUDIO = 'device-Output-Studio Display'
 const MIC = 'device-Input-MacBook Pro Microphone'
+const USB_INPUT = 'device-Input-USB Audio Interface'
 const SONY_INPUT = 'device-Input-Bluetooth:08-00-27-10-20-30'
 const SONY_OUTPUT = 'device-Output-Bluetooth:08-00-27-10-20-30'
 
@@ -273,6 +274,29 @@ def check-redesign [picker: list<string>, dir: path] {
     assert (current $restored $AIRPODS)
     assert equal (outputs $manual).key (outputs $restored).key
     assert equal (selected $manual) (selected $restored)
+
+    let reopened = (render
+        $picker
+        $dir
+        closed-lid
+        --at
+        1.40
+        --tree-at
+        '0.62,1.00'
+        --size
+        360x900
+    )
+    let open = frame $dir closed-lid 0
+    let closed = frame $dir closed-lid 1
+    assert (state-is $closed 'Auto-switch by priority' unchecked)
+    assert (state-is $closed 'Skip built-in mic when lid is closed' checked)
+    assert (current $open $MIC)
+    assert equal (a11y-element $closed $MIC).value 'Lid closed'
+    assert (not (current $closed $MIC))
+    assert (current $closed $USB_INPUT)
+    assert (current $closed $AIRPODS)
+    assert (current $reopened $USB_INPUT)
+    assert equal (a11y-element $reopened $MIC).value Available
 
     let released = (render
         $picker

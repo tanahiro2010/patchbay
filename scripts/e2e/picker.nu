@@ -3,6 +3,7 @@ use ../e2e-state.nu [has-match has-text]
 
 const RADIO = 'radiobutton'
 const MIC = 'MacBook Pro Microphone Input'
+const USB_INPUT = 'USB Audio Interface Input'
 const AIRPODS = 'AirPods Pro Output'
 const SPEAKERS = 'MacBook Pro Speakers Output'
 const STUDIO = 'Studio Display Output'
@@ -36,8 +37,11 @@ export def audio [context: record] {
 
     press $context closed-lid f9
     present $context lid-status 'Lid closed'
+    route $context closed-lid-mic $MIC false
+    route $context closed-lid-usb-input $USB_INPUT true
     evidence $context lid-closed
     press $context open-lid f9
+    route $context reopened-lid-usb-input $USB_INPUT true
 }
 
 export def bluetooth [context: record] {

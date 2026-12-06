@@ -60,7 +60,8 @@ pub struct Priorities {
     pub automatic: bool,
     pub compact_rows: bool,
     pub larger_text: bool,
-    pub dim_closed_lid_mic: bool,
+    #[serde(alias = "dim_closed_lid_mic")]
+    pub skip_closed_lid_mic: bool,
     #[serde(default = "default_notify_input")]
     pub notify_input: bool,
     pub notify_output: bool,
@@ -81,7 +82,7 @@ impl Default for Priorities {
             automatic: false,
             compact_rows: false,
             larger_text: false,
-            dim_closed_lid_mic: false,
+            skip_closed_lid_mic: false,
             notify_input: true,
             notify_output: false,
             stereo_hfp: false,

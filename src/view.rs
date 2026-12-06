@@ -408,12 +408,12 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
             Picker::toggle_bluetooth_disconnection,
         ),
         (
-            "dim-closed-lid-mic",
-            "Dim built-in mic when lid is closed",
-            picker.priorities.dim_closed_lid_mic,
+            "skip-closed-lid-mic",
+            "Skip built-in mic when lid is closed",
+            picker.priorities.skip_closed_lid_mic,
             None,
             None,
-            Picker::toggle_dim_closed_lid_mic,
+            Picker::toggle_skip_closed_lid_mic,
         ),
         (
             "hardware-keys",

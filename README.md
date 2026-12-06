@@ -49,7 +49,7 @@ Expand **Displays** to adjust the active MacBook screen and compatible external 
 
 Expand **Settings** below the device lists. **Compact rows** reduces row spacing, and **Device text size** has 11- and 14-point options. Turn **Auto-switch by priority** on to keep the first visible, available device as the macOS default for its list. With automatic switching off, press Return to switch manually. Priority is saved by device identity, so unplugging a device preserves its place. **Settings → Visible devices** groups devices by name. Use the microphone and speaker switches to hide inputs and outputs independently and restore them at the same priority. A hidden device remains listed while it is in use.
 
-**Dim built-in mic when lid is closed** dims the built-in input and skips it when choosing a default microphone.
+**Skip built-in mic when lid is closed** dims the built-in input and skips it even when Auto-switch by priority is off. If the built-in mic is the default, the highest-priority eligible input takes over when one is available.
 
 **Hardware keys control the display** lets the Mac’s media keys adjust a compatible DDC monitor and requires Accessibility access.
 

@@ -13,7 +13,7 @@ hero:
 features:
   - id: priority
     title: Priority ordering
-    details: Rank microphones and outputs in separate lists by dragging a row or pressing ⌘J and ⌘K. Turn on Auto-switch by priority and the first available device in each list takes over. An unplugged device keeps its place.
+    details: Rank microphones and outputs in separate lists by dragging a row or pressing ⌘J and ⌘K. Turn on Auto-switch by priority and the first available device in each list takes over. An unplugged device keeps its place. The Skip built-in mic when lid is closed setting dims and skips the built-in mic even when Auto-switch is off.
     crops:
       - image: picker
         y: 462

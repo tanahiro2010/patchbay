@@ -360,7 +360,7 @@ impl Picker {
             handle: Some(handle),
             ..Self::preview()
         };
-        picker.priorities.dim_closed_lid_mic = true;
+        picker.priorities.skip_closed_lid_mic = true;
         picker.add_fixture_bluetooth(FIXTURE_SONY, "Sony Headphones");
         picker.priorities.sort(&mut picker.devices);
         picker.select_active_output();
@@ -420,8 +420,8 @@ impl Picker {
         self.add_fixture_bluetooth(FIXTURE_SONY, "Sony Headphones");
         self.add_fixture_bluetooth(FAILED, "AirPods Max");
         self.priorities.sort(&mut self.devices);
-        self.mark_active(4, Direction::Input);
-        self.lid_closed = true;
+        self.priorities.skip_closed_lid_mic = true;
+        self.update_lid(true);
         if let Some(output) = self.controlled_device(Direction::Output).cloned() {
             self.priorities.toggle_hidden(&output);
         }
@@ -502,8 +502,7 @@ impl Picker {
 
     fn refresh(&mut self) -> bool {
         let previous_lid = self.lid_closed;
-        self.lid_closed =
-            self.priorities.dim_closed_lid_mic && device_switcher_display::lid_is_closed();
+        self.lid_closed = device_switcher_display::lid_is_closed();
         match audio::devices() {
             Ok(devices) => self.update_devices(devices) || previous_lid != self.lid_closed,
             Err(error) => {
@@ -540,9 +539,7 @@ impl Picker {
         self.priorities.sort(&mut devices);
 
         let previous = std::mem::replace(&mut self.devices, devices);
-        if self.priorities.automatic {
-            self.apply_priorities();
-        }
+        self.apply_priorities();
         self.reselect(selected.as_deref());
         self.devices != previous
             || status_changed
@@ -799,8 +796,20 @@ impl Picker {
     }
 
     fn apply_priorities(&mut self) {
-        self.apply_priority(Direction::Output);
-        self.apply_priority(Direction::Input);
+        if self.priorities.automatic {
+            self.apply_priority(Direction::Output);
+        }
+        self.apply_input_priority();
+    }
+
+    fn apply_input_priority(&mut self) {
+        if self.priorities.automatic
+            || self
+                .controlled_device(Direction::Input)
+                .is_some_and(|device| self.lid_blocks(device))
+        {
+            self.apply_priority(Direction::Input);
+        }
     }
 
     fn apply_priority(&mut self, direction: Direction) {
@@ -828,7 +837,10 @@ impl Picker {
     }
 
     pub fn lid_blocks(&self, device: &Device) -> bool {
-        self.lid_closed && device.built_in && device.direction == Direction::Input
+        self.priorities.skip_closed_lid_mic
+            && self.lid_closed
+            && device.built_in
+            && device.direction == Direction::Input
     }
 
     pub fn can_select(&self, device: &Device) -> bool {
@@ -863,19 +875,23 @@ impl Picker {
         self.save(priorities);
     }
 
-    pub fn toggle_dim_closed_lid_mic(&mut self) {
-        let selected = self.selected_key();
+    pub fn toggle_skip_closed_lid_mic(&mut self) {
         let mut priorities = self.priorities.clone();
-        priorities.dim_closed_lid_mic = !priorities.dim_closed_lid_mic;
+        priorities.skip_closed_lid_mic = !priorities.skip_closed_lid_mic;
         if self.save(priorities) {
-            self.lid_closed = self.priorities.dim_closed_lid_mic
-                && self.live_audio
-                && device_switcher_display::lid_is_closed();
-            if self.priorities.automatic {
-                self.apply_priority(Direction::Input);
-                self.reselect(selected.as_deref());
-            }
+            self.update_lid(if self.live_audio {
+                device_switcher_display::lid_is_closed()
+            } else {
+                self.lid_closed
+            });
         }
+    }
+
+    fn update_lid(&mut self, closed: bool) {
+        let selected = self.selected_key();
+        self.lid_closed = closed;
+        self.apply_input_priority();
+        self.reselect(selected.as_deref());
     }
 
     pub fn toggle_bluetooth_disconnection(&mut self) {
@@ -1234,6 +1250,7 @@ impl Picker {
         };
         if !device.bluetooth
             || device.available == connect
+            || (connect && self.lid_blocks(device))
             || (!connect && !self.priorities.bluetooth_disconnection)
         {
             return;
@@ -1607,15 +1624,8 @@ impl Picker {
             Key::Function(8) if !self.live_audio && !tx.key_repeat() => {
                 self.fixture_external_default()
             }
-            Key::Function(9)
-                if !self.live_audio && self.priorities.dim_closed_lid_mic && !tx.key_repeat() =>
-            {
-                let selected = self.selected_key();
-                self.lid_closed = !self.lid_closed;
-                if self.priorities.automatic {
-                    self.apply_priority(Direction::Input);
-                    self.reselect(selected.as_deref());
-                }
+            Key::Function(9) if !self.live_audio && !tx.key_repeat() => {
+                self.update_lid(!self.lid_closed);
             }
             Key::Function(10) if !self.live_audio && !tx.key_repeat() => {
                 let held = self.show_shortcuts || self.shortcut_deadline.is_some();
@@ -1958,7 +1968,7 @@ mod tests {
         };
         let order = picker.devices.iter().map(device_key).collect::<Vec<_>>();
         picker.mark_active(second_output, Direction::Output);
-        picker.apply_priorities();
+        picker.toggle_automatic();
         assert_eq!(
             picker.controlled_device(Direction::Output).unwrap().id,
             first_output
@@ -2011,6 +2021,7 @@ mod tests {
     fn priority_skips_hidden_ineligible_and_closed_lid_rows_but_keeps_them_listed() {
         let mut picker = Picker::preview();
         picker.priorities.automatic = true;
+        picker.priorities.skip_closed_lid_mic = true;
         picker.lid_closed = true;
         let mut devices = picker.devices.clone();
         let hidden = &devices[2];
@@ -2044,6 +2055,99 @@ mod tests {
             "MacBook Pro Speakers"
         );
         assert_eq!(picker.devices()[1].name, "MacBook Pro Microphone");
+        picker.update_lid(false);
+        assert_eq!(
+            picker.controlled_device(Direction::Input).unwrap().name,
+            "MacBook Pro Microphone"
+        );
+    }
+
+    #[test]
+    fn closing_the_lid_skips_the_builtin_mic_without_automatic_switching() {
+        let mut picker = Picker::preview();
+        picker.toggle_skip_closed_lid_mic();
+        picker.update_lid(true);
+        assert!(!picker.priorities.automatic);
+        assert_eq!(
+            picker.controlled_device(Direction::Input).unwrap().name,
+            "USB Audio Interface"
+        );
+
+        let mic = "device-Input-MacBook Pro Microphone";
+        picker.select_device(mic);
+        let mut tx = Tx::default();
+        picker.choose(&mut tx);
+        picker.double_click(mic, &mut tx);
+        assert_eq!(
+            picker.controlled_device(Direction::Input).unwrap().name,
+            "USB Audio Interface"
+        );
+
+        picker.update_lid(false);
+        assert_eq!(
+            picker.controlled_device(Direction::Input).unwrap().name,
+            "USB Audio Interface"
+        );
+    }
+
+    #[test]
+    fn closed_lid_keeps_the_builtin_mic_until_an_eligible_input_is_available() {
+        let mut picker = Picker::preview();
+        let interface = picker
+            .devices
+            .iter_mut()
+            .find(|device| device.name == "USB Audio Interface")
+            .unwrap();
+        picker.priorities.toggle_hidden(interface);
+        interface.can_be_default = false;
+        picker.toggle_skip_closed_lid_mic();
+        picker.update_lid(true);
+        assert_eq!(
+            picker.controlled_device(Direction::Input).unwrap().name,
+            "MacBook Pro Microphone"
+        );
+
+        let mut devices = picker.devices.clone();
+        let interface = devices
+            .iter_mut()
+            .find(|device| device.name == "USB Audio Interface")
+            .unwrap();
+        interface.can_be_default = true;
+        picker.update_devices(devices.clone());
+        assert_eq!(
+            picker.controlled_device(Direction::Input).unwrap().name,
+            "MacBook Pro Microphone"
+        );
+
+        picker.toggle_device_visibility("device-Input-USB Audio Interface");
+        picker.update_devices(devices.clone());
+        assert_eq!(
+            picker.controlled_device(Direction::Input).unwrap().name,
+            "USB Audio Interface"
+        );
+        assert!(!picker.update_devices(devices));
+    }
+
+    #[test]
+    fn closing_the_lid_keeps_the_builtin_mic_when_skipping_is_off() {
+        let mut picker = Picker::preview();
+        picker.update_lid(true);
+        assert_eq!(
+            picker.controlled_device(Direction::Input).unwrap().name,
+            "MacBook Pro Microphone"
+        );
+        picker.toggle_skip_closed_lid_mic();
+        assert_eq!(
+            picker.controlled_device(Direction::Input).unwrap().name,
+            "USB Audio Interface"
+        );
+    }
+
+    #[test]
+    fn legacy_dim_setting_enables_closed_lid_mic_skipping() {
+        let priorities: Priorities =
+            serde_json::from_str(r#"{"dim_closed_lid_mic":true}"#).unwrap();
+        assert!(priorities.skip_closed_lid_mic);
     }
 
     #[test]
