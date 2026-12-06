@@ -6,6 +6,8 @@
 	<string>Device Switcher</string>
 	<key>CFBundleExecutable</key>
 	<string>device-switcher</string>
+	<key>CFBundleIconFile</key>
+	<string>device-switcher</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.ryoppippi.audio-switcher</string>
 	<key>CFBundleName</key>

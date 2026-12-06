@@ -1,6 +1,8 @@
 /** @jsxImportSource @ox-content/vite-plugin */
 import { raw, usePageProps, type ThemeComponent, type ThemeProps } from "@ox-content/vite-plugin";
 
+const APP_ICON = "apple-touch-icon.png";
+
 const SCREENSHOTS = {
   picker: { src: "picker.png", width: 720, height: 1271 },
   settings: { src: "settings.png", width: 720, height: 1621 },
@@ -48,9 +50,13 @@ interface Frontmatter extends Record<string, unknown> {
   shortcuts: Shortcut[];
 }
 
-function Waveform({ class: className }: { class?: string }) {
+function AppIcon() {
+  return <img class="wordmark__glyph" src={APP_ICON} width="180" height="180" alt="" />;
+}
+
+function Waveform() {
   return (
-    <svg class={className} viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
       <g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
         <path d="M4 10v4M8 7v10M12 3.5v17M16 7v10M20 10v4" />
       </g>
@@ -155,10 +161,8 @@ function Page({ css, children }: ThemeProps & { css: string }) {
         <meta property="og:title" content={page.title} />
         <meta property="og:description" content={page.description} />
         <meta property="og:type" content="website" />
-        <link
-          rel="icon"
-          href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232b2e37'/%3E%3Cpath d='M6 10.5v3M9 8v8M12 5.5v13M15 8v8M18 10.5v3' stroke='%232f8bff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"
-        />
+        <link rel="icon" type="image/png" sizes="180x180" href={APP_ICON} />
+        <link rel="apple-touch-icon" sizes="180x180" href={APP_ICON} />
         <style>{raw(css)}</style>
       </head>
       <body>
@@ -168,7 +172,7 @@ function Page({ css, children }: ThemeProps & { css: string }) {
 
         <header class="site-header wrap">
           <a class="wordmark" href="#top" aria-label={`${page.title} home`}>
-            <Waveform class="wordmark__glyph" />
+            <AppIcon />
             <span>{page.title}</span>
           </a>
           <nav aria-label="Sections">
@@ -277,7 +281,7 @@ function Page({ css, children }: ThemeProps & { css: string }) {
 
         <footer class="site-footer wrap">
           <p>
-            <Waveform class="wordmark__glyph" />
+            <AppIcon />
             {page.title} is built in Rust with <a href="https://github.com/anomalyco/rune">Rune</a> and CoreAudio.
           </p>
           <p>

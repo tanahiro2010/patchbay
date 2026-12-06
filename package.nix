@@ -2,11 +2,14 @@
   craneLib,
   cargo-about,
   cargo-deny,
+  inter,
   lib,
-  librsvg,
   linkFarm,
   m1ddc,
   nushell,
+  oxipng,
+  python3Packages,
+  resvg,
   runCommand,
   runeSource,
   rustToolchain,
@@ -105,16 +108,26 @@ let
       /usr/bin/plutil -insert DeviceSwitcherNightlyRevision -string "${nightlyRev}" "$out"
     '';
   };
-  nightlyIcon =
-    runCommand "device-switcher-nightly.icns"
+  iconSources = lib.fileset.toSource {
+    root = ./packaging;
+    fileset = lib.fileset.unions [
+      ./packaging/icon.svg
+      ./packaging/nightly-icon.svg
+    ];
+  };
+  iconSvg = if nightlyRev == null then ./packaging/icon.svg else "${iconSources}/nightly-icon.svg";
+  appIcon =
+    runCommand "device-switcher.icns"
       {
         nativeBuildInputs = [
-          librsvg
           nushell
+          oxipng
+          python3Packages.icnsutil
+          resvg
         ];
       }
       ''
-        nu --no-config-file ${./scripts/render-icon.nu} ${./packaging/nightly-icon.svg} "$out"
+        nu --no-config-file ${./scripts/render-icon.nu} ${iconSvg} ${inter}/share/fonts "$out"
       '';
 in
 stdenvNoCC.mkDerivation {
@@ -128,7 +141,7 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
     ${lib.getExe nushell} --no-config-file ${./scripts/install-app.nu} \
       ${binary}/bin/device-switcher ${m1ddc}/bin/m1ddc ${m1ddc.src}/LICENSE \
-      ${licences} ${plist} "$out" ${lib.optionalString (nightlyRev != null) (toString nightlyIcon)}
+      ${licences} ${plist} "$out" ${appIcon}
     runHook postInstall
   '';
 

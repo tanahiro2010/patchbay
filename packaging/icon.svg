@@ -1,0 +1,52 @@
+<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <clipPath id="tileClip">
+      <path d="M334 100H690C784 100 834 112 872 150C911 189 924 241 924 334V690C924 784 912 834 874 872C835 911 783 924 690 924H334C240 924 190 912 152 874C113 835 100 783 100 690V334C100 240 112 190 150 152C189 113 241 100 334 100Z" fill="white"/>
+    </clipPath>
+    <linearGradient id="tile" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0.000" stop-color="#52657B"/>
+      <stop offset="0.500" stop-color="#2C3C50"/>
+      <stop offset="1.000" stop-color="#101B2A"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0.000" stop-color="#FFFFFF"/>
+      <stop offset="0.500" stop-color="#FFFFFF"/>
+      <stop offset="1.000" stop-color="#000000"/>
+    </linearGradient>
+    <linearGradient id="arm" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0.000" stop-color="#B0EEFF"/>
+      <stop offset="0.500" stop-color="#47BDFF"/>
+      <stop offset="1.000" stop-color="#1685F5"/>
+    </linearGradient>
+    <linearGradient id="alloy" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0.000" stop-color="#FFFFFF"/>
+      <stop offset="0.500" stop-color="#B9D4E5"/>
+      <stop offset="1.000" stop-color="#7895AE"/>
+    </linearGradient>
+  </defs>
+  <path d="M334 100H690C784 100 834 112 872 150C911 189 924 241 924 334V690C924 784 912 834 874 872C835 911 783 924 690 924H334C240 924 190 912 152 874C113 835 100 783 100 690V334C100 240 112 190 150 152C189 113 241 100 334 100Z" fill="url(#tile)"/>
+  <g clip-path="url(#tileClip)">
+    <g transform="translate(17 45) scale(.94)">
+      <path d="M365 623Q498 634 689 651" fill="none" stroke="#132230" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M365 613Q498 624 689 641" fill="none" stroke="#94ADC4" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="685" cy="657" r="76" fill="#132230"/>
+      <circle cx="685" cy="644" r="76" fill="url(#alloy)"/>
+      <circle cx="685" cy="644" r="48" fill="#132230"/>
+      <circle cx="704" cy="369" r="76" fill="#132230"/>
+      <circle cx="704" cy="356" r="76" fill="url(#alloy)"/>
+      <circle cx="704" cy="356" r="48" fill="#132230"/>
+      <path d="M350 629L673 393" fill="none" stroke="#132230" stroke-width="150" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M350 620L673 384" fill="none" stroke="#0F5392" stroke-width="146" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M350 611L673 375" fill="none" stroke="url(#arm)" stroke-width="146" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M614 345L694 456" fill="none" stroke="#132230" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M616 338L696 449" fill="none" stroke="url(#alloy)" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M387 539L600 382" fill="none" stroke="#FFFFFF" opacity=".45" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="350" cy="622" r="108" fill="#132230"/>
+      <circle cx="350" cy="606" r="108" fill="url(#alloy)"/>
+      <circle cx="350" cy="606" r="73" fill="#132230"/>
+      <circle cx="350" cy="606" r="48" fill="url(#arm)"/>
+    </g>
+    <path d="M334 100H690C784 100 834 112 872 150C911 189 924 241 924 334V690C924 784 912 834 874 872C835 911 783 924 690 924H334C240 924 190 912 152 874C113 835 100 783 100 690V334C100 240 112 190 150 152C189 113 241 100 334 100Z" fill="none" stroke="url(#rim)" stroke-width="10" opacity=".23"/>
+  </g>
+</svg>

@@ -1,3 +1,5 @@
+<img src="packaging/icon.svg" width="96" height="96" alt="">
+
 # Device Switcher
 
 A keyboard-first macOS menu bar app for switching audio devices and seeing which hardware is actually in use. Built in Rust with [Rune](https://github.com/anomalyco/rune) and CoreAudio.
