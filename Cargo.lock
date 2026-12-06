@@ -693,6 +693,7 @@ name = "device-switcher"
 version = "0.0.0"
 dependencies = [
  "device-switcher-audio",
+ "device-switcher-core",
  "device-switcher-display",
  "device-switcher-types",
  "libc",
@@ -712,6 +713,10 @@ version = "0.0.0"
 dependencies = [
  "device-switcher-types",
 ]
+
+[[package]]
+name = "device-switcher-core"
+version = "0.0.0"
 
 [[package]]
 name = "device-switcher-display"

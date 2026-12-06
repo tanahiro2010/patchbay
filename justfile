@@ -18,7 +18,7 @@ ci-check:
     nix shell --inputs-from . nixpkgs#typos --command typos
     nu --no-config-file scripts/tests/e2e-state.nu
     nu --no-config-file scripts/tests/parse.nu
-    nix build --no-link {{ check_prefix }}dependency-cache-keys
+    nix build --no-link {{ check_prefix }}dependency-cache-keys {{ check_prefix }}layer-boundaries {{ check_prefix }}core-portable
 
 ci-build:
     nix build --no-link {{ check_prefix }}clippy {{ check_prefix }}tests {{ check_prefix }}hawk {{ check_prefix }}picker

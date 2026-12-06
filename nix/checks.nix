@@ -12,18 +12,30 @@
         clippySrc
         cargoArtifacts
         dependencyArtifacts
-        hardwareArgs
+        stableLayerArgs
         layerArtifacts
         ;
-      withHardware =
+      withStableLayers =
         check: args: cacheArgs:
         check (
           commonArgs
           // args
           // {
-            cargoArtifacts = check (hardwareArgs // args // cacheArgs // { inherit cargoArtifacts; });
+            cargoArtifacts = check (stableLayerArgs // args // cacheArgs // { inherit cargoArtifacts; });
             doInstallCargoArtifacts = false;
           }
+        );
+      workspaceCheck =
+        name: args:
+        craneLib.mkCargoDerivation (
+          commonArgs
+          // {
+            pname = "device-switcher-${name}";
+            cargoArtifacts = null;
+            doInstallCargoArtifacts = false;
+            installPhaseCommand = "touch $out";
+          }
+          // args
         );
       pickerSources = pkgs.lib.fileset.toSource {
         root = ../scripts;
@@ -60,12 +72,22 @@
               nu --no-config-file ${pickerSources}/check-picker.nu ${pkgs.lib.getExe config.packages.device-switcher-fixtures} --release ${pkgs.lib.getExe config.packages.device-switcher} --status-item-guard "$PWD/status-item-guard.dylib"
               touch "$out"
             '';
-        tests = withHardware craneLib.cargoTest {
+        layer-boundaries = workspaceCheck "layer-boundaries" {
+          nativeBuildInputs = [
+            pkgs.nushell
+            pkgs.jq
+          ];
+          buildPhaseCargoCommand = "nu --no-config-file ${../scripts/layer-boundaries.nu}";
+        };
+        core-portable = workspaceCheck "core-portable" {
+          buildPhaseCargoCommand = "cargo check --offline --locked -p device-switcher-core -p device-switcher-types --target x86_64-unknown-linux-gnu";
+        };
+        tests = withStableLayers craneLib.cargoTest {
           doCheck = true;
           cargoExtraArgs = "--locked --workspace";
         } { cargoTestExtraArgs = "--no-run"; };
         clippy =
-          withHardware craneLib.cargoClippy
+          withStableLayers craneLib.cargoClippy
             {
               CLIPPY_CONF_DIR = clippySrc;
               cargoClippyExtraArgs = "--workspace --all-targets -- -D warnings";

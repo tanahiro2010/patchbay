@@ -47,6 +47,10 @@ let
         "display"
       ];
     }
+    {
+      name = "core";
+      crates = [ "core" ];
+    }
   ];
   sourceFor =
     crates: extraFiles:
@@ -100,7 +104,7 @@ let
 in
 {
   clippySrc = sourceFor chain.crates [ ../clippy.toml ];
-  hardwareArgs = chain.args;
+  stableLayerArgs = chain.args;
   inherit (chain) cargoArtifacts layerArtifacts;
   inherit cargoExtraArgs dependencyArtifacts;
 }
