@@ -394,7 +394,7 @@ mod tests {
             sender
         }));
 
-        let mut tx = rune::Tx::default();
+        let mut tx = crate::frame::Step::default();
         for _ in 0..2 {
             picker.open(&mut tx);
             let worker = workers.try_recv().unwrap();

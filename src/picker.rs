@@ -7,7 +7,8 @@ use std::sync::{
     mpsc::Sender,
 };
 
-use rune::{AppHandle, Curve, Easing, Key, KeyEvent, Mods, Tray, Tx};
+use crate::frame::{Frame, Key, KeyInput, Mods, Motion, Step, UiEffect};
+use rune::{AppHandle, Tray};
 
 use crate::audio::{self, Control, Device, Direction};
 use crate::bluetooth::{Action, Connections, Request, Status};
@@ -71,6 +72,7 @@ fn control_index(direction: Direction) -> usize {
 
 pub struct Picker {
     pub version: String,
+    double_click_interval: f64,
     handle: Option<AppHandle<Self>>,
     live_audio: bool,
     tray: Weak<Tray>,
@@ -135,6 +137,7 @@ impl Picker {
     fn empty() -> Self {
         Self {
             version: String::new(),
+            double_click_interval: 0.5,
             handle: None,
             live_audio: false,
             tray: Weak::new(),
@@ -249,8 +252,9 @@ impl Picker {
         }
     }
 
-    pub fn with_version(mut self, version: String) -> Self {
+    pub fn configured(mut self, version: String, double_click_interval: f64) -> Self {
         self.version = version;
+        self.double_click_interval = double_click_interval;
         self
     }
 
@@ -433,8 +437,43 @@ impl Picker {
             || self.controls.each_ref().map(|slot| slot.controls) != controls
     }
 
-    pub fn dispatch(&mut self, msg: Msg, tx: &mut Tx) -> bool {
-        let Msg::Report(report) = msg;
+    pub fn dispatch(&mut self, msg: Msg, frame: Frame<'_>) -> (bool, Vec<UiEffect>) {
+        let mut step = Step {
+            frame,
+            ui: Vec::new(),
+        };
+        let handled = self.update(msg, &mut step);
+        (handled, step.ui)
+    }
+
+    fn update(&mut self, msg: Msg, tx: &mut Step<'_>) -> bool {
+        match msg {
+            Msg::Report(report) => return self.report(report, tx),
+            Msg::Open(click) => self.open_at(tx, click),
+            Msg::Key(event) => return self.key(&event, tx),
+            Msg::ListKey(event) => return self.device_list_key(&event, tx),
+            Msg::KeyUp(event) => return self.fixture_key_up(&event, tx),
+            Msg::Modifiers(mods) => self.modifiers(mods, tx),
+            Msg::Tick(now) => return self.poll(now, tx),
+            Msg::ToggleSettings => self.toggle_settings(tx),
+            Msg::ToggleVisibility => self.toggle_visibility_options(tx),
+            Msg::ToggleDisplays => self.toggle_displays(tx),
+            Msg::ToggleAudio => self.toggle_audio(tx),
+            Msg::AllowHardwareKeys => self.allow_hardware_keys(tx),
+            Msg::SelectAfterClick(key) => self.select_after_click(&key, tx),
+            Msg::DoubleClick(key) => self.double_click(&key, tx),
+            Msg::Connect(key, connect) => self.set_bluetooth_connection(&key, connect, tx),
+            Msg::MovePriority(key, delta) => self.move_device_priority(&key, delta, tx),
+            Msg::DragPriority {
+                source,
+                target,
+                finished,
+            } => self.drag_priority(&source, target.as_deref(), finished, tx),
+        }
+        true
+    }
+
+    fn report(&mut self, report: Report, tx: &mut Step<'_>) -> bool {
         match report {
             Report::DevicesChanged => self.audio_changed(tx),
             Report::ControlsChanged => {
@@ -587,7 +626,7 @@ impl Picker {
         }
     }
 
-    fn audio_changed(&mut self, tx: &mut Tx) -> bool {
+    fn audio_changed(&mut self, tx: &mut Step<'_>) -> bool {
         let previous: Vec<_> = self.visible_devices().into_iter().map(device_key).collect();
         let changed = self.refresh();
         if self.shown
@@ -597,8 +636,7 @@ impl Picker {
                 .map(device_key)
                 .eq(previous)
         {
-            tx.animated();
-            tx.motion_curve(Curve::tween(0.18, Easing::EASE_IN_OUT));
+            tx.ui.push(UiEffect::Animate(Motion::DeviceList));
         }
         changed
     }
@@ -617,11 +655,12 @@ impl Picker {
         self.update_controls();
     }
 
-    pub fn open(&mut self, tx: &mut Tx) {
+    #[cfg(test)]
+    pub fn open(&mut self, tx: &mut Step<'_>) {
         self.open_at(tx, None);
     }
 
-    pub fn open_at(&mut self, tx: &mut Tx, click: Option<device_switcher_types::ClickPoint>) {
+    pub fn open_at(&mut self, tx: &mut Step<'_>, click: Option<device_switcher_types::ClickPoint>) {
         self.problem = None;
         self.shown = true;
         for slot in &mut self.controls {
@@ -641,9 +680,9 @@ impl Picker {
             {
                 keys.recheck_trust();
                 if self.key_access == KeyAccess::Needed {
-                    let deadline = tx.clock() + 1.0;
+                    let deadline = tx.frame.now + 1.0;
                     self.key_trust_deadline = Some(deadline);
-                    tx.wake_at(deadline);
+                    tx.ui.push(UiEffect::WakeAt(deadline));
                 }
             }
             self.refresh();
@@ -700,21 +739,21 @@ impl Picker {
         }
     }
 
-    fn focus_audio(&self, tx: &mut Tx, visible: bool) {
+    fn focus_audio(&self, tx: &mut Step<'_>, visible: bool) {
         if self.priorities.audio_open {
-            tx.focus(DEVICE_LIST, visible);
+            tx.ui.push(UiEffect::Focus(DEVICE_LIST.into(), visible));
         } else {
-            tx.focus(AUDIO_HEADER, visible);
+            tx.ui.push(UiEffect::Focus(AUDIO_HEADER.into(), visible));
         }
     }
 
-    pub fn toggle_audio(&mut self, tx: &mut Tx) {
+    pub fn toggle_audio(&mut self, tx: &mut Step<'_>) {
         self.priorities.audio_open = !self.priorities.audio_open;
         self.save_section_preferences();
         self.focus_audio(tx, true);
     }
 
-    pub fn toggle_displays(&mut self, tx: &mut Tx) {
+    pub fn toggle_displays(&mut self, tx: &mut Step<'_>) {
         self.priorities.displays_open = !self.priorities.displays_open;
         self.save_section_preferences();
         if self.priorities.displays_open {
@@ -722,7 +761,7 @@ impl Picker {
         } else {
             self.displays.stop();
         }
-        tx.focus(displays::HEADER, true);
+        tx.ui.push(UiEffect::Focus(displays::HEADER.into(), true));
     }
 
     fn save_section_preferences(&mut self) {
@@ -750,7 +789,7 @@ impl Picker {
         }
     }
 
-    fn reorder(&mut self, delta: isize, tx: &mut Tx) {
+    fn reorder(&mut self, delta: isize, tx: &mut Step<'_>) {
         if let Some(destination) = self.selected.checked_add_signed(delta) {
             self.move_priority(self.selected, destination, tx);
         }
@@ -761,7 +800,7 @@ impl Picker {
         source: &str,
         target: Option<&str>,
         finished: bool,
-        tx: &mut Tx,
+        tx: &mut Step<'_>,
     ) {
         self.drop_target = None;
         let Some(target) = target.filter(|target| *target != source) else {
@@ -788,7 +827,7 @@ impl Picker {
         }
     }
 
-    pub fn move_device_priority(&mut self, key: &str, delta: isize, tx: &mut Tx) {
+    pub fn move_device_priority(&mut self, key: &str, delta: isize, tx: &mut Step<'_>) {
         if let Some(from) = self
             .visible_devices()
             .iter()
@@ -799,7 +838,7 @@ impl Picker {
         }
     }
 
-    fn move_priority(&mut self, from: usize, to: usize, tx: &mut Tx) {
+    fn move_priority(&mut self, from: usize, to: usize, tx: &mut Step<'_>) {
         let devices = self.visible_devices();
         let (Some(source), Some(target)) = (devices.get(from), devices.get(to)) else {
             return;
@@ -820,8 +859,7 @@ impl Picker {
             self.priorities.sort(&mut self.devices);
             self.apply_priority(direction);
             self.reselect(Some(&key));
-            tx.animated();
-            tx.motion_curve(Curve::tween(0.22, Easing::EASE_IN_OUT));
+            tx.ui.push(UiEffect::Animate(Motion::Priority));
         }
     }
 
@@ -896,10 +934,11 @@ impl Picker {
         }
     }
 
-    pub fn toggle_settings(&mut self, tx: &mut Tx) {
+    pub fn toggle_settings(&mut self, tx: &mut Step<'_>) {
         self.settings_open = !self.settings_open;
-        tx.animated();
-        tx.focus("settings", tx.by_keys());
+        tx.ui.push(UiEffect::Animate(Motion::Standard));
+        tx.ui
+            .push(UiEffect::Focus("settings".into(), tx.frame.by_keys));
     }
 
     pub fn toggle_compact_rows(&mut self) {
@@ -991,7 +1030,7 @@ impl Picker {
         }
     }
 
-    pub fn allow_hardware_keys(&mut self, tx: &mut Tx) {
+    pub fn allow_hardware_keys(&mut self, tx: &mut Step<'_>) {
         if self.priorities.hardware_keys && self.key_access == KeyAccess::Needed {
             if self.live_audio {
                 if !self
@@ -1003,23 +1042,23 @@ impl Picker {
                         KeyAccess::Failed("Could not open Accessibility settings".to_owned());
                 }
             } else {
-                let deadline = tx.clock() + 0.3;
+                let deadline = tx.frame.now + 0.3;
                 self.fixture_trust_deadline = Some(deadline);
-                tx.wake_at(deadline);
+                tx.ui.push(UiEffect::WakeAt(deadline));
             }
         }
     }
 
-    pub fn media_keys_status(&mut self, access: KeyAccess, tx: &mut Tx) -> bool {
+    pub fn media_keys_status(&mut self, access: KeyAccess, tx: &mut Step<'_>) -> bool {
         if !self.priorities.hardware_keys || self.key_access == access {
             return false;
         }
         self.key_access = access;
         self.key_trust_deadline = None;
         if self.shown && self.key_access == KeyAccess::Needed {
-            let deadline = tx.clock() + 1.0;
+            let deadline = tx.frame.now + 1.0;
             self.key_trust_deadline = Some(deadline);
-            tx.wake_at(deadline);
+            tx.ui.push(UiEffect::WakeAt(deadline));
         }
         true
     }
@@ -1072,9 +1111,9 @@ impl Picker {
         }
     }
 
-    pub fn toggle_visibility_options(&mut self, tx: &mut Tx) {
+    pub fn toggle_visibility_options(&mut self, tx: &mut Step<'_>) {
         self.visibility_open = !self.visibility_open;
-        tx.animated();
+        tx.ui.push(UiEffect::Animate(Motion::Standard));
     }
 
     pub fn toggle_device_visibility(&mut self, key: &str) {
@@ -1176,21 +1215,16 @@ impl Picker {
         }
     }
 
-    pub fn select_after_click(&mut self, key: &str, tx: &mut Tx) {
-        if tx.press_point().is_none() {
+    pub fn select_after_click(&mut self, key: &str, tx: &mut Step<'_>) {
+        if !tx.frame.pointer {
             self.select_device(key);
-            tx.focus(key, tx.by_keys());
+            tx.ui.push(UiEffect::Focus(key.into(), tx.frame.by_keys));
         } else {
-            tx.focus(DEVICE_LIST, false);
+            tx.ui.push(UiEffect::Focus(DEVICE_LIST.into(), false));
             // Rune also dispatches a single press for each half of a double-click.
-            let interval = if rune::tooling::is_headless() {
-                0.5
-            } else {
-                objc2_app_kit::NSEvent::doubleClickInterval()
-            };
-            let deadline = tx.clock() + interval;
+            let deadline = tx.frame.now + self.double_click_interval;
             self.pending_selection = Some((key.to_owned(), deadline));
-            tx.wake_at(deadline);
+            tx.ui.push(UiEffect::WakeAt(deadline));
         }
     }
 
@@ -1208,27 +1242,27 @@ impl Picker {
         self.pending_selection = None;
     }
 
-    pub fn double_click(&mut self, key: &str, tx: &mut Tx) {
+    pub fn double_click(&mut self, key: &str, tx: &mut Step<'_>) {
         self.cancel_click_selection(key);
         self.set_bluetooth_connection(key, true, tx);
     }
 
-    pub fn modifiers(&mut self, mods: Mods, tx: &mut Tx) {
+    pub fn modifiers(&mut self, mods: Mods, tx: &mut Step<'_>) {
         if mods.cmd {
             self.cancel_pending_selection();
             if !self.show_shortcuts && self.shortcut_deadline.is_none() {
-                let deadline = tx.clock() + 0.3;
+                let deadline = tx.frame.now + 0.3;
                 self.shortcut_deadline = Some(deadline);
-                tx.wake_at(deadline);
+                tx.ui.push(UiEffect::WakeAt(deadline));
             }
         } else {
             self.shortcut_deadline = None;
             self.show_shortcuts = false;
-            tx.instant();
+            tx.ui.push(UiEffect::Instant);
         }
     }
 
-    pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+    pub fn poll(&mut self, now: f64, tx: &mut Step<'_>) -> bool {
         let mut changed = false;
         if self.live_audio {
             if self.shown
@@ -1241,7 +1275,7 @@ impl Picker {
             {
                 keys.recheck_trust();
                 self.key_trust_deadline = Some(now + 1.0);
-                tx.wake_at(now + 1.0);
+                tx.ui.push(UiEffect::WakeAt(now + 1.0));
             }
         } else if self
             .fixture_trust_deadline
@@ -1260,7 +1294,7 @@ impl Picker {
         {
             self.shortcut_deadline = None;
             self.show_shortcuts = true;
-            tx.animated();
+            tx.ui.push(UiEffect::Animate(Motion::Standard));
             changed = true;
         }
         if self
@@ -1285,7 +1319,7 @@ impl Picker {
         changed
     }
 
-    fn choose(&mut self, tx: &mut Tx) {
+    fn choose(&mut self, tx: &mut Step<'_>) {
         let devices = self.visible_devices();
         let Some(device) = devices.get(self.selected) else {
             return;
@@ -1311,7 +1345,7 @@ impl Picker {
         }
     }
 
-    pub fn set_bluetooth_connection(&mut self, key: &str, connect: bool, tx: &mut Tx) {
+    pub fn set_bluetooth_connection(&mut self, key: &str, connect: bool, tx: &mut Step<'_>) {
         let Some(device) = self.devices.iter().find(|device| device_key(device) == key) else {
             return;
         };
@@ -1335,9 +1369,9 @@ impl Picker {
         };
         if !self.live_audio {
             let delay = if self.handle.is_some() { 1.5 } else { 0.45 };
-            let deadline = tx.clock() + delay;
+            let deadline = tx.frame.now + delay;
             self.fixture_connections.push((address, request, deadline));
-            tx.wake_at(deadline);
+            tx.ui.push(UiEffect::WakeAt(deadline));
             return;
         }
         let Some(handle) = self.handle.clone() else {
@@ -1600,13 +1634,13 @@ impl Picker {
         }
     }
 
-    pub fn device_list_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+    pub fn device_list_key(&mut self, event: &KeyInput, tx: &mut Step<'_>) -> bool {
         if !self.priorities.audio_open
             || !matches!(
                 event.key,
                 Key::Enter | Key::Up | Key::Down | Key::Left | Key::Right | Key::Command('j' | 'k')
             )
-            || !tx.focused().is_some_and(|key| {
+            || !tx.frame.focused.is_some_and(|key| {
                 key == DEVICE_LIST || self.devices.iter().any(|device| device_key(device) == key)
             })
         {
@@ -1623,9 +1657,9 @@ impl Picker {
                     Direction::Input
                 };
                 self.select_direction(direction);
-                tx.focus(DEVICE_LIST, true);
+                tx.ui.push(UiEffect::Focus(DEVICE_LIST.into(), true));
                 if let Some(key) = self.selected_key() {
-                    tx.scroll_into_view(key);
+                    tx.ui.push(UiEffect::ScrollIntoView(key));
                 }
             }
             Key::Up | Key::Down | Key::Command('j' | 'k') => {
@@ -1639,13 +1673,13 @@ impl Picker {
                 } else {
                     self.move_selection(delta);
                 }
-                tx.focus(DEVICE_LIST, true);
+                tx.ui.push(UiEffect::Focus(DEVICE_LIST.into(), true));
                 if let Some(key) = self.selected_key() {
-                    tx.scroll_into_view(key);
+                    tx.ui.push(UiEffect::ScrollIntoView(key));
                 }
             }
             Key::Enter => {
-                if !tx.key_repeat() {
+                if !tx.frame.repeat {
                     self.choose(tx);
                 }
             }
@@ -1654,11 +1688,11 @@ impl Picker {
         true
     }
 
-    pub fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+    pub fn key(&mut self, event: &KeyInput, tx: &mut Step<'_>) -> bool {
         if !self.live_audio
             && let Some(key) = fixture_media_key(&event.key)
         {
-            let phase = if tx.key_repeat() {
+            let phase = if tx.frame.repeat {
                 Phase::Repeat
             } else {
                 Phase::Down
@@ -1666,13 +1700,13 @@ impl Picker {
             return self.simulate_media_key(key, phase, event.mods);
         }
         match event.key {
-            Key::Function(8) if !self.live_audio && !tx.key_repeat() => {
+            Key::Function(8) if !self.live_audio && !tx.frame.repeat => {
                 self.fixture_external_default()
             }
-            Key::Function(9) if !self.live_audio && !tx.key_repeat() => {
+            Key::Function(9) if !self.live_audio && !tx.frame.repeat => {
                 self.update_lid(!self.lid_closed);
             }
-            Key::Function(10) if !self.live_audio && !tx.key_repeat() => {
+            Key::Function(10) if !self.live_audio && !tx.frame.repeat => {
                 let held = self.show_shortcuts || self.shortcut_deadline.is_some();
                 self.modifiers(
                     Mods {
@@ -1682,7 +1716,7 @@ impl Picker {
                     tx,
                 );
             }
-            Key::Command('m') if !tx.key_repeat() => self.toggle_mute(Direction::Output),
+            Key::Command('m') if !tx.frame.repeat => self.toggle_mute(Direction::Output),
             Key::Command('-') => self.adjust_volume(Direction::Output, -0.05),
             Key::Command('=') => self.adjust_volume(Direction::Output, 0.05),
             Key::Command('[') if self.priorities.displays_open => {
@@ -1691,22 +1725,22 @@ impl Picker {
             Key::Command(']') if self.priorities.displays_open => {
                 self.displays.adjust_selected(0.05)
             }
-            Key::Command('i') if !tx.key_repeat() => self.toggle_input_alert(),
-            Key::Command('o') if !tx.key_repeat() => self.toggle_output_alert(),
+            Key::Command('i') if !tx.frame.repeat => self.toggle_input_alert(),
+            Key::Command('o') if !tx.frame.repeat => self.toggle_output_alert(),
             Key::Escape if self.settings_open => {
                 self.settings_open = false;
                 self.focus_audio(tx, true);
             }
             Key::Escape => self.dismiss(),
-            Key::Command(',') if !tx.key_repeat() => self.toggle_settings(tx),
-            Key::Command('t') if !tx.key_repeat() => self.toggle_automatic(),
-            Key::Command('q') => tx.quit(),
+            Key::Command(',') if !tx.frame.repeat => self.toggle_settings(tx),
+            Key::Command('t') if !tx.frame.repeat => self.toggle_automatic(),
+            Key::Command('q') => tx.ui.push(UiEffect::Quit),
             _ => return false,
         }
         true
     }
 
-    pub fn fixture_key_up(&mut self, event: &KeyEvent, _: &mut Tx) -> bool {
+    pub fn fixture_key_up(&mut self, event: &KeyInput, _: &mut Step<'_>) -> bool {
         !self.live_audio
             && fixture_media_key(&event.key)
                 .is_some_and(|key| self.simulate_media_key(key, Phase::Up, event.mods))
@@ -1818,11 +1852,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn disclosure_and_priority_emit_their_ui_effects() {
+        let mut picker = Picker::preview();
+        let (_, ui) = picker.dispatch(Msg::ToggleAudio, Frame::default());
+        assert_eq!(ui, [UiEffect::Focus(AUDIO_HEADER.into(), true)]);
+        let (_, ui) = picker.dispatch(Msg::ToggleAudio, Frame::default());
+        assert_eq!(ui, [UiEffect::Focus(DEVICE_LIST.into(), true)]);
+        let (_, ui) = picker.dispatch(
+            Msg::MovePriority("device-Output-AirPods Pro".into(), 1),
+            Frame::default(),
+        );
+        assert_eq!(ui, [UiEffect::Animate(Motion::Priority)]);
+        let mut step = Step::default();
+        picker.focus_audio(&mut step, false);
+        assert_eq!(step.ui, [UiEffect::Focus(DEVICE_LIST.into(), false)]);
+    }
+
+    #[test]
     fn disclosure_toggles_survive_reopening_and_reloading() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("priorities.json");
         let mut picker = Picker::with_priorities(Ok(path.clone()));
-        let mut tx = Tx::default();
+        let mut tx = Step::default();
         picker.open(&mut tx);
         picker.toggle_audio(&mut tx);
         let saved = Priorities::load(&path).unwrap();
@@ -1846,7 +1897,7 @@ mod tests {
         let path = dir.path().join("priorities.json");
         let mut picker = Picker::with_priorities(Ok(path.clone()));
         std::fs::create_dir(path).unwrap();
-        picker.toggle_audio(&mut Tx::default());
+        picker.toggle_audio(&mut Step::default());
         assert!(!picker.priorities.audio_open);
         assert!(picker.problem.is_some());
     }
@@ -1968,7 +2019,7 @@ mod tests {
     #[test]
     fn fixture_access_grant_completes_on_poll() {
         let mut picker = Picker::preview();
-        let mut tx = Tx::default();
+        let mut tx = Step::default();
         picker.toggle_hardware_keys();
         picker.allow_hardware_keys(&mut tx);
         assert!(!picker.poll(0.2, &mut tx));
@@ -2028,7 +2079,7 @@ mod tests {
         std::fs::write(&old_backup, b"older backup").unwrap();
         let mut picker = Picker::with_priorities(Ok(path.clone()));
         picker.update_devices(Picker::preview().devices);
-        picker.toggle_displays(&mut Tx::default());
+        picker.toggle_displays(&mut Step::default());
         assert!(picker.priorities.displays_open);
         assert!(picker.priority_file.load_error().is_some());
         assert_eq!(std::fs::read(&path).unwrap(), original);
@@ -2186,7 +2237,7 @@ mod tests {
 
         let mic = "device-Input-MacBook Pro Microphone";
         picker.select_device(mic);
-        let mut tx = Tx::default();
+        let mut tx = Step::default();
         picker.choose(&mut tx);
         picker.double_click(mic, &mut tx);
         assert_eq!(
@@ -2243,7 +2294,7 @@ mod tests {
         let mut picker = Picker::preview();
         picker.priorities.skip_closed_lid_mic = true;
         picker.lid_closed = true;
-        let mut tx = Tx::default();
+        let mut tx = Step::default();
         picker.move_device_priority("device-Output-MacBook Pro Speakers", -1, &mut tx);
         assert_eq!(
             picker.controlled_device(Direction::Output).unwrap().name,

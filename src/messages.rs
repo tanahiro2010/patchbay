@@ -14,6 +14,26 @@ use crate::picker::{ExternalWrite, Picker};
 
 pub enum Msg {
     Report(Report),
+    Open(Option<device_switcher_types::ClickPoint>),
+    Key(crate::frame::KeyInput),
+    ListKey(crate::frame::KeyInput),
+    KeyUp(crate::frame::KeyInput),
+    Modifiers(crate::frame::Mods),
+    Tick(f64),
+    ToggleSettings,
+    ToggleVisibility,
+    ToggleDisplays,
+    ToggleAudio,
+    AllowHardwareKeys,
+    SelectAfterClick(String),
+    DoubleClick(String),
+    Connect(String, bool),
+    MovePriority(String, isize),
+    DragPriority {
+        source: String,
+        target: Option<String>,
+        finished: bool,
+    },
 }
 
 pub enum Report {
@@ -68,6 +88,6 @@ pub trait ReportSink {
 
 impl ReportSink for AppHandle<Picker> {
     fn report(&self, report: Report) {
-        self.update_if(move |picker, tx| picker.dispatch(Msg::Report(report), tx));
+        self.update_if(move |picker, tx| crate::ui::send(picker, tx, Msg::Report(report)));
     }
 }

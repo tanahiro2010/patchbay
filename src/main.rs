@@ -5,11 +5,15 @@ mod audio_worker;
 mod display_worker;
 mod displays;
 mod ffi;
+mod frame;
+mod messages;
+mod ui;
+use messages::Msg;
+use ui::send;
 mod icons;
 mod instance;
 mod launch;
 mod media_keys;
-mod messages;
 mod picker;
 mod tray_anchor;
 mod tray_icon;
@@ -47,11 +51,20 @@ fn version_label() -> String {
         None => format!("Version {}", VERSION.trim()),
     }
 }
+fn configure(picker: Picker) -> Picker {
+    let interval = if rune::tooling::is_headless() {
+        0.5
+    } else {
+        objc2_app_kit::NSEvent::doubleClickInterval()
+    };
+    picker.configured(version_label(), interval)
+}
+
 fn main() {
     let launch = launch::mode(std::env::args().skip(1).collect());
     let picker = App::new(AppSpec {
-        on_key: Some(Picker::key),
-        poll: Some(Picker::poll),
+        on_key: Some(|p, event, tx| send(p, tx, Msg::Key(ui::input(event)))),
+        poll: Some(|p, now, tx| send(p, tx, Msg::Tick(now))),
         scenes: &[
             ("settings", Picker::preview_settings),
             ("displays", Picker::preview_displays),
@@ -65,29 +78,31 @@ fn main() {
         ..AppSpec::new(
             TITLE,
             (picker::WIDTH, 400.0),
-            || Picker::preview().with_version(version_label()),
+            || configure(Picker::preview()),
             view::view,
         )
     })
     .windowless()
     .tab_visits_controls(true)
     .fit_content_height()
-    .on_modifiers(Picker::modifiers)
+    .on_modifiers(|p, mods, tx| {
+        send(p, tx, Msg::Modifiers(ui::modifiers(mods)));
+    })
     .on_focus(|picker, focused, _| {
         if !focused {
             picker.dismiss();
         }
     })
     .on_reopen(|picker, _, tx| {
-        picker.open(tx);
+        ui::open(picker, tx);
         true
     });
     let picker_options = WindowOptions::launcher_panel().macos(|mac| mac.corner_radius(23.0));
 
     if launch == launch::Mode::E2eWindow {
         let handle = picker.handle();
-        let picker = picker.init(move || Picker::fixture(handle).with_version(version_label()));
-        picker.handle().update(Picker::open);
+        let picker = picker.init(move || configure(Picker::fixture(handle)));
+        picker.handle().update(ui::open);
         rune::run_windows_with_args(RunOptions { accessory: true }, [], move |_| {
             [WindowSpec::from_app("picker", picker).configured_options(picker_options)]
         });
@@ -136,8 +151,7 @@ fn main() {
                         std::process::exit(2);
                     })
             });
-        let picker =
-            picker.init(move || Picker::preview_with_accent(accent).with_version(version_label()));
+        let picker = picker.init(move || configure(Picker::preview_with_accent(accent)));
         let popup = popup.init(Popup::preview);
         rune::run_windows_with_args(RunOptions::default(), args, |_| -> [AnyWindowSpec; 2] {
             [
@@ -154,7 +168,7 @@ fn main() {
 
     let picker_handle = picker.handle();
     let reopen = picker_handle.clone();
-    match instance::start(move || reopen.update(Picker::open)) {
+    match instance::start(move || reopen.update(ui::open)) {
         Ok(instance::Launch::Forwarded) => return,
         Ok(instance::Launch::Primary) => {}
         Err(error) => {
@@ -169,7 +183,7 @@ fn main() {
     let picker = picker.init({
         let handle = picker_handle.clone();
         let alerts = alerts.clone();
-        move || Picker::new(handle, alerts).with_version(version_label())
+        move || configure(Picker::new(handle, alerts))
     });
     let resources = Rc::new(RefCell::new(None));
     let runtime_resources = resources.clone();
@@ -180,7 +194,7 @@ fn main() {
                 Ok(tray) => Some(Arc::new(tray)),
                 Err(error) => {
                     eprintln!("Menu bar item unavailable: {error}");
-                    picker_handle.update(Picker::open);
+                    picker_handle.update(ui::open);
                     None
                 }
             };
@@ -207,7 +221,7 @@ fn main() {
                     let queued = queued.clone();
                     picker_handle.update_if(move |picker, tx| {
                         queued.store(false, Ordering::Release);
-                        picker.dispatch(messages::Msg::Report(messages::Report::DevicesChanged), tx)
+                        send(picker, tx, Msg::Report(messages::Report::DevicesChanged))
                     });
                 }
             };
@@ -243,9 +257,11 @@ fn install_tray(handle: rune::AppHandle<Picker>) -> Result<Tray, rune::TrayError
     Tray::new(spec, move |event| match event {
         TrayEvent::Activate { .. } => {
             let click = tray_anchor::click_point();
-            handle.update(move |picker, tx| picker.open_at(tx, click));
+            handle.update(move |picker, tx| {
+                send(picker, tx, Msg::Open(click));
+            });
         }
-        TrayEvent::Menu(id) if id == "open" => handle.update(Picker::open),
+        TrayEvent::Menu(id) if id == "open" => handle.update(ui::open),
         TrayEvent::Menu(id) if id == "quit" => handle.quit(),
         _ => {}
     })

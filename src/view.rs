@@ -12,6 +12,10 @@ use crate::icons::{DISPLAY, LAPTOP, audio_glyph, kind_glyph};
 use crate::media_keys::KeyAccess;
 use crate::picker::{AUDIO_HEADER, DEVICE_LIST, Picker, RowState, device_key};
 use crate::priorities::MenuBarIcon;
+use crate::{
+    messages::Msg,
+    ui::{input, send},
+};
 use device_switcher_types::{Device, Direction, address_from_audio_uid};
 
 const ROW_HEIGHT: f32 = 28.0;
@@ -309,7 +313,9 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
             .show_shortcuts
             .then(|| shortcut_hint("⌘,", 11.0, palette)),
         palette,
-        Picker::toggle_settings,
+        |picker: &mut Picker, tx| {
+            send(picker, tx, Msg::ToggleSettings);
+        },
     )
     .help("Settings")
     .help_keys(help_keys(","))
@@ -457,7 +463,7 @@ fn hardware_keys_permission(picker: &Picker, palette: &Palette) -> Option<El> {
                     .role("button")
                     .label("Allow Device Switcher in Accessibility settings")
                     .focusable(true)
-                    .on_press_tx(Picker::allow_hardware_keys)
+                    .on_press_tx(|picker: &mut Picker, tx| {send(picker, tx, Msg::AllowHardwareKeys);})
                     .h(22.0)
                     .px(6.0)
                     .center_y()
@@ -553,7 +559,9 @@ fn visibility_settings(picker: &Picker, palette: &Palette) -> El {
         picker.visibility_open,
         None,
         palette,
-        Picker::toggle_visibility_options,
+        |picker: &mut Picker, tx| {
+            send(picker, tx, Msg::ToggleVisibility);
+        },
     ));
     if !picker.visibility_open {
         return section;
@@ -790,11 +798,15 @@ fn device_row(
         .preserve_focus_on_press(true)
         .on_press_tx({
             let key = key.clone();
-            move |picker: &mut Picker, tx| picker.select_after_click(&key, tx)
+            move |picker: &mut Picker, tx| {
+                send(picker, tx, Msg::SelectAfterClick(key.clone()));
+            }
         })
         .on_double_press_tx({
             let key = key.clone();
-            move |picker: &mut Picker, tx| picker.double_click(&key, tx)
+            move |picker: &mut Picker, tx| {
+                send(picker, tx, Msg::DoubleClick(key.clone()));
+            }
         })
         .on_focus_change({
             let key = key.clone();
@@ -816,10 +828,18 @@ fn device_row(
                     menu,
                     press,
                     move |picker: &mut Picker, picked, tx| match picked {
-                        Some("connect") => picker.set_bluetooth_connection(&key, true, tx),
-                        Some("disconnect") => picker.set_bluetooth_connection(&key, false, tx),
-                        Some("move-up") => picker.move_device_priority(&key, -1, tx),
-                        Some("move-down") => picker.move_device_priority(&key, 1, tx),
+                        Some("connect") => {
+                            send(picker, tx, Msg::Connect(key.clone(), true));
+                        }
+                        Some("disconnect") => {
+                            send(picker, tx, Msg::Connect(key.clone(), false));
+                        }
+                        Some("move-up") => {
+                            send(picker, tx, Msg::MovePriority(key.clone(), -1));
+                        }
+                        Some("move-down") => {
+                            send(picker, tx, Msg::MovePriority(key.clone(), 1));
+                        }
                         Some("hide") => picker.toggle_device_visibility(&key),
                         _ => (),
                     },
@@ -849,11 +869,14 @@ fn device_row(
                     Pick::new().interactive(true),
                     move |picker: &mut Picker, picked, tx| {
                         let target = picked.as_ref().and_then(|hit| hit.data::<DeviceRow>());
-                        picker.drag_priority(
-                            &source,
-                            target.map(|row| row.0.as_str()),
-                            finished,
+                        send(
+                            picker,
                             tx,
+                            Msg::DragPriority {
+                                source: source.clone(),
+                                target: target.map(|row| row.0.clone()),
+                                finished,
+                            },
                         );
                     },
                 );
@@ -1306,7 +1329,9 @@ fn display_controls(picker: &Picker, palette: &Palette) -> El {
         picker.priorities.displays_open,
         None,
         palette,
-        Picker::toggle_displays,
+        |picker: &mut Picker, tx| {
+            send(picker, tx, Msg::ToggleDisplays);
+        },
     ));
     if !picker.priorities.displays_open {
         return section;
@@ -1581,7 +1606,9 @@ fn audio_section(picker: &Picker, palette: &Palette) -> El {
         picker.priorities.audio_open,
         None,
         palette,
-        Picker::toggle_audio,
+        |picker: &mut Picker, tx| {
+            send(picker, tx, Msg::ToggleAudio);
+        },
     ));
     if let Some(error) = picker.priority_file.load_error() {
         section = section.child(
@@ -1597,7 +1624,7 @@ fn audio_section(picker: &Picker, palette: &Palette) -> El {
             .focusable(true)
             .autofocus()
             .no_focus_ring()
-            .on_key(Picker::device_list_key)
+            .on_key(|picker: &mut Picker, event, tx| send(picker, tx, Msg::ListKey(input(event))))
             .on_focus_change(|picker: &mut Picker, focused, _| {
                 if !focused {
                     picker.cancel_pending_selection();
@@ -1630,7 +1657,7 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
             .w_full()
             .padding(8.0)
             .gap(6.0)
-            .on_key_up(Picker::fixture_key_up),
+            .on_key_up(|picker: &mut Picker, event, tx| send(picker, tx, Msg::KeyUp(input(event)))),
         23.0,
         &palette,
     )
