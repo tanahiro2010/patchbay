@@ -2,6 +2,7 @@
 #! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
 
 const BUNDLE_ID = 'com.ryoppippi.audio-switcher'
+const PICKER_WINDOW = path self picker-window.js
 
 def main [app: path, --out: path = 'target/e2e', --expected-bundle-id: string = $BUNDLE_ID] {
     let app = $app | path expand
@@ -251,9 +252,8 @@ def evidence [
     executable: string
 ] {
     ad $out $'($name)-accessibility' snapshot --app $bundle_id | ignore
-    let helper = path self picker-window.js
     let pid = ^pgrep -x $executable | str trim
-    let picker = ^osascript -l JavaScript $helper $pid | complete
+    let picker = ^osascript -l JavaScript $PICKER_WINDOW $pid | complete
     if $picker.exit_code != 0 {
         error make {
             msg: $'Could not locate the on-screen picker for ($name): ($picker.stderr)'
