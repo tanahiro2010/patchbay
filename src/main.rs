@@ -72,12 +72,7 @@ fn main() {
     if launch == launch::Mode::E2eWindow {
         let handle = picker.handle();
         let picker = picker.init(move || Picker::fixture(handle));
-        let handle = picker.handle();
-        handle.update(Picker::open);
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(90));
-            handle.quit();
-        });
+        picker.handle().update(Picker::open);
         rune::run_windows_with_args(RunOptions { accessory: true }, [], move |_| {
             [WindowSpec::from_app("picker", picker).configured_options(picker_options)]
         });
