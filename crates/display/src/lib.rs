@@ -1,10 +1,46 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
 
 const BUILTIN_PREFIX: &str = "builtin:";
 static DDC_COMMAND: Mutex<()> = Mutex::new(());
+static MAXIMA: LazyLock<Mutex<Maxima>> = LazyLock::new(|| Mutex::new(Maxima::default()));
+static WRITE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Default)]
+struct Maxima(HashMap<(String, &'static str), i32>);
+
+impl Maxima {
+    fn with_level<T>(
+        &mut self,
+        display: &Display,
+        control: &'static str,
+        operation: impl FnOnce(&mut Option<i32>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let key = (display.uuid.to_ascii_uppercase(), control);
+        let mut maximum = self.0.get(&key).copied();
+        let result = operation(&mut maximum);
+        if let Some(maximum) = maximum.filter(|_| result.is_ok()) {
+            self.0.insert(key, maximum);
+        } else {
+            self.0.remove(&key);
+        }
+        result
+    }
+}
+
+pub fn write_generation() -> u64 {
+    WRITE_GENERATION.load(Ordering::Acquire)
+}
+
+fn record_write(result: Result<(), String>) -> Result<(), String> {
+    if result.is_ok() {
+        WRITE_GENERATION.fetch_add(1, Ordering::Release);
+    }
+    result
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Display {
@@ -58,7 +94,7 @@ pub fn set_brightness(display: &Display, value: f32) -> Result<(), String> {
         if !value.is_finite() || !(0.0..=1.0).contains(&value) {
             return Err("Display level must be between 0 and 1".to_owned());
         }
-        return set_builtin_brightness(id, value);
+        return record_write(set_builtin_brightness(id, value));
     }
     set_level(display, "luminance", value)
 }
@@ -91,46 +127,73 @@ pub fn set_muted(display: &Display, muted: bool) -> Result<(), String> {
         return Err("The built-in display does not support audio mute".to_owned());
     }
     let display = resolve_display(display)?;
-    run(&[
-        "display",
-        &display.uuid,
-        "set",
-        "mute",
-        if muted { "on" } else { "off" },
-    ])?;
-    Ok(())
+    record_write(
+        run(&[
+            "display",
+            &display.uuid,
+            "set",
+            "mute",
+            if muted { "on" } else { "off" },
+        ])
+        .map(|_| ()),
+    )
 }
 
-fn control_level(display: &Display, control: &str) -> Option<f32> {
-    let display = resolve_display(display).ok()?;
-    let current = run(&["display", &display.uuid, "get", control])
+fn control_level(display: &Display, control: &'static str) -> Option<f32> {
+    if !is_uuid(&display.uuid) {
+        return None;
+    }
+    MAXIMA
+        .lock()
+        .ok()?
+        .with_level(display, control, |maximum| {
+            let current = run(&["display", &display.uuid, "get", control])
+                .and_then(|output| parse_integer(&output).ok_or_else(|| invalid_number(control)))?;
+            normalize(current, control_maximum(display, control, maximum)?)
+                .ok_or_else(|| invalid_number(control))
+        })
         .ok()
-        .and_then(|output| parse_integer(&output))?;
-    let maximum = run(&["display", &display.uuid, "max", control])
-        .ok()
-        .and_then(|output| parse_integer(&output))?;
-    normalize(current, maximum)
 }
 
-fn set_level(display: &Display, control: &str, value: f32) -> Result<(), String> {
+fn set_level(display: &Display, control: &'static str, value: f32) -> Result<(), String> {
     if !value.is_finite() || !(0.0..=1.0).contains(&value) {
         return Err("Display level must be between 0 and 1".to_owned());
     }
-    let display = resolve_display(display)?;
+    MAXIMA
+        .lock()
+        .map_err(|_| "Display control is unavailable".to_owned())?
+        .with_level(display, control, |maximum| {
+            let display = resolve_display(display)?;
+            let maximum = control_maximum(&display, control, maximum)?;
+            let raw_value = (value * maximum as f32).round() as i32;
+            record_write(
+                run(&[
+                    "display",
+                    &display.uuid,
+                    "set",
+                    control,
+                    &raw_value.to_string(),
+                ])
+                .map(|_| ()),
+            )
+        })
+}
+
+fn control_maximum(
+    display: &Display,
+    control: &str,
+    cached: &mut Option<i32>,
+) -> Result<i32, String> {
+    if let Some(maximum) = *cached {
+        return Ok(maximum);
+    }
     let maximum = run(&["display", &display.uuid, "max", control])
         .and_then(|output| parse_integer(&output).ok_or_else(|| invalid_number(control)))?;
     if maximum <= 0 {
         return Err(format!("Display returned an invalid maximum for {control}"));
     }
-    let raw_value = (value * maximum as f32).round() as i32;
-    run(&[
-        "display",
-        &display.uuid,
-        "set",
-        control,
-        &raw_value.to_string(),
-    ])?;
-    Ok(())
+    *cached = Some(maximum);
+    Ok(maximum)
 }
 
 fn try_displays() -> Result<Vec<Display>, String> {
@@ -700,6 +763,44 @@ mod tests {
 
     const DELL_UUID: &str = "5F129C20-8DDC-4167-B365-41567CECAD93";
     const SECOND_UUID: &str = "A0B1C2D3-0001-0002-0003-010203040506";
+
+    #[test]
+    fn a_failed_operation_invalidates_only_its_cached_maximum() {
+        let display = Display {
+            uuid: DELL_UUID.into(),
+            name: "Dell".into(),
+        };
+        let mut maxima = Maxima::default();
+        for control in ["volume", "luminance"] {
+            maxima
+                .with_level(&display, control, |maximum| {
+                    assert_eq!(*maximum, None);
+                    *maximum = Some(100);
+                    Ok(())
+                })
+                .unwrap();
+        }
+        assert!(
+            maxima
+                .with_level(&display, "volume", |maximum| {
+                    assert_eq!(*maximum, Some(100));
+                    Err::<(), _>("DDC failure".into())
+                })
+                .is_err()
+        );
+        maxima
+            .with_level(&display, "volume", |maximum| {
+                assert_eq!(*maximum, None);
+                Ok(())
+            })
+            .unwrap();
+        maxima
+            .with_level(&display, "luminance", |maximum| {
+                assert_eq!(*maximum, Some(100));
+                Ok(())
+            })
+            .unwrap();
+    }
 
     #[test]
     fn parses_only_display_records_with_valid_uuids() {
