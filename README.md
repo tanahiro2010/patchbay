@@ -67,6 +67,10 @@ Set compatible AirPods as your output to see the experimental **Stereo HFP** tog
 
 The feature is off by default and uses the private Bluetooth audio selector documented by [Airband](https://github.com/kaedendev/airband). Availability depends on the model, firmware and macOS Bluetooth state.
 
+## Development
+
+See the [development guide](docs/development.md) and [picker responsiveness design](docs/performance.md).
+
 ## Credits
 
 - [AudioPriorityBar](https://github.com/tobi/AudioPriorityBar) inspired device priorities and automatic switching.
