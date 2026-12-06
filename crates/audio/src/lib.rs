@@ -6,10 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub mod airpods;
-mod better_display;
 mod bluetooth;
 
-pub use better_display::{BetterDisplayWatcher, better_display_running};
 pub use bluetooth::{
     BluetoothDevice, address_from_audio_uid, disconnect, paired_devices, reconnect,
 };
@@ -607,15 +605,8 @@ pub fn set_volume(device: &Device, value: f32) -> Result<(), String> {
     match property_is_settable(device.id, &address) {
         Ok(true) => set_property_value(device.id, &address, &value),
         Ok(false) | Err(_) if device.direction == Direction::Output => {
-            if better_display::controls(device)
-                .and_then(|controls| controls.volume)
-                .is_some()
-            {
-                better_display::set_volume(device, value)
-            } else {
-                let display = monitor_for_audio(device)?;
-                device_switcher_display::set_volume(&display, value)
-            }
+            let display = monitor_for_audio(device)?;
+            device_switcher_display::set_volume(&display, value)
         }
         Ok(false) => Err(format!("{} volume control cannot be changed", device.name)),
         Err(error) => Err(error),
@@ -626,17 +617,11 @@ pub fn external_controls(device: &Device) -> Option<Controls> {
     if device.direction != Direction::Output || !device_is_current(device) {
         return None;
     }
-    let mut controls = better_display::controls(device).unwrap_or_default();
-    if (controls.volume.is_none() || controls.muted.is_none())
-        && let Ok(display) = monitor_for_audio(device)
-    {
-        controls.volume = controls
-            .volume
-            .or_else(|| device_switcher_display::volume(&display));
-        controls.muted = controls
-            .muted
-            .or_else(|| device_switcher_display::muted(&display));
-    }
+    let display = monitor_for_audio(device).ok()?;
+    let controls = Controls {
+        volume: device_switcher_display::volume(&display),
+        muted: device_switcher_display::muted(&display),
+    };
     (controls.volume.is_some() || controls.muted.is_some()).then_some(controls)
 }
 
@@ -659,15 +644,8 @@ pub fn set_muted(device: &Device, muted: bool) -> Result<(), String> {
             set_property_value(device.id, &address, &value)
         }
         Ok(false) | Err(_) if device.direction == Direction::Output => {
-            if better_display::controls(device)
-                .and_then(|controls| controls.muted)
-                .is_some()
-            {
-                better_display::set_muted(device, muted)
-            } else {
-                let display = monitor_for_audio(device)?;
-                device_switcher_display::set_muted(&display, muted)
-            }
+            let display = monitor_for_audio(device)?;
+            device_switcher_display::set_muted(&display, muted)
         }
         Ok(false) => Err(format!("{} mute control cannot be changed", device.name)),
         Err(error) => Err(error),
