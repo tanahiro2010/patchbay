@@ -4,6 +4,7 @@ resolver = "3"
 
 [workspace.dependencies]
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-application-services = { version = "0.3", default-features = false, features = ["std"] }
 objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std"] }
 objc2-core-audio = { version = "0.3", default-features = false, features = ["std"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std"] }
@@ -41,7 +42,8 @@ rune.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 device-switcher-callback = { path = "crates/callback" }
-objc2-core-foundation = { workspace = true, features = ["CFMachPort", "CFRunLoop"] }
+objc2-application-services = { workspace = true, features = ["HIServices", "AXUIElement"] }
+objc2-core-foundation = { workspace = true, features = ["CFMachPort", "CFRunLoop", "CFNotificationCenter", "CFDictionary", "CFNumber", "CFString"] }
 objc2.workspace = true
 objc2-app-kit.workspace = true
 objc2-core-graphics = { workspace = true, features = ["CGEvent", "CGDirectDisplay", "CGError"] }
