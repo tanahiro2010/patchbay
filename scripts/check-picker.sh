@@ -4,6 +4,15 @@ set -euo pipefail
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
+cargo run --locked -- --window picker --tree "$scratch/sections.json"
+jq -e '
+  (.elements[] | select(.key == "device-Output-AirPods Pro").rect) as $output |
+  (.elements[] | select(.key == "device-Input-MacBook Pro Microphone").rect) as $input |
+  $output[0] == $input[0] and
+  $output[2] == $input[2] and
+  $output[1] + $output[3] <= $input[1]
+' "$scratch/sections.json"
+
 cat > "$scratch/keys.json" <<'JSON'
 {"events": [
   {"t": 0.10, "type": "shortcut", "chord": "ctrl+alt+shift+space"},
@@ -18,7 +27,7 @@ cat > "$scratch/keys.json" <<'JSON'
 ]}
 JSON
 
-cargo run --locked -- --window picker --script "$scratch/keys.json" --at 2.45 --size 660x550 \
+cargo run --locked -- --window picker --script "$scratch/keys.json" --at 2.45 --size 360x550 \
   --tree "$scratch/picker.json" --snap "$scratch/picker.png"
 
 jq -e '

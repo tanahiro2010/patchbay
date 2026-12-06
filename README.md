@@ -2,16 +2,16 @@
 
 A keyboard-first macOS menu bar app for switching audio devices and seeing which hardware is actually in use. Built in Rust with [Rune](https://github.com/anomalyco/rune), CoreAudio and CoreMediaIO.
 
-![Device Switcher with the output and input lists side by side](media/picker.png)
+![Device Switcher with the output and input lists stacked vertically](media/picker.png)
 
 ## Switch and adjust
 
-Click the menu bar icon to open the picker beneath it. The default keyboard shortcut is **Control–Option–Shift–Space**. To change it, expand **Settings**, select **Open shortcut**, then press the new key combination. Speakers, headphones and other outputs share the left column. Microphones share the right column. Type a device name or a term such as `input` or `output` to filter both lists.
+Click the menu bar icon to open the picker beneath it. The default keyboard shortcut is **Control–Option–Shift–Space**. To change it, expand **Settings**, select **Open shortcut**, then press the new key combination. Speakers, headphones and other outputs are listed above microphones. Type a device name or a term such as `input` or `output` to filter both lists.
 
 | Keys | Action |
 | --- | --- |
 | ↑ / ↓ | Move through the results |
-| ← / → | Jump to the left or right column when the search is empty |
+| ← / → | Jump to outputs or inputs when the search is empty |
 | Return | Set the selected device as the macOS default for its direction |
 | ⌘↑ / ⌘↓ | Change the selected device's priority |
 | ⌘− / ⌘= | Lower or raise its level by 5% |

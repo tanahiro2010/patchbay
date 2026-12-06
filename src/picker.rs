@@ -9,7 +9,8 @@ use crate::activity::{CAMERA_ALERT, MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 use crate::audio::{self, Device, Direction};
 use crate::priorities::Priorities;
 
-pub const WIDTH: f32 = 660.0;
+pub const WIDTH: f32 = 360.0;
+pub const DEVICE_LIST: &str = "devices-scroll";
 pub const SHORTCUT_CONTROL: &str = "record-shortcut";
 
 pub struct Picker {
@@ -237,7 +238,7 @@ impl Picker {
 
     fn reveal_selected(&self, tx: &mut Tx) {
         if let Some(device) = self.results().get(self.selected) {
-            tx.scroll_into_view_in(list_key(device.direction), device_key(device));
+            tx.scroll_into_view_in(DEVICE_LIST, device_key(device));
         }
     }
 
@@ -569,13 +570,6 @@ impl Picker {
 
 pub fn device_key(device: &Device) -> String {
     format!("device-{}-{}", device.direction.label(), device.uid)
-}
-
-pub fn list_key(direction: Direction) -> &'static str {
-    match direction {
-        Direction::Output => "outputs-scroll",
-        Direction::Input => "inputs-scroll",
-    }
 }
 
 fn same_devices(previous: &[Device], current: &[Device], direction: Direction) -> bool {
