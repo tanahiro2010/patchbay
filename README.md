@@ -2,7 +2,7 @@
 
 A keyboard-first macOS menu bar app for switching audio devices and seeing which hardware is actually in use. Built in Rust with [Rune](https://github.com/anomalyco/rune) and CoreAudio.
 
-![Device Switcher with the input and output lists stacked vertically](docs/images/picker.png)
+![Device Switcher with input gain under the input list and output volume under the output list](docs/images/picker-dark.png)
 
 ## Install
 
@@ -31,33 +31,33 @@ The input and output sliders follow the current macOS defaults and show which de
 
 For a DDC monitor, enable **Listen to native audio keys** in BetterDisplay and target the display matching the current audio output. [BetterDisplay volume key setup](https://betterdisplay.pro/guide/tutorials/volume-keys-follow-audio-output/)
 
-Click a row to select it, or drag it up or down to change its priority within its list.
+Click a row to select it, or drag it up or down to change its priority within its list. A filled device icon and semibold name mark the route in use. Hold ⌘ to reveal shortcut hints in place, or open **Settings → Keyboard Shortcuts** for the reference list.
 
 ### Bluetooth audio
 
-Paired Bluetooth audio devices appear in the relevant priority lists when macOS reports their audio capabilities or Device Switcher has seen their routes. Click **Connect**, double-click a dimmed row, or select it with the keyboard and press Return to reconnect. A failed connection leaves **Connect** available and shows a failure on the row. Enable **Bluetooth disconnection** in **Settings** to add **Disconnect** to the right-click menu on connected rows.
+Paired Bluetooth audio devices appear in the relevant priority lists when macOS reports their audio capabilities or Device Switcher has seen their routes. Double-click a disconnected row, press Return with it selected, or choose **Connect** from its right-click menu. If the connection fails, hover over **Couldn't connect** to see the error. Enable **Bluetooth disconnection** in **Settings** to add **Disconnect** to the right-click menu on connected rows.
 
 ### Displays
 
 Expand **Displays** to adjust the active MacBook screen and compatible external monitors individually. Tab to a slider and use the arrow keys, or use ⌘[ and ⌘] for the selected display. On external monitors the app uses DDC/CI directly on compatible connections.
 
-![Displays expanded with separate brightness sliders](docs/images/displays.png)
+![Displays expanded with separate brightness sliders](docs/images/displays-dark.png)
 
 ## Settings and activity
 
-Expand **Settings** below the device lists. **Compact rows** reduces row spacing, and **Device text size** has 11- and 14-point options. Turn **Auto-switch by priority** on to keep the first visible, available device as the macOS default for its list. With automatic switching off, press Return to switch manually. **Current** shows the macOS default. Priority is saved by device identity, so unplugging a device preserves its place. Use **Settings → Visible devices** to hide an input or output and restore it at the same priority.
+Expand **Settings** below the device lists. **Compact rows** reduces row spacing, and **Device text size** has 11- and 14-point options. Turn **Auto-switch by priority** on to keep the first visible, available device as the macOS default for its list. With automatic switching off, press Return to switch manually. Priority is saved by device identity, so unplugging a device preserves its place. Use **Settings → Visible devices** to hide an input or output and restore it at the same priority. A hidden device remains listed while it is in use.
 
 **Dim built-in mic when lid is closed** dims the built-in input and skips it when choosing a default microphone.
 
-![The Settings accordion expanded, with toggles for device activity](docs/images/settings.png)
+![Settings expanded with device activity toggles and the keyboard shortcut reference](docs/images/settings-dark.png)
 
 **Microphone activity** is on by default. **Audio output activity** is optional. A brief popup appears under the menu bar icon when a device starts being used. Audio alerts use the active process routes reported by CoreAudio. The app reads activity metadata without opening capture streams.
 
-![Microphone activity popup identifying the USB Audio Interface](docs/images/activity.png)
+![Microphone activity popup identifying the USB Audio Interface](docs/images/activity-dark.png)
 
 ### AirPods Stereo HFP
 
-Select an AirPods output row to see its experimental **Stereo HFP** toggle above Settings. Set the AirPods as your output, enable the toggle and let playback pause before starting a call. The panel reports **48 kHz Stereo HFP** once the profile and sample rate are verified. The app lets the call app open the microphone.
+Set compatible AirPods as your output to see the experimental **Stereo HFP** toggle under that row. Enable the toggle and let playback pause before starting a call. The app lets the call app open the microphone.
 
 The feature is off by default and uses the private Bluetooth audio selector documented by [Airband](https://github.com/kaedendev/airband). Availability depends on the model, firmware and macOS Bluetooth state.
 

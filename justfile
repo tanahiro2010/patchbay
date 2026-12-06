@@ -47,5 +47,9 @@ ruleset *args:
 hawk:
     nix build --no-link {{ check_prefix }}hawk
 
+[script("nu", "--no-config-file")]
+docs-images *args:
+    def --wrapped main [...args: string] { ^nu --no-config-file scripts/docs-images.nu ...$args }
+
 fmt:
     nix fmt

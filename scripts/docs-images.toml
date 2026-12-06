@@ -1,0 +1,39 @@
+[[image]]
+name = "picker"
+crop = "audio-panel"
+
+[[image]]
+name = "picker-graphite"
+scene = "graphite"
+accent = "graphite"
+crop = "audio-panel"
+
+[[image]]
+name = "states"
+scene = "states"
+accent = "graphite"
+crop = "audio-panel"
+
+[[image]]
+name = "displays"
+scene = "displays"
+crop = "audio-panel"
+
+[[image]]
+name = "settings"
+scene = "settings"
+crop = "audio-panel"
+
+[[image]]
+name = "shortcuts"
+scene = "graphite"
+script = "shortcuts.json"
+accent = "graphite"
+at = "0.95"
+crop = "audio-panel"
+
+[[image]]
+name = "activity"
+window = "activity"
+size = "310x140"
+crop = "activity-popup"

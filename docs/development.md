@@ -30,7 +30,9 @@ The Rune fixture suite checks layout, drag and keyboard ordering, visibility, vo
 nix build --no-link .#checks.aarch64-darwin.picker
 ```
 
-This check builds a separate executable with Rune's offscreen tooling enabled. For iteration from the development shell, run `nu scripts/check-picker.nu` against the debug build. With tooling enabled, `--fixture-audio` writes the picker tree to standard output. Use `--window picker --tree FILE` to save it. The packaged release reports a tooling error for offscreen commands. The README screenshots come from Rune fixtures.
+This check builds a separate executable with Rune's offscreen tooling enabled. For iteration from the development shell, run `nu scripts/check-picker.nu` against the debug build. With tooling enabled, `--fixture-audio` writes the picker tree to standard output. Use `--window picker --tree FILE` to save it. The packaged release reports a tooling error for offscreen commands.
+
+Run `just docs-images` to regenerate the 2× light and dark screenshots from the fixture manifest. Pass `target/debug/device-switcher` to use an existing debug build. Rune's headless renderer paints a composited frost colour. macOS draws the live Liquid Glass blur, wallpaper refraction and window shadow when the app runs.
 
 Native E2E drives the packaged nightly bundle with `agent-desktop` and `--e2e-window`. This mode opens one fixture picker with no menu bar item or hardware watchers and stays open until the driver closes it. Grant Accessibility and Screen Recording access on the test Mac. Close any running Device Switcher copy before running the native test. CI uses a separate Blacksmith job and links the screenshots, recording and accessibility logs from the pull request.
 
@@ -39,6 +41,8 @@ nix shell --inputs-from . llm-agents#agent-desktop nixpkgs#ffmpeg nixpkgs#coreut
 ```
 
 Add native scenarios in `scripts/e2e` and call them from `scripts/e2e.nu`. Match accessible properties for assertions and use a clickable reference only when sending an action.
+
+The audio fixture uses F8 to deliver a simulated external default-route change and F9 to toggle the lid state. F10 and F11 send Command modifier transitions to the picker without holding a global key. The headless shortcut fixture replays Rune modifier events and checks the reveal delay and release.
 
 ## Packaging and licences
 
