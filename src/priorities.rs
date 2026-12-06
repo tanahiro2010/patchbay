@@ -13,6 +13,7 @@ static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 #[serde(default)]
 pub struct Priorities {
     pub automatic: bool,
+    pub compact_rows: bool,
     #[serde(default = "default_notify_input")]
     pub notify_input: bool,
     pub notify_output: bool,
@@ -27,6 +28,7 @@ impl Default for Priorities {
     fn default() -> Self {
         Self {
             automatic: false,
+            compact_rows: false,
             notify_input: true,
             notify_output: false,
             stereo_hfp: false,

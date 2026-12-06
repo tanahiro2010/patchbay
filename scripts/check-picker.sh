@@ -90,11 +90,12 @@ cat > "$scratch/visibility.json" <<'JSON'
   {"t": 0.25, "type": "key", "name": ",", "cmd": true},
   {"t": 0.60, "type": "tap", "key": "visible-devices"},
   {"t": 0.95, "type": "tap", "key": "visible-device-Output-AirPods Pro"},
-  {"t": 1.55, "type": "tap", "key": "visible-device-Output-AirPods Pro"}
+  {"t": 1.55, "type": "tap", "key": "visible-device-Output-AirPods Pro"},
+  {"t": 2.05, "type": "tap", "key": "compact-rows"}
 ]}
 JSON
 
-cargo run --locked -- --window picker --script "$scratch/visibility.json" --at 2.10 --size 360x800 \
+cargo run --locked -- --window picker --script "$scratch/visibility.json" --at 2.55 --size 360x800 \
   --tree "$scratch/visibility-result.json" --tree-at 1.45
 
 jq -e '
@@ -107,6 +108,8 @@ jq -e '
   [.elements[] | select(.key != null and (.key | startswith("device-Output-")))] as $outputs |
   ($outputs[0].key == "device-Output-AirPods Pro") and
   ($outputs[0].label | endswith(", current")) and
+  ($outputs[0].rect[3] < 35) and
+  any(.accessibility | .. | objects; .name == "Compact rows" and (.states | index("checked") != null)) and
   any(.elements[]; .text != null and (.text | startswith("Version ")))
 ' "$scratch/visibility-result.json"
 

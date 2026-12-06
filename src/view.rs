@@ -7,6 +7,7 @@ use crate::audio::{Device, Direction};
 use crate::picker::{DEVICE_LIST, Picker, device_key};
 
 const ROW_HEIGHT: f32 = 43.0;
+const COMPACT_ROW_HEIGHT: f32 = 34.0;
 const HEADING_HEIGHT: f32 = 24.0;
 const SECTION_GAP: f32 = 6.0;
 const MAX_VISIBLE_ROWS: usize = 7;
@@ -147,6 +148,13 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
                     Picker::toggle_automatic,
                 ))
                 .child(switch(
+                    "compact-rows",
+                    "Compact rows",
+                    picker.priorities.compact_rows,
+                    palette,
+                    Picker::toggle_compact_rows,
+                ))
+                .child(switch(
                     "mic-popups",
                     "Microphone activity",
                     picker.priorities.notify_input,
@@ -235,6 +243,14 @@ fn visibility_settings(picker: &Picker, palette: &Palette) -> El {
     section
 }
 
+fn device_row_height(picker: &Picker) -> f32 {
+    if picker.priorities.compact_rows {
+        COMPACT_ROW_HEIGHT
+    } else {
+        ROW_HEIGHT
+    }
+}
+
 struct DeviceRow(String);
 
 fn device_row(
@@ -247,6 +263,11 @@ fn device_row(
     let key = device_key(device);
     let selected = index == picker.selected;
     let drop_target = picker.drop_target.as_deref() == Some(&key);
+    let (spacing, rank_size) = if picker.priorities.compact_rows {
+        (8.0, 20.0)
+    } else {
+        (11.0, 24.0)
+    };
     let status = if device.active { ", current" } else { "" };
     let mut line = row()
         .key(&key)
@@ -296,9 +317,9 @@ fn device_row(
             }
         })
         .w_full()
-        .h(ROW_HEIGHT)
-        .px(11.0)
-        .gap(11.0)
+        .h(device_row_height(picker))
+        .px(spacing)
+        .gap(spacing)
         .center_y()
         .radius(8.0)
         .fill(if selected {
@@ -317,7 +338,7 @@ fn device_row(
             },
         )
         .child(
-            el().size(24.0, 24.0)
+            el().size(rank_size, rank_size)
                 .radius(7.0)
                 .center()
                 .fill(palette.field)
@@ -499,12 +520,12 @@ fn device_section(
         section = section.child(device_row(device, index, rank + 1, picker, palette));
     }
     if !found {
-        section = section.child(el().h(ROW_HEIGHT).px(11.0).center_y().child(label(
-            "No devices",
-            13.0,
-            500.0,
-            palette.secondary,
-        )));
+        section = section.child(
+            el().h(device_row_height(picker))
+                .px(11.0)
+                .center_y()
+                .child(label("No devices", 13.0, 500.0, palette.secondary)),
+        );
     }
     section
 }
@@ -517,8 +538,9 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
         .filter(|device| device.direction == Direction::Output)
         .count();
     let rows = outputs.max(1) + (devices.len() - outputs).max(1);
-    let height =
-        2.0 * HEADING_HEIGHT + SECTION_GAP + rows.min(MAX_VISIBLE_ROWS) as f32 * ROW_HEIGHT;
+    let height = 2.0 * HEADING_HEIGHT
+        + SECTION_GAP
+        + rows.min(MAX_VISIBLE_ROWS) as f32 * device_row_height(picker);
 
     let mut panel = col()
         .key("audio-panel")

@@ -324,6 +324,12 @@ impl Picker {
         tx.focus("settings", tx.by_keys());
     }
 
+    pub fn toggle_compact_rows(&mut self) {
+        let mut priorities = self.priorities.clone();
+        priorities.compact_rows = !priorities.compact_rows;
+        self.save(priorities);
+    }
+
     pub fn toggle_visibility_options(&mut self, tx: &mut Tx) {
         self.visibility_open = !self.visibility_open;
         tx.animated();
