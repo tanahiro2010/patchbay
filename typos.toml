@@ -1,0 +1,37 @@
+[default]
+locale = "en-us"
+
+[default.extend-words]
+artefact = "artefact"
+artefacts = "artefacts"
+authorisation = "authorisation"
+behaviour = "behaviour"
+centre = "centre"
+colour = "colour"
+inpt = "inpt"
+labelled = "labelled"
+licence = "licence"
+licences = "licences"
+normalised = "normalised"
+normalises = "normalises"
+notarisation = "notarisation"
+notarises = "notarises"
+recognises = "recognises"
+serialise = "serialise"
+shal = "shal"
+stabilising = "stabilising"
+stylised = "stylised"
+
+[files]
+ignore-hidden = false
+extend-exclude = [
+  ".git",
+  ".direnv",
+  "target",
+  "result",
+  "dist",
+  "Cargo.lock",
+  "flake.lock",
+  "pnpm-lock.yaml",
+  "packaging/licences",
+]

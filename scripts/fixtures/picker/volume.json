@@ -1,0 +1,6 @@
+{"events": [
+  {"t": 0.10, "type": "drag", "key": "volume-slider-Output", "dx": 46, "dur": 0.20},
+  {"t": 0.50, "type": "key", "name": "ArrowLeft"},
+  {"t": 0.70, "type": "key", "name": "m", "cmd": true},
+  {"t": 0.95, "type": "drag", "key": "volume-slider-Input", "dx": -40, "dur": 0.20}
+]}

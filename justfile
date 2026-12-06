@@ -1,3 +1,6 @@
+set shell := ["nu", "--no-config-file", "-c"]
+set positional-arguments
+
 check_prefix := ".#checks.aarch64-darwin."
 
 default:
@@ -9,17 +12,34 @@ build:
 ci-check:
     nix fmt -- --ci
     nix shell --inputs-from . nixpkgs#actionlint --command actionlint -config-file .github/actionlint.yaml
+    nix shell --inputs-from . nixpkgs#zizmor --command zizmor --offline .github
+    nix shell --inputs-from . nixpkgs#typos --command typos
+    nu --no-config-file scripts/tests/e2e-state.nu
     nix build --no-link {{ check_prefix }}dependency-cache-keys
 
 ci-build:
-    nix build --no-link {{ check_prefix }}clippy {{ check_prefix }}tests {{ check_prefix }}hawk
+    nix build --no-link {{ check_prefix }}clippy {{ check_prefix }}tests {{ check_prefix }}hawk {{ check_prefix }}picker
     nix build .#app
 
-bundle-archive out="target/Device-Switcher.app.tar.gz": build
-    ./scripts/bundle-archive.sh {{ quote(out) }}
+[script("nu", "--no-config-file")]
+bundle-archive out="target/Device-Switcher.app.tar.gz":
+    def main [out: path] { ^nu --no-config-file scripts/bundle-archive.nu $out }
 
-e2e app:
-    ./scripts/e2e.nu {{ quote(app) }}
+[script("nu", "--no-config-file")]
+e2e app="result" *args:
+    def --wrapped main [app: path, ...args: string] { ^nu --no-config-file scripts/e2e.nu run $app ...$args }
+
+[script("nu", "--no-config-file")]
+package-release channel *args:
+    def --wrapped main [channel: string, ...args: string] { ^nu --no-config-file scripts/package-app.nu $channel ...$args }
+
+[script("nu", "--no-config-file")]
+pr-title-check title:
+    def main [title: string] { ^nu --no-config-file scripts/commit-title.nu title $title }
+
+[script("nu", "--no-config-file")]
+ruleset *args:
+    def --wrapped main [...args: string] { ^nu --no-config-file scripts/ruleset.nu ...$args }
 
 hawk:
     nix build --no-link {{ check_prefix }}hawk

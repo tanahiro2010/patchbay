@@ -1,0 +1,4 @@
+rules:
+  self-repository:
+    # Local composite actions come from the explicitly checked-out revision.
+    disable: true

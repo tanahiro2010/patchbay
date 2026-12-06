@@ -1,5 +1,5 @@
 name: E2E
-description: Drive a built Device Switcher.app with agent-desktop and upload accessibility evidence
+description: Drive a built Device Switcher.app with agent-desktop and upload evidence
 inputs:
   artifact:
     description: Name of the artifact holding Device-Switcher.app.tar.gz
@@ -10,7 +10,8 @@ runs:
     - name: Install native E2E tools
       shell: bash
       run: >-
-        nix profile install --inputs-from . llm-agents#agent-desktop nixpkgs#just
+        nix profile install --inputs-from . llm-agents#agent-desktop nixpkgs#just nixpkgs#nushell
+        nixpkgs#ffmpeg nixpkgs#coreutils
         --option extra-substituters https://cache.numtide.com
         --option extra-trusted-public-keys niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
 
@@ -19,11 +20,12 @@ runs:
         name: ${{ inputs.artifact }}
         path: ${{ runner.temp }}/e2e-app
 
-    - shell: bash
-      run: tar -xzf "$RUNNER_TEMP/e2e-app/Device-Switcher.app.tar.gz" -C "$RUNNER_TEMP/e2e-app"
-
-    - shell: bash
-      run: just e2e "$RUNNER_TEMP/e2e-app/Device Switcher.app"
+    - name: Run native scenarios
+      shell: nu {0}
+      run: |
+        let directory = $env.RUNNER_TEMP | path join e2e-app
+        ^tar -xzf ($directory | path join Device-Switcher.app.tar.gz) -C $directory
+        ^just e2e ($directory | path join 'Device Switcher.app') --record
 
     - if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -31,17 +33,21 @@ runs:
         name: e2e
         path: target/e2e
         if-no-files-found: warn
+        overwrite: true
 
     - if: always()
       id: media
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: e2e-media
-        path: target/e2e/*.png
+        path: |
+          target/e2e/*.png
+          target/e2e/*.mp4
         if-no-files-found: warn
+        overwrite: true
 
     - if: always() && steps.media.outputs.artifact-url != ''
-      shell: bash
+      shell: nu {0}
       env:
-        URL: ${{ steps.media.outputs.artifact-url }}
-      run: printf '### E2E screenshots\n\n[Download e2e-media](%s)\n' "$URL" >>"$GITHUB_STEP_SUMMARY"
+        MEDIA_URL: ${{ steps.media.outputs.artifact-url }}
+      run: $"### E2E media\n\n[Download screenshots and recording]\(($env.MEDIA_URL)\)\n" | save --append $env.GITHUB_STEP_SUMMARY

@@ -1,0 +1,8 @@
+{"events": [
+  {"t": 0.10, "type": "key", "name": "t", "cmd": true},
+  {"t": 0.25, "type": "key", "name": ",", "cmd": true},
+  {"t": 0.60, "type": "tap", "key": "visible-devices"},
+  {"t": 0.95, "type": "tap", "key": "visible-device-Output-AirPods Pro"},
+  {"t": 1.55, "type": "tap", "key": "visible-device-Output-AirPods Pro"},
+  {"t": 2.05, "type": "tap", "key": "compact-rows"}
+]}

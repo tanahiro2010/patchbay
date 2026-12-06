@@ -1,0 +1,9 @@
+{"events": [
+  {"t": 0.70, "type": "key", "name": "ArrowDown"},
+  {"t": 0.90, "type": "key", "name": "k", "cmd": true},
+  {"t": 1.10, "type": "key", "name": "j", "cmd": true},
+  {"t": 1.30, "type": "key", "name": "ArrowUp", "cmd": true},
+  {"t": 1.50, "type": "key", "name": "Enter"},
+  {"t": 1.70, "type": "key", "name": ",", "cmd": true},
+  {"t": 1.90, "type": "key", "name": "i", "cmd": true}
+]}

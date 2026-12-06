@@ -3,7 +3,12 @@ name: CI
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -20,7 +25,8 @@ jobs:
       - uses: ./.github/actions/setup-nix-cache
         with:
           cache-scope: check
-      - run: nix profile install --inputs-from . nixpkgs#just
+          save: ${{ github.ref == 'refs/heads/main' }}
+      - run: nix profile install --inputs-from . nixpkgs#just nixpkgs#nushell
       - run: just ci-check
 
   build:
@@ -31,37 +37,31 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-nix-cache
-      - run: nix profile install --inputs-from . nixpkgs#just
+        with:
+          cache-scope: build
+          save: ${{ github.ref == 'refs/heads/main' }}
+      - run: nix profile install --inputs-from . nixpkgs#just nixpkgs#nushell
       - run: just ci-build
 
-      - name: Verify the bundle and report its size
-        run: |
-          test "$(plutil -extract LSUIElement raw result/Contents/Info.plist)" = true
-          test "$(plutil -extract CFBundleDisplayName raw result/Contents/Info.plist)" = "Device Switcher"
-          executable="$(plutil -extract CFBundleExecutable raw result/Contents/Info.plist)"
-          test -x "result/Contents/MacOS/$executable"
-          printf '### App size\n\nExecutable: %s bytes\n' \
-            "$(stat -f %z "result/Contents/MacOS/$executable")" >> "$GITHUB_STEP_SUMMARY"
-
-      - run: just bundle-archive "$RUNNER_TEMP/Device-Switcher.app.tar.gz"
+      - name: Archive the app for E2E
+        shell: nu {0}
+        run: just bundle-archive ($env.RUNNER_TEMP | path join Device-Switcher.app.tar.gz)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Device-Switcher.app
           path: ${{ runner.temp }}/Device-Switcher.app.tar.gz
           if-no-files-found: error
+          overwrite: true
 
-      - name: Create the app ZIP
-        run: |
-          mkdir -p "$RUNNER_TEMP/package"
-          tar -xzf "$RUNNER_TEMP/Device-Switcher.app.tar.gz" -C "$RUNNER_TEMP/package"
-          ditto -c -k --sequesterRsrc --keepParent \
-            "$RUNNER_TEMP/package/Device Switcher.app" \
-            "$RUNNER_TEMP/Device-Switcher-macos-arm64.zip"
+      - name: Verify the app and create the nightly ZIP
+        shell: nu {0}
+        run: nu --no-config-file scripts/ci-bundle.nu result $env.RUNNER_TEMP
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Device-Switcher-macos-arm64
           path: ${{ runner.temp }}/Device-Switcher-macos-arm64.zip
           if-no-files-found: error
+          overwrite: true
 
   e2e:
     needs: build
@@ -74,8 +74,7 @@ jobs:
       - uses: ./.github/actions/setup-nix-cache
         with:
           cache-scope: e2e
+          save: 'false'
       - uses: ./.github/actions/e2e
         with:
           artifact: Device-Switcher.app
-      - name: Exercise Rune fixture scenarios with the packaged binary
-        run: ./scripts/check-picker.sh "$RUNNER_TEMP/e2e-app/Device Switcher.app/Contents/MacOS/device-switcher"
