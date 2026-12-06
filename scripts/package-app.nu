@@ -52,7 +52,8 @@ def main [
         }
         ^/usr/bin/ditto -c -k --sequesterRsrc --keepParent $bundle $zip
         ^nix shell --inputs-from . nixpkgs#python3Packages.dmgbuild --command dmgbuild -s $SETTINGS -D $'app=($bundle)' 'Device Switcher' $dmg
-        ^/usr/bin/codesign --force ...$signing --sign $identity $dmg
+        let timestamp = if $identity == '-' { [] } else { [--timestamp] }
+        ^/usr/bin/codesign --force ...$timestamp --sign $identity $dmg
         ^/usr/bin/codesign --verify --strict $dmg
         if $notarize {
             notarize $dmg
