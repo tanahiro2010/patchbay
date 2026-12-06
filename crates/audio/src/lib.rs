@@ -209,10 +209,12 @@ pub struct ActiveRoute {
     pub direction: Direction,
 }
 
+pub use device_switcher_display::Control;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Controls {
-    pub volume: Option<f32>,
-    pub muted: Option<bool>,
+    pub volume: Control<f32>,
+    pub muted: Control<bool>,
 }
 
 #[derive(Debug)]
@@ -277,9 +279,11 @@ pub fn watch_controls(
     let addresses = [
         available
             .volume
+            .value()
             .map(|_| property_address(PROPERTY_VOLUME_SCALAR, scope)),
         available
             .muted
+            .value()
             .map(|_| property_address(PROPERTY_MUTE, scope)),
     ];
     watch_properties(device.id, addresses.into_iter().flatten(), on_change)
@@ -473,10 +477,7 @@ pub fn active_routes(input: bool, output: bool) -> Result<Vec<ActiveRoute>, Stri
 
 pub fn native_controls(device: &Device) -> Controls {
     if !device_is_current(device) {
-        return Controls {
-            volume: None,
-            muted: None,
-        };
+        return Controls::default();
     }
 
     let volume_address = property_address(PROPERTY_VOLUME_SCALAR, device.direction.scope());
@@ -491,7 +492,10 @@ pub fn native_controls(device: &Device) -> Controls {
         .filter(|_| property_is_settable(device.id, &mute_address).unwrap_or(false))
         .map(|muted| muted != 0);
 
-    Controls { volume, muted }
+    Controls {
+        volume: volume.map_or(Control::Unavailable, Control::Known),
+        muted: muted.map_or(Control::Unavailable, Control::Known),
+    }
 }
 
 pub fn macos_controls_volume(device: &Device) -> bool {
@@ -618,11 +622,14 @@ pub fn external_controls(device: &Device) -> Option<Controls> {
         return None;
     }
     let display = monitor_for_audio(device).ok()?;
-    let controls = Controls {
-        volume: device_switcher_display::volume(&display),
-        muted: device_switcher_display::muted(&display),
+    let volume = device_switcher_display::volume(&display);
+    let muted = device_switcher_display::muted(&display);
+    let muted = if volume.is_available() {
+        Control::available(muted)
+    } else {
+        muted.map_or(Control::Unavailable, Control::Known)
     };
-    (controls.volume.is_some() || controls.muted.is_some()).then_some(controls)
+    (volume.is_available() || muted.is_available()).then_some(Controls { volume, muted })
 }
 
 pub fn monitor_for_audio(device: &Device) -> Result<device_switcher_display::Display, String> {

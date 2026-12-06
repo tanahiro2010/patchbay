@@ -1110,14 +1110,12 @@ fn device_section(
         .child(audio_controls(picker, direction, palette))
 }
 
-fn slider_track(level: f32, muted: bool, palette: &Palette) -> El {
+fn slider_track(level: Option<f32>, muted: bool, palette: &Palette) -> El {
     const TRACK: f32 = 6.0;
     let track_y = (SLIDER_HEIGHT - TRACK) / 2.0;
-    el().role("slider")
+    let track = el()
+        .role("slider")
         .focusable(true)
-        .range_value(f64::from(level), 0.0, 1.0)
-        .range_step(0.05)
-        .a11y_value(format!("{:.0}%", level * 100.0))
         .grow(1.0)
         .h(SLIDER_HEIGHT)
         .child(
@@ -1126,7 +1124,14 @@ fn slider_track(level: f32, muted: bool, palette: &Palette) -> El {
                 .radius(TRACK / 2.0)
                 .fill(palette.well)
                 .a11y_hidden(),
-        )
+        );
+    let Some(level) = level else {
+        return track.a11y_value("Volume unknown");
+    };
+    track
+        .range_value(f64::from(level), 0.0, 1.0)
+        .range_step(0.05)
+        .a11y_value(format!("{:.0}%", level * 100.0))
         .child(
             el().pin(Some(KNOB / 2.0), Some(0.0), Some(KNOB / 2.0), Some(0.0))
                 .a11y_hidden()
@@ -1179,8 +1184,9 @@ fn audio_controls(picker: &Picker, direction: Direction, palette: &Palette) -> E
     let output = direction == Direction::Output;
     let title = direction.label();
     let controls = picker.controls(direction);
-    let muted = controls.muted == Some(true);
-    let show_mute_hint = output && controls.muted.is_some() && picker.show_shortcuts;
+    let mute_state = controls.muted.value();
+    let muted = mute_state == Some(true);
+    let show_mute_hint = output && controls.muted.is_available() && picker.show_shortcuts;
     let mut leading = el()
         .size(28.0, 28.0)
         .radius(6.0)
@@ -1191,30 +1197,33 @@ fn audio_controls(picker: &Picker, direction: Direction, palette: &Palette) -> E
             glyph(
                 audio_glyph(direction, muted),
                 14.0,
-                if controls.muted.is_some() {
+                if controls.muted.is_available() {
                     palette.label
                 } else {
                     palette.tertiary
                 },
             )
         });
-    if controls.muted.is_some() {
+    if controls.muted.is_available() {
         let action = if muted { "Unmute" } else { "Mute" };
         leading = leading
             .key(format!("mute-{title}"))
             .role("button")
             .label(format!("Mute {title}"))
             .help(format!("{action} {title}"))
-            .checked(muted)
             .focusable(true)
             .hover_fill(palette.hover)
             .press_fill(palette.press)
             .on_press(move |picker: &mut Picker| picker.toggle_mute(direction));
+        if let Some(muted) = mute_state {
+            leading = leading.checked(muted);
+        }
         if output {
             leading = leading.help_keys(help_keys("M")).shortcut_hint("⌘M");
         }
     }
-    let line = if let Some(level) = controls.volume {
+    let line = if controls.volume.is_available() {
+        let level = controls.volume.value();
         let control_label = if output {
             "Output volume"
         } else {
@@ -1244,7 +1253,11 @@ fn audio_controls(picker: &Picker, direction: Direction, palette: &Palette) -> E
             })
             .on_drag(move |picker: &mut Picker, drag, tx| {
                 if drag.phase == Phase::Down {
-                    drag.data = picker.controls(direction).volume.unwrap_or(level);
+                    drag.data = picker
+                        .controls(direction)
+                        .volume
+                        .value()
+                        .unwrap_or(f32::NAN);
                 }
                 let value = if drag.cancelled() {
                     drag.data
@@ -1266,15 +1279,17 @@ fn audio_controls(picker: &Picker, direction: Direction, palette: &Palette) -> E
         }
         let readout = if output && picker.show_shortcuts {
             shortcut_hint(VOLUME_KEYS, 11.0, palette)
-        } else if muted {
-            label("Muted", 11.0, 600.0, palette.secondary)
         } else {
-            label(
-                format!("{:.0}%", level * 100.0),
-                11.0,
-                500.0,
-                palette.secondary,
-            )
+            match level {
+                None => label("—", 11.0, 500.0, palette.secondary),
+                Some(_) if muted => label("Muted", 11.0, 600.0, palette.secondary),
+                Some(level) => label(
+                    format!("{:.0}%", level * 100.0),
+                    11.0,
+                    500.0,
+                    palette.secondary,
+                ),
+            }
         };
         slider_row(leading, Some(track), readout)
     } else {
@@ -1352,7 +1367,7 @@ fn display_controls(picker: &Picker, palette: &Palette) -> El {
 fn brightness_row(picker: &Picker, entry: &displays::DisplayLevel, palette: &Palette) -> El {
     let uuid = &entry.display.uuid;
     let level = entry.level;
-    let track = slider_track(level, false, palette)
+    let track = slider_track(Some(level), false, palette)
         .key(format!("brightness-{uuid}"))
         .label(format!("{} brightness", entry.display.name))
         .help(format!("{} brightness", entry.display.name))

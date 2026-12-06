@@ -1,3 +1,5 @@
+use crate::audio::Control;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MediaKey {
     VolumeUp,
@@ -69,6 +71,17 @@ pub struct Gate {
     pub mute: bool,
     pub displays: Vec<u32>,
     pub main_display: u32,
+}
+
+impl Gate {
+    pub fn audio(device: u32, volume: Control<f32>, muted: Control<bool>) -> Self {
+        let volume = volume.is_available().then_some(device);
+        Self {
+            volume,
+            mute: volume.is_some() && muted.is_available(),
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -246,6 +259,37 @@ mod tests {
             ),
             Verdict::Pass
         );
+    }
+
+    #[test]
+    fn unknown_ddc_volume_arms_volume_and_mute() {
+        for mute in [Control::Known(true), Control::Unknown] {
+            let gate = Gate::audio(42, Control::Unknown, mute);
+            for (key, expected) in [
+                (
+                    MediaKey::VolumeUp,
+                    Action::Volume {
+                        device: 42,
+                        up: true,
+                        step: Step::Coarse,
+                    },
+                ),
+                (MediaKey::Mute, Action::ToggleMute { device: 42 }),
+            ] {
+                assert_eq!(
+                    decide(
+                        key,
+                        Phase::Down,
+                        Some(Step::Coarse),
+                        None,
+                        Some(&gate),
+                        false,
+                        &mut Latch::default()
+                    ),
+                    Verdict::Act(expected)
+                );
+            }
+        }
     }
 
     #[test]

@@ -715,6 +715,11 @@ dependencies = [
 [[package]]
 name = "device-switcher-display"
 version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "dispatch"

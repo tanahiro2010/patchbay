@@ -29,6 +29,8 @@ Click the menu bar icon to open the picker beneath it. The **Audio** section gro
 
 The input and output sliders follow the current macOS defaults and show which devices they control. Volume and mute are available when the device provides writable controls. The output slider reflects changes the Mac’s volume keys make through CoreAudio and follows compatible DDC outputs when **Hardware keys control the display** is on. For a monitor with DDC/CI volume and mute, Device Switcher can use those controls directly. Apps with their own device selection can continue to use a different device.
 
+When a monitor does not report its volume, Device Switcher uses the last level it read or set for that display. With no saved level, the slider shows “—” until you set a level. Relative adjustments with the arrow keys or hardware keys start from 0% to avoid a loud first step.
+
 In **Settings**, turn on **Hardware keys control the display**, then choose **Allow in System Settings** and grant Accessibility access to Device Switcher. F10–F12 control mute and volume for a compatible DDC output that macOS cannot control. F1 and F2 adjust the compatible external DDC display under the pointer. macOS handles other outputs and displays, as well as presses with Command, Control or Option alone. Hold Option and Shift together for finer steps. If another app such as BetterDisplay or MonitorControl also handles the hardware keys, turn off its key handling so only one app responds.
 
 Click a row to select it, or drag it up or down to change its priority within its list. A filled device icon and semibold name mark the route in use. Hold ⌘ to reveal shortcut hints in place, or open **Settings → Keyboard Shortcuts** for the reference list.

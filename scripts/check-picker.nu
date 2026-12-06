@@ -458,6 +458,35 @@ def check-picker [picker: list<string>, dir: path] {
     assert equal (a11y-element $volume volume-slider-Output).value '67%'
     assert (state-is $volume 'Mute Output' checked)
 
+    let ddc = (render
+        $picker
+        $dir
+        unknown-ddc-volume
+        --scene
+        unknown-ddc-volume
+        --at
+        0.95
+        --tree-at
+        '0.15,0.45'
+    )
+    let unknown = frame $dir unknown-ddc-volume 0
+    assert (current $unknown $STUDIO)
+    assert equal (element $unknown volume-slider-Output).role slider
+    assert equal (element $unknown mute-Output).role button
+    assert (state-is $unknown 'Mute Output' checked)
+    let unmuted = frame $dir unknown-ddc-volume 1
+    assert (not (state-is $unmuted 'Mute Output' checked))
+    for tree in [$unknown $unmuted] {
+        let slider = a11y-element $tree volume-slider-Output
+        assert equal $slider.value 'Volume unknown'
+        assert equal $slider.range? null
+        assert (text-is $tree '—')
+    }
+    let readout = (a11y-element $ddc volume-slider-Output).value
+    assert ($readout =~ '^[0-9]+%$')
+    assert (text-is $ddc $readout)
+    assert (not (text-is $ddc '—'))
+
     let displays = (render
         $picker
         $dir

@@ -60,6 +60,7 @@ fn main() {
             ("bluetooth", Picker::preview_bluetooth),
             ("graphite", Picker::preview_graphite),
             ("states", Picker::preview_states),
+            ("unknown-ddc-volume", Picker::preview_unknown_ddc_volume),
             ("full", Picker::preview_full),
             ("cmd-held", |picker| {
                 picker.preview_graphite();
@@ -159,6 +160,9 @@ fn main() {
             eprintln!("Could not establish the running Device Switcher instance: {error}");
             std::process::exit(1);
         }
+    }
+    if let Ok(path) = priorities::priorities_path() {
+        device_switcher_display::load_audio_levels(path.with_file_name("ddc-audio.json"));
     }
     let alerts = Arc::new(AtomicU8::new(0));
     let picker = picker.init({

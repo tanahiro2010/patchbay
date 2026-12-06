@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use device_switcher_display::{self as display, Display, DisplayWatcher};
 use rune::AppHandle;
 
-use crate::audio::{self, Device, Direction};
+use crate::audio::{self, Control, Device, Direction};
 use crate::picker::Picker;
 
 use self::access::TrustWatcher;
@@ -25,6 +25,7 @@ const TRUST_DELAY: Duration = Duration::from_millis(250);
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 const MAX_LEVEL_AGE: Duration = Duration::from_secs(5);
 pub const TAP_ERROR: &str = "Couldn't watch the hardware keys";
+pub const INITIAL_VOLUME: f32 = 0.0;
 
 pub struct MediaKeys {
     shared: Arc<Shared>,
@@ -123,7 +124,7 @@ pub enum Outcome {
     Volume {
         device: u32,
         uid: String,
-        volume: f32,
+        volume: Option<f32>,
         muted: Option<bool>,
     },
     Brightness {
@@ -254,15 +255,19 @@ fn stepped(level: f32, steps: Steps) -> f32 {
         .fold(level, |level, (up, step)| next_level(level, up, step))
 }
 
-struct Level {
+fn stepped_volume(volume: Option<f32>, steps: Steps) -> f32 {
+    stepped(volume.unwrap_or(INITIAL_VOLUME), steps)
+}
+
+struct Level<T> {
     display: Display,
-    value: f32,
+    value: T,
     generation: u64,
     read_at: Instant,
 }
 
-impl Level {
-    fn read(display: Display, read: impl FnOnce(&Display) -> Option<f32>) -> Option<Self> {
+impl<T: Copy> Level<T> {
+    fn read(display: Display, read: impl FnOnce(&Display) -> Option<T>) -> Option<Self> {
         let generation = display::write_generation();
         Some(Self {
             value: read(&display)?,
@@ -276,7 +281,7 @@ impl Level {
         self.generation != display::write_generation() || self.read_at.elapsed() >= MAX_LEVEL_AGE
     }
 
-    fn did_write(&mut self, value: f32) {
+    fn did_write(&mut self, value: T) {
         self.value = value;
         self.generation = self.generation.wrapping_add(1);
     }
@@ -284,8 +289,8 @@ impl Level {
 
 struct Route {
     device: Device,
-    level: Level,
-    muted: Option<bool>,
+    level: Level<Option<f32>>,
+    muted: Control<bool>,
 }
 
 struct Worker {
@@ -294,7 +299,7 @@ struct Worker {
     wanted: bool,
     tap: Option<Tap>,
     route: Option<Route>,
-    displays: HashMap<u32, Level>,
+    displays: HashMap<u32, Level<f32>>,
     watch_displays: bool,
     refresh_at: Option<Instant>,
     trust_at: Option<Instant>,
@@ -434,13 +439,15 @@ impl Worker {
             })
             .collect();
         let gate = Gate {
-            volume: self.route.as_ref().map(|route| route.device.id),
-            mute: self
-                .route
-                .as_ref()
-                .is_some_and(|route| route.muted.is_some()),
             displays: self.displays.keys().copied().collect(),
             main_display: display::main_display_id(),
+            ..self.route.as_ref().map_or_else(Gate::default, |route| {
+                Gate::audio(
+                    route.device.id,
+                    Control::available(route.level.value),
+                    route.muted,
+                )
+            })
         };
         if let Ok(mut state) = self.shared.gate.write()
             && self.shared.revision.load(Ordering::Acquire) == revision
@@ -517,34 +524,32 @@ impl Worker {
             return Ok(());
         }
         if route.level.stale() {
-            route.level = Level::read(route.level.display.clone(), display::volume)
-                .ok_or_else(|| "Could not read the display volume".to_owned())?;
-            if route.muted.is_some() {
-                route.muted = Some(
-                    display::muted(&route.level.display)
-                        .ok_or_else(|| "Could not read the display mute state".to_owned())?,
-                );
+            route.level = read_volume(route.level.display.clone())
+                .ok_or_else(|| "Display volume control is unavailable".to_owned())?;
+            if route.muted.is_available() {
+                route.muted = Control::available(display::muted(&route.level.display));
             }
         }
         if self.revision() != Some(revision) {
             return Ok(());
         }
-        let muted_after = route.muted.map(|muted| steps.muted_after(muted));
+        let muted_after = route
+            .muted
+            .is_available()
+            .then(|| steps.muted_after(route.muted.value().unwrap_or(false)));
         let mut changed = false;
-        if !steps.volume.is_empty() {
-            if route.muted == Some(true) {
-                route.set_muted(false)?;
-                changed = true;
-            }
-            let value = stepped(route.level.value, steps.volume);
-            if value != route.level.value && self.revision() == Some(revision) {
+        let has_volume_steps = !steps.volume.is_empty();
+        if has_volume_steps {
+            let value = stepped_volume(route.level.value, steps.volume);
+            if Some(value) != route.level.value && self.revision() == Some(revision) {
                 display::set_volume(&route.level.display, value)?;
-                route.level.did_write(value);
+                route.level.did_write(Some(value));
                 changed = true;
             }
         }
         if let Some(muted) = muted_after
-            && route.muted != Some(muted)
+            && (route.muted == Control::Known(!muted)
+                || steps.toggle_mute && (has_volume_steps || route.muted == Control::Unknown))
             && self.revision() == Some(revision)
         {
             route.set_muted(muted)?;
@@ -555,7 +560,7 @@ impl Worker {
                 device: route.device.id,
                 uid: route.device.uid.clone(),
                 volume: route.level.value,
-                muted: route.muted,
+                muted: route.muted.value(),
             });
         }
         Ok(())
@@ -564,7 +569,7 @@ impl Worker {
     fn apply_brightness(
         &self,
         revision: u64,
-        level: &mut Level,
+        level: &mut Level<f32>,
         steps: Steps,
     ) -> Result<(), String> {
         if self.revision() != Some(revision) {
@@ -613,10 +618,17 @@ impl Worker {
 impl Route {
     fn set_muted(&mut self, muted: bool) -> Result<(), String> {
         display::set_muted(&self.level.display, muted)?;
-        self.muted = Some(muted);
+        self.muted = Control::Known(muted);
         self.level.did_write(self.level.value);
         Ok(())
     }
+}
+
+fn read_volume(display: Display) -> Option<Level<Option<f32>>> {
+    Level::read(display, |display| {
+        let volume = display::volume(display);
+        volume.is_available().then_some(volume.value())
+    })
 }
 
 fn active_route() -> Option<Route> {
@@ -627,10 +639,12 @@ fn active_route() -> Option<Route> {
     if audio::macos_controls_volume(&device) {
         return None;
     }
-    let level = Level::read(audio::monitor_for_audio(&device).ok()?, display::volume)?;
-    let muted = (!audio::macos_controls_mute(&device))
-        .then(|| display::muted(&level.display))
-        .flatten();
+    let level = read_volume(audio::monitor_for_audio(&device).ok()?)?;
+    let muted = if audio::macos_controls_mute(&device) {
+        Control::Unavailable
+    } else {
+        Control::available(display::muted(&level.display))
+    };
     Some(Route {
         device,
         level,
@@ -641,6 +655,14 @@ fn active_route() -> Option<Route> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volume_steps_start_at_zero_when_the_level_is_unknown() {
+        assert_eq!(stepped_volume(None, vec![(false, Step::Coarse)]), 0.0);
+        assert_eq!(stepped_volume(None, vec![(true, Step::Coarse)]), 1.0 / 16.0);
+        assert_eq!(stepped_volume(None, vec![(true, Step::Fine)]), 1.0 / 64.0);
+        assert_eq!(stepped_volume(Some(0.2), vec![(true, Step::Coarse)]), 0.25);
+    }
 
     #[test]
     fn volume_repeats_fold_to_one_value_per_device() {

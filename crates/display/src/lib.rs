@@ -5,11 +5,46 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 pub mod modes;
+mod remembered_audio;
+
+use remembered_audio::RememberedAudio;
 
 const BUILTIN_PREFIX: &str = "builtin:";
 static DDC_COMMAND: Mutex<()> = Mutex::new(());
 static MAXIMA: LazyLock<Mutex<Maxima>> = LazyLock::new(|| Mutex::new(Maxima::default()));
+static AUDIO_LEVELS: LazyLock<Mutex<RememberedAudio>> = LazyLock::new(Mutex::default);
 static WRITE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Control<T> {
+    #[default]
+    Unavailable,
+    Unknown,
+    Known(T),
+}
+
+impl<T> Control<T> {
+    pub fn available(value: Option<T>) -> Self {
+        value.map_or(Self::Unknown, Self::Known)
+    }
+
+    pub fn is_available(&self) -> bool {
+        !matches!(self, Self::Unavailable)
+    }
+
+    pub fn value(self) -> Option<T> {
+        match self {
+            Self::Known(value) => Some(value),
+            Self::Unknown | Self::Unavailable => None,
+        }
+    }
+}
+
+pub fn load_audio_levels(path: PathBuf) {
+    if let Ok(mut levels) = AUDIO_LEVELS.lock() {
+        *levels = RememberedAudio::load(path);
+    }
+}
 
 #[derive(Default)]
 struct Maxima(HashMap<(String, &'static str), i32>);
@@ -37,7 +72,7 @@ pub fn write_generation() -> u64 {
     WRITE_GENERATION.load(Ordering::Acquire)
 }
 
-fn record_write(result: Result<(), String>) -> Result<(), String> {
+fn record_write<T>(result: Result<T, String>) -> Result<T, String> {
     if result.is_ok() {
         WRITE_GENERATION.fetch_add(1, Ordering::Release);
     }
@@ -202,36 +237,46 @@ pub fn set_brightness(display: &Display, value: f32) -> Result<(), String> {
         }
         return record_write(set_builtin_brightness(id, value));
     }
-    set_level(display, "luminance", value)
+    set_level(display, "luminance", value).map(|_| ())
 }
 
-pub fn volume(display: &Display) -> Option<f32> {
-    if builtin_id(display).is_some() {
-        return None;
-    }
-    control_level(display, "volume")
+pub fn volume(display: &Display) -> Control<f32> {
+    let Ok(mut levels) = AUDIO_LEVELS.lock() else {
+        return Control::Unavailable;
+    };
+    let Ok(mut maxima) = MAXIMA.lock() else {
+        return Control::Unavailable;
+    };
+    read_volume(display, &mut maxima, &mut levels, run)
 }
 
 pub fn set_volume(display: &Display, value: f32) -> Result<(), String> {
     if builtin_id(display).is_some() {
         return Err("The built-in display does not support audio volume".to_owned());
     }
-    set_level(display, "volume", value)
+    let mut levels = AUDIO_LEVELS.lock().map_err(|_| unavailable())?;
+    let value = set_level(display, "volume", value)?;
+    levels.level(&display.uuid, Some(value), |levels| &mut levels.volume);
+    Ok(())
 }
 
 pub fn muted(display: &Display) -> Option<bool> {
     if builtin_id(display).is_some() {
         return None;
     }
+    let mut levels = AUDIO_LEVELS.lock().ok()?;
     let display = resolve_display(display).ok()?;
-    let value = run(&["display", &display.uuid, "get", "mute"]).ok()?;
-    parse_mute(&value)
+    let value = run(&["display", &display.uuid, "get", "mute"])
+        .ok()
+        .and_then(|output| parse_mute(&output));
+    levels.level(&display.uuid, value, |levels| &mut levels.muted)
 }
 
 pub fn set_muted(display: &Display, muted: bool) -> Result<(), String> {
     if builtin_id(display).is_some() {
         return Err("The built-in display does not support audio mute".to_owned());
     }
+    let mut levels = AUDIO_LEVELS.lock().map_err(|_| unavailable())?;
     let display = resolve_display(display)?;
     record_write(
         run(&[
@@ -242,7 +287,38 @@ pub fn set_muted(display: &Display, muted: bool) -> Result<(), String> {
             if muted { "on" } else { "off" },
         ])
         .map(|_| ()),
-    )
+    )?;
+    levels.level(&display.uuid, Some(muted), |levels| &mut levels.muted);
+    Ok(())
+}
+
+fn read_volume(
+    display: &Display,
+    maxima: &mut Maxima,
+    levels: &mut RememberedAudio,
+    command: impl Fn(&[&str]) -> Result<String, String>,
+) -> Control<f32> {
+    if !is_uuid(&display.uuid) {
+        return Control::Unavailable;
+    }
+    maxima
+        .with_level(display, "volume", |maximum| {
+            let current = command(&["display", &display.uuid, "get", "volume"]);
+            if current.is_err() {
+                *maximum = None;
+            }
+            let maximum = control_maximum(display, "volume", maximum, command)?;
+            let value = current
+                .ok()
+                .and_then(|output| parse_integer(&output))
+                .and_then(|current| normalize(current, maximum));
+            Ok(Control::available(levels.level(
+                &display.uuid,
+                value,
+                |levels| &mut levels.volume,
+            )))
+        })
+        .unwrap_or_default()
 }
 
 fn control_level(display: &Display, control: &'static str) -> Option<f32> {
@@ -255,45 +331,48 @@ fn control_level(display: &Display, control: &'static str) -> Option<f32> {
         .with_level(display, control, |maximum| {
             let current = run(&["display", &display.uuid, "get", control])
                 .and_then(|output| parse_integer(&output).ok_or_else(|| invalid_number(control)))?;
-            normalize(current, control_maximum(display, control, maximum)?)
+            normalize(current, control_maximum(display, control, maximum, run)?)
                 .ok_or_else(|| invalid_number(control))
         })
         .ok()
 }
 
-fn set_level(display: &Display, control: &'static str, value: f32) -> Result<(), String> {
+fn set_level(display: &Display, control: &'static str, value: f32) -> Result<f32, String> {
     if !value.is_finite() || !(0.0..=1.0).contains(&value) {
         return Err("Display level must be between 0 and 1".to_owned());
     }
     MAXIMA
         .lock()
-        .map_err(|_| "Display control is unavailable".to_owned())?
+        .map_err(|_| unavailable())?
         .with_level(display, control, |maximum| {
             let display = resolve_display(display)?;
-            let maximum = control_maximum(&display, control, maximum)?;
-            let raw_value = (value * maximum as f32).round() as i32;
-            record_write(
-                run(&[
-                    "display",
-                    &display.uuid,
-                    "set",
-                    control,
-                    &raw_value.to_string(),
-                ])
-                .map(|_| ()),
-            )
+            record_write(write_level(&display, control, maximum, value, run))
         })
+}
+
+fn write_level(
+    display: &Display,
+    control: &str,
+    cached: &mut Option<i32>,
+    value: f32,
+    command: impl Fn(&[&str]) -> Result<String, String>,
+) -> Result<f32, String> {
+    let maximum = control_maximum(display, control, cached, &command)?;
+    let raw = (value * maximum as f32).round() as i32;
+    command(&["display", &display.uuid, "set", control, &raw.to_string()])?;
+    Ok(raw as f32 / maximum as f32)
 }
 
 fn control_maximum(
     display: &Display,
     control: &str,
     cached: &mut Option<i32>,
+    command: impl FnOnce(&[&str]) -> Result<String, String>,
 ) -> Result<i32, String> {
     if let Some(maximum) = *cached {
         return Ok(maximum);
     }
-    let maximum = run(&["display", &display.uuid, "max", control])
+    let maximum = command(&["display", &display.uuid, "max", control])
         .and_then(|output| parse_integer(&output).ok_or_else(|| invalid_number(control)))?;
     if maximum <= 0 {
         return Err(format!("Display returned an invalid maximum for {control}"));
@@ -445,12 +524,14 @@ fn invalid_number(control: &str) -> String {
     format!("Display returned an invalid value for {control}")
 }
 
+fn unavailable() -> String {
+    "Display control is unavailable".to_owned()
+}
+
 fn run(args: &[&str]) -> Result<String, String> {
     let executable =
         executable().ok_or_else(|| "The packaged m1ddc helper is unavailable".to_owned())?;
-    let _guard = DDC_COMMAND
-        .lock()
-        .map_err(|_| "Display control is unavailable".to_owned())?;
+    let _guard = DDC_COMMAND.lock().map_err(|_| unavailable())?;
     let output = Command::new(executable)
         .args(args)
         .stdin(Stdio::null())
@@ -1324,6 +1405,59 @@ mod tests {
                 Ok(())
             })
             .unwrap();
+    }
+
+    #[test]
+    fn volume_with_a_valid_maximum_can_be_written_before_it_can_be_read() {
+        let display = Display {
+            uuid: DELL_UUID.into(),
+            name: "Dell".into(),
+        };
+        let mut maxima = Maxima::default();
+        let mut levels = RememberedAudio::default();
+        let current = std::cell::Cell::new("-128");
+        let command = |args: &[&str]| -> Result<String, String> {
+            assert_eq!(&args[..2], &["display", DELL_UUID]);
+            match &args[2..] {
+                ["get", "volume"] => Ok(current.get().into()),
+                ["max", "volume"] => Ok("100".into()),
+                ["set", "volume", "20"] => {
+                    current.set("20");
+                    Ok(String::new())
+                }
+                _ => panic!("Unexpected DDC command: {args:?}"),
+            }
+        };
+        assert_eq!(
+            read_volume(&display, &mut maxima, &mut levels, command),
+            Control::Unknown
+        );
+        let written = maxima
+            .with_level(&display, "volume", |maximum| {
+                assert_eq!(*maximum, Some(100));
+                write_level(&display, "volume", maximum, 0.2, command)
+            })
+            .unwrap();
+        assert_eq!(written, 0.2);
+        assert_eq!(
+            read_volume(&display, &mut maxima, &mut levels, command),
+            Control::Known(0.2)
+        );
+        for unreported in ["-128", "invalid", "101"] {
+            current.set(unreported);
+            assert_eq!(
+                read_volume(&display, &mut maxima, &mut levels, command),
+                Control::Known(0.2)
+            );
+        }
+        assert_eq!(
+            read_volume(&display, &mut maxima, &mut levels, |args| match args[2] {
+                "get" => Err("Could not get volume".into()),
+                "max" => Ok("-1".into()),
+                _ => unreachable!(),
+            }),
+            Control::Unavailable
+        );
     }
 
     #[test]

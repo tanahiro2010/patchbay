@@ -1,0 +1,4 @@
+{"events": [
+  {"t": 0.30, "type": "tap", "key": "mute-Output"},
+  {"t": 0.55, "type": "drag", "key": "volume-slider-Output", "dx": 46, "dur": 0.20}
+]}
