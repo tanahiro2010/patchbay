@@ -104,13 +104,9 @@ impl DisplayPanel {
             loop {
                 if refresh {
                     let devices = display::displays();
-                    let screens = display::screens()
+                    let screens = display::screens(&devices)
                         .into_iter()
-                        .map(|mut screen| {
-                            if let Some(device) = devices.iter().find(|device| screen.owns(device))
-                            {
-                                screen.name.clone_from(&device.name);
-                            }
+                        .map(|screen| {
                             let modes = display::screen_modes(screen.id).unwrap_or_default();
                             (screen, modes)
                         })

@@ -65,11 +65,34 @@ impl Screen {
     }
 }
 
-pub fn screens() -> Vec<Screen> {
+pub fn screens(_displays: &[Display]) -> Vec<Screen> {
     #[cfg(target_os = "macos")]
-    return builtin::screens();
+    return builtin::screens(_displays);
     #[cfg(not(target_os = "macos"))]
     return Vec::new();
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn disambiguate_screen_names(screens: &mut [Screen]) {
+    screens.sort_unstable_by(|a, b| (&a.uuid, a.id).cmp(&(&b.uuid, b.id)));
+
+    let mut used = screens
+        .iter()
+        .map(|screen| screen.name.clone())
+        .collect::<HashSet<_>>();
+    let mut seen = HashSet::new();
+    for screen in screens {
+        if seen.insert(screen.name.clone()) {
+            continue;
+        }
+        for suffix in 2.. {
+            let name = format!("{} {suffix}", screen.name);
+            if used.insert(name.clone()) {
+                screen.name = name;
+                break;
+            }
+        }
+    }
 }
 
 pub fn screen_modes(_id: u32) -> Result<modes::ModeList, String> {
@@ -463,7 +486,7 @@ mod builtin {
     use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
     use super::modes::{self, ModeInfo, ModeList, ModeTarget, Resolution};
-    use super::{Screen, cg_error};
+    use super::{Display, Screen, cg_error, disambiguate_screen_names};
 
     type DisplayId = u32;
     type CGDisplayModeRef = *const c_void;
@@ -793,7 +816,7 @@ mod builtin {
         unsafe { CGMainDisplayID() }
     }
 
-    pub(super) fn screens() -> Vec<Screen> {
+    pub(super) fn screens(displays: &[Display]) -> Vec<Screen> {
         let main = main_display_id();
         let mut screens = online_display_ids()
             .into_iter()
@@ -802,14 +825,20 @@ mod builtin {
                     && (CGDisplayIsInMirrorSet(*id) == 0 || CGDisplayMirrorsDisplay(*id) == 0)
             })
             .filter_map(|id| {
-                Some(Screen {
+                let mut screen = Screen {
                     id,
                     uuid: display_uuid(id)?,
-                    name: display_name(id),
+                    name: String::new(),
                     builtin: unsafe { CGDisplayIsBuiltin(id) != 0 },
-                })
+                };
+                screen.name = displays
+                    .iter()
+                    .find(|display| screen.owns(display))
+                    .map_or_else(|| display_name(id), |display| display.name.clone());
+                Some(screen)
             })
             .collect::<Vec<_>>();
+        disambiguate_screen_names(&mut screens);
         screens.sort_by(|a, b| {
             (!a.builtin, a.id != main, &a.name).cmp(&(!b.builtin, b.id != main, &b.name))
         });
@@ -1184,6 +1213,38 @@ mod tests {
             uuid: "builtin:40".to_owned(),
             name: String::new()
         }));
+    }
+
+    #[test]
+    fn disambiguates_screen_names_by_uuid_without_reusing_existing_names() {
+        let mut screens = [
+            (11, "C", "Display 2"),
+            (12, "B", "Display"),
+            (13, "A", "Display"),
+            (14, "D", "Display"),
+        ]
+        .map(|(id, uuid, name)| Screen {
+            id,
+            uuid: uuid.to_owned(),
+            name: name.to_owned(),
+            builtin: false,
+        });
+
+        let mut reversed = screens.clone();
+        reversed.reverse();
+        disambiguate_screen_names(&mut screens);
+        disambiguate_screen_names(&mut reversed);
+
+        assert_eq!(screens, reversed);
+        assert_eq!(
+            screens.map(|screen| (screen.id, screen.name)),
+            [
+                (13, "Display".to_owned()),
+                (12, "Display 3".to_owned()),
+                (11, "Display 2".to_owned()),
+                (14, "Display 4".to_owned()),
+            ]
+        );
     }
 
     #[test]
