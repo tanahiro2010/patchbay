@@ -1,4 +1,5 @@
-#!/usr/bin/env nu
+#!/usr/bin/env nix
+#! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
 
 const BUNDLE_ID = 'com.ryoppippi.audio-switcher'
 
@@ -30,14 +31,13 @@ def main [app: path, --out: path = 'target/e2e', --expected-bundle-id: string = 
         }
     }
 
-    ^open -gj -b com.apple.systemevents | ignore
     let permissions = ad $out permissions permissions
     if not $permissions.ok {
         error make {msg: 'Could not inspect macOS accessibility permissions'}
     }
     let denied = $permissions.data
     | transpose permission grant
-    | where permission in [accessibility automation screen_recording] and grant.state != granted
+    | where permission in [accessibility screen_recording] and grant.state != granted
     if ($denied | is-not-empty) {
         error make {
             msg: $'Native E2E permissions are not granted: ($denied.permission | str join ", ")'
@@ -202,13 +202,13 @@ def main [app: path, --out: path = 'target/e2e', --expected-bundle-id: string = 
         null
     } catch {|error| $error }
 
-    let quit = (^osascript -e $'tell application id "($bundle_id)" to quit' | complete)
+    let quit = ad $out close-app close-app $bundle_id
     let stopped = wait-stopped $executable
     if $failure != null {
         error make $failure
     }
-    if $quit.exit_code != 0 {
-        error make {msg: $'Could not close the E2E app: ($quit.stderr)'}
+    if not $quit.ok {
+        error make {msg: $'Could not close the E2E app: ($quit.error? | to json --raw)'}
     }
     if not $stopped {
         error make {msg: 'Device Switcher did not exit after the E2E run'}
@@ -246,9 +246,26 @@ def --wrapped poll [
 
 def evidence [out: path, name: string, bundle_id: string] {
     ad $out $'($name)-accessibility' snapshot --app $bundle_id | ignore
-    let screenshot = ^screencapture -x ($out | path join $'($name).png') | complete
-    if $screenshot.exit_code != 0 {
-        error make {msg: $'Could not capture ($name): ($screenshot.stderr)'}
+    let windows = ad $out $'($name)-windows' list-windows --app $bundle_id
+    if not $windows.ok {
+        error make {msg: $'Could not list windows for ($name)'}
+    }
+    let window = $windows.data | where title == 'Device Switcher' | first
+    let path = $out | path join $'($name).png'
+    let screenshot = (ad
+        $out
+        $'($name)-screenshot'
+        screenshot
+        --app
+        $bundle_id
+        --window-id
+        $window.id
+        $path
+    )
+    if not $screenshot.ok {
+        error make {
+            msg: $'Could not capture ($name): ($screenshot.error? | to json --raw)'
+        }
     }
 }
 

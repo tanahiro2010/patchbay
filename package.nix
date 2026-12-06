@@ -44,6 +44,7 @@ let
     // {
       inherit (artifacts) cargoArtifacts;
       cargoExtraArgs = "--locked --package device-switcher";
+      env.NIX_LDFLAGS = "-dead_strip_dylibs";
       passthru = artifacts // {
         inherit commonArgs;
       };
@@ -66,6 +67,15 @@ stdenvNoCC.mkDerivation {
     substitute ${./packaging/Info.plist} "$out/Contents/Info.plist" \
       --subst-var-by version "${version}"
     runHook postInstall
+  '';
+
+  postFixup = ''
+    executable="$out/Contents/MacOS/device-switcher"
+    if /usr/bin/otool -L "$executable" | tail -n +2 | grep -F /nix/store/; then
+      exit 1
+    fi
+    /usr/bin/codesign --force --sign - "$out"
+    /usr/bin/codesign --verify --strict "$out"
   '';
 
   passthru = { inherit binary; };

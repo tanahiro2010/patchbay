@@ -78,6 +78,4 @@ jobs:
         with:
           artifact: Device-Switcher.app
       - name: Exercise Rune fixture scenarios with the packaged binary
-        run: |
-          nix profile install --inputs-from . nixpkgs#jq
-          bash scripts/check-picker.sh "$RUNNER_TEMP/e2e-app/Device Switcher.app/Contents/MacOS/device-switcher"
+        run: ./scripts/check-picker.sh "$RUNNER_TEMP/e2e-app/Device Switcher.app/Contents/MacOS/device-switcher"

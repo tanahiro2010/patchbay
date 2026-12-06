@@ -16,16 +16,10 @@ ci-build:
     nix build .#app
 
 bundle-archive out="target/Device-Switcher.app.tar.gz": build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    scratch="$(mktemp -d)"
-    trap 'rm -rf "$scratch"' EXIT
-    mkdir -p "$(dirname {{ quote(out) }})"
-    cp -RL "$(realpath result)" "$scratch/Device Switcher.app"
-    tar -czf {{ quote(out) }} -C "$scratch" "Device Switcher.app"
+    ./scripts/bundle-archive.sh {{ quote(out) }}
 
 e2e app:
-    nu --no-config-file scripts/e2e.nu {{ quote(app) }}
+    ./scripts/e2e.nu {{ quote(app) }}
 
 hawk:
     nix build --no-link {{ check_prefix }}hawk
