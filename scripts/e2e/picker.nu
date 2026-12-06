@@ -14,7 +14,7 @@ export def audio [context: record] {
     }
 
     click $context airpods-stereo switch 'Stereo HFP'
-    poll $out stereo-enabled {|reply| has-text $reply 'Checking AirPods…' } find --app $app --text 'Checking AirPods…' --exact --first | ignore
+    poll $out stereo-enabled {|reply| has-match $reply } find --app $app --role switch --name 'Stereo HFP' --exact --state checked --first | ignore
     evidence $context airpods-controls
 
     click $context select-speakers button 'MacBook Pro Speakers Output'
@@ -26,7 +26,7 @@ export def audio [context: record] {
 export def settings [context: record] {
     click $context open-settings button Settings
     poll $context.out automatic-switch-option {|reply| has-match $reply } find --app $context.bundle_id --role switch --name 'Auto-switch by priority' --exact --first | ignore
-    poll $context.out version-label {|reply| has-text $reply $context.version_label } find --app $context.bundle_id --text $context.version_label --exact --first | ignore
+    poll $context.out version-label {|reply| has-text $reply $context.version_label } find --app $context.bundle_id --role statictext --name $context.version_label --exact --first | ignore
     evidence $context settings-version
 }
 
