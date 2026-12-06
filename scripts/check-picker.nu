@@ -497,7 +497,14 @@ def check-picker [picker: list<string>, dir: path] {
     assert equal (element $focused $'visible-($MIC)').rect.0 $input_rect.0
     let airpods_rect = (element $focused $airpods_output).rect
     assert equal $airpods_rect.0 $output_rect.0
-    assert (not (has-key $focused 'visible-device-Input-AirPods Pro'))
+    let airpods_row = element $focused 'visibility-device-AirPods Pro'
+    let airpods_switches = (
+        $focused.elements
+        | where {|item| $item.path | str starts-with $'($airpods_row.path)/' }
+        | where {|item| ($item.key? | default '') | str starts-with 'visible-' }
+        | get key
+    )
+    assert equal $airpods_switches [$airpods_output]
 
     assert (element $focused $sony_output).focused
     assert (has-key $focused $SONY_OUTPUT)
