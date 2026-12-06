@@ -150,8 +150,8 @@ def secondary-click [
     let ref = target $context $'($step)-target' $role $name
     let reply = ad $context.out $'($step)-bounds' get $ref --property bounds
     let data = $reply.data?
-    let bounds = [$data?.bounds? $data?.value? $data] | compact | where {|candidate|
-        ($candidate | describe | str starts-with record) and ([x y width height] | all {|field| $field in ($candidate | columns) })
+    let bounds = [$data.bounds? $data.value? $data] | compact | where {|candidate|
+        ($candidate | describe | str starts-with record) and (['x' 'y' 'width' 'height'] | all {|field| $field in ($candidate | columns) })
     } | get --optional 0
     if not $reply.ok or $bounds == null {
         error make {msg: $'Could not read bounds for ($step): ($reply | to json --raw)'}
