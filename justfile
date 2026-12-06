@@ -17,6 +17,7 @@ ci-check:
     nix shell --inputs-from . nixpkgs#zizmor --command zizmor --offline .github
     nix shell --inputs-from . nixpkgs#typos --command typos
     nu --no-config-file scripts/tests/e2e-state.nu
+    nu --no-config-file scripts/tests/parse.nu
     nix build --no-link {{ check_prefix }}dependency-cache-keys
 
 ci-build:
