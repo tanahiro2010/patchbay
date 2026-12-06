@@ -307,6 +307,7 @@ def check-redesign [picker: list<string>, dir: path] {
         controls-Output
         volume-slider-Output
         brightness-studio
+        resolution-studio
         settings
         audio-panel
     ] {
@@ -472,11 +473,50 @@ def check-picker [picker: list<string>, dir: path] {
     )
     let brightness = frame $dir displays 0
     assert equal (element $brightness brightness-studio).role slider
+    assert equal (element $brightness resolution-studio).role button
+    assert equal (a11y-element $brightness resolution-studio).value '3072 × 1280, 120 Hz'
+    assert (text-is $brightness '3072 × 1280 — Default')
+    assert (has-key $brightness resolution-desk)
     assert (text-is $brightness '69%')
     assert (text-is $brightness '31%')
     assert (not (has-key $brightness audio-devices))
     assert (has-key $displays audio-devices)
     assert (not (has-key $displays brightness-studio))
+    assert (not (has-key $displays resolution-studio))
+
+    let resolution = (render
+        $picker
+        $dir
+        display-resolution
+        --scene
+        displays
+        --size
+        360x800
+        --at
+        1.35
+        --tree-at
+        '0.25,0.60,1.00'
+    )
+    let menu = frame $dir display-resolution 0
+    for id in [
+        3072x1280@6144x2560
+        3360x1400@6720x2800
+        3840x1600@7680x3200
+        6144x2560@6144x2560
+    ] {
+        assert (has-menu-item $menu $id)
+    }
+    for id in [1920x1080@3840x2160 1920x1080@1920x1080 640x360@1280x720] {
+        assert (not (has-menu-item $menu $id))
+    }
+    assert equal $menu.popupMenu.selected '3072x1280@6144x2560'
+    let picked = frame $dir display-resolution 1
+    assert equal (a11y-element $picked resolution-studio).value '3360 × 1400, 120 Hz'
+    assert equal $picked.popupMenu? null
+    assert equal (frame $dir display-resolution 2).popupMenu.selected '3360x1400@6720x2800'
+    assert equal (a11y-element $resolution resolution-studio).value '3360 × 1400, 120 Hz'
+    assert equal $resolution.popupMenu? null
+
     let display_keys = (render
         $picker
         $dir

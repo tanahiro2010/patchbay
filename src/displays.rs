@@ -2,12 +2,15 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Duration;
 
-use device_switcher_display::{self as display, Display};
+use device_switcher_display::modes::fixtures::{FIXTURE_DESK, FIXTURE_ULTRAWIDE};
+use device_switcher_display::modes::{ModeList, ModeTarget, Resolution, mode_list};
+use device_switcher_display::{self as display, Display, Screen};
 use rune::AppHandle;
 
 use crate::picker::Picker;
 
 pub const HEADER: &str = "displays-header";
+pub const RESOLUTION_PREFIX: &str = "resolution-";
 
 pub struct DisplayLevel {
     pub display: Display,
@@ -17,15 +20,34 @@ pub struct DisplayLevel {
     requested: Option<f32>,
 }
 
+#[derive(PartialEq, Eq)]
+pub struct ScreenEntry {
+    pub screen: Screen,
+    pub modes: ModeList,
+    pub pending: Option<Resolution>,
+}
+
+enum Write {
+    Brightness(Display, f32),
+    Mode {
+        id: u32,
+        uuid: String,
+        name: String,
+        resolution: Resolution,
+    },
+}
+
 #[derive(Default)]
 pub struct DisplayPanel {
     pub expanded: bool,
     pub ready: bool,
     pub levels: Vec<DisplayLevel>,
+    pub screens: Vec<ScreenEntry>,
     pub issue: Option<String>,
+    pub applying: bool,
     selected: Option<String>,
     session: u64,
-    sender: Option<Sender<(Display, f32)>>,
+    sender: Option<Sender<Write>>,
 }
 
 impl DisplayPanel {
@@ -48,6 +70,28 @@ impl DisplayPanel {
                 requested: None,
             })
             .collect(),
+            screens: [
+                (
+                    1001,
+                    "studio",
+                    "Editing Monitor",
+                    &FIXTURE_ULTRAWIDE[..],
+                    120,
+                ),
+                (1002, "desk", "Desk Monitor", &FIXTURE_DESK[..], 109),
+            ]
+            .into_iter()
+            .map(|(id, uuid, name, modes, current)| ScreenEntry {
+                screen: Screen {
+                    id,
+                    uuid: uuid.to_owned(),
+                    name: name.to_owned(),
+                    builtin: false,
+                },
+                modes: mode_list(modes, modes.iter().find(|mode| mode.id == current)),
+                pending: None,
+            })
+            .collect(),
             ..Self::default()
         }
     }
@@ -60,13 +104,25 @@ impl DisplayPanel {
         self.ready = false;
         self.session += 1;
         let session = self.session;
-        let (sender, receiver) = mpsc::channel::<(Display, f32)>();
+        let (sender, receiver) = mpsc::channel();
         self.sender = Some(sender);
         thread::spawn(move || {
             let mut refresh = true;
             loop {
                 if refresh {
-                    let levels = display::displays()
+                    let devices = display::displays();
+                    let screens = display::screens()
+                        .into_iter()
+                        .map(|mut screen| {
+                            if let Some(device) = devices.iter().find(|device| screen.owns(device))
+                            {
+                                screen.name.clone_from(&device.name);
+                            }
+                            let modes = display::screen_modes(screen.id).unwrap_or_default();
+                            (screen, modes)
+                        })
+                        .collect();
+                    let levels = devices
                         .into_iter()
                         .filter_map(|device| {
                             display::brightness(&device).map(|level| (device, level))
@@ -74,13 +130,14 @@ impl DisplayPanel {
                         .collect();
                     handle.update_if(move |picker, _| {
                         let panel = &mut picker.displays;
-                        panel.session == session && panel.refresh(levels)
+                        panel.session == session
+                            && (panel.refresh(levels) | panel.refresh_screens(screens))
                     });
                     refresh = false;
                 }
 
                 match receiver.recv_timeout(Duration::from_secs(1)) {
-                    Ok((device, level)) => {
+                    Ok(Write::Brightness(device, level)) => {
                         let result = display::set_brightness(&device, level);
                         handle.update(move |picker, _| {
                             let panel = &mut picker.displays;
@@ -94,6 +151,23 @@ impl DisplayPanel {
                             panel.send_requested(&device.uuid);
                         });
                     }
+                    Ok(Write::Mode {
+                        id,
+                        uuid,
+                        name,
+                        resolution,
+                    }) => {
+                        let result = display::set_screen_mode(id, &uuid, resolution);
+                        handle.update(move |picker, _| {
+                            if picker
+                                .displays
+                                .resolution_applied(session, &uuid, &name, result)
+                            {
+                                picker.screens_reconfigured();
+                            }
+                        });
+                        refresh = true;
+                    }
                     Err(RecvTimeoutError::Timeout) => refresh = true,
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
@@ -104,11 +178,15 @@ impl DisplayPanel {
     pub fn stop(&mut self) {
         self.session += 1;
         let sender = self.sender.take();
+        self.applying = false;
+        for entry in &mut self.screens {
+            entry.pending = None;
+        }
         for entry in &mut self.levels {
             if let Some(value) = entry.requested.take()
                 && let Some(sender) = &sender
             {
-                let _ = sender.send((entry.display.clone(), value));
+                let _ = sender.send(Write::Brightness(entry.display.clone(), value));
             }
             entry.previewing = false;
             entry.in_flight = false;
@@ -147,6 +225,114 @@ impl DisplayPanel {
             })
             .collect();
         changed
+    }
+
+    pub fn screen(&self, uuid: &str) -> Option<&ScreenEntry> {
+        self.screens.iter().find(|entry| entry.screen.uuid == uuid)
+    }
+
+    pub fn level_for(&self, screen: &Screen) -> Option<&DisplayLevel> {
+        self.levels.iter().find(|entry| screen.owns(&entry.display))
+    }
+
+    pub fn choose_resolution(&mut self, uuid: &str, resolution: Resolution) -> bool {
+        if self.applying {
+            return false;
+        }
+        let Some(entry) = self
+            .screens
+            .iter_mut()
+            .find(|entry| entry.screen.uuid == uuid)
+        else {
+            return false;
+        };
+        if entry
+            .modes
+            .current
+            .is_some_and(|current| current.resolution == resolution)
+        {
+            return false;
+        }
+        let Some(target) = entry
+            .modes
+            .choices
+            .iter()
+            .find(|choice| choice.target.resolution == resolution)
+            .map(|choice| choice.target)
+        else {
+            return false;
+        };
+        self.issue = None;
+        if let Some(sender) = &self.sender {
+            let write = Write::Mode {
+                id: entry.screen.id,
+                uuid: entry.screen.uuid.clone(),
+                name: entry.screen.name.clone(),
+                resolution,
+            };
+            if sender.send(write).is_err() {
+                self.issue = Some(format!(
+                    "{}: Display controls are unavailable",
+                    entry.screen.name
+                ));
+            } else {
+                entry.pending = Some(resolution);
+                self.applying = true;
+            }
+        } else {
+            entry.modes = std::mem::take(&mut entry.modes).with_current(target);
+        }
+        true
+    }
+
+    fn refresh_screens(&mut self, screens: Vec<(Screen, ModeList)>) -> bool {
+        let screens = screens
+            .into_iter()
+            .map(|(screen, modes)| {
+                let pending = self
+                    .applying
+                    .then(|| self.screen(&screen.uuid).and_then(|entry| entry.pending))
+                    .flatten();
+                ScreenEntry {
+                    screen,
+                    modes,
+                    pending,
+                }
+            })
+            .collect::<Vec<_>>();
+        let changed = screens != self.screens;
+        self.screens = screens;
+        changed
+    }
+
+    fn resolution_applied(
+        &mut self,
+        session: u64,
+        uuid: &str,
+        name: &str,
+        result: Result<ModeTarget, String>,
+    ) -> bool {
+        if self.session != session {
+            return false;
+        }
+        self.applying = false;
+        let entry = self
+            .screens
+            .iter_mut()
+            .find(|entry| entry.screen.uuid == uuid);
+        if let Some(entry) = entry {
+            entry.pending = None;
+            if let Ok(target) = result {
+                entry.modes = std::mem::take(&mut entry.modes).with_current(target);
+            }
+        }
+        match result {
+            Ok(_) => true,
+            Err(error) => {
+                self.issue = Some(format!("{name}: {error}"));
+                false
+            }
+        }
     }
 
     pub fn level(&self, uuid: &str) -> Option<f32> {
@@ -230,7 +416,10 @@ impl DisplayPanel {
             return;
         };
         if let Some(sender) = sender {
-            if sender.send((entry.display.clone(), level)).is_err() {
+            if sender
+                .send(Write::Brightness(entry.display.clone(), level))
+                .is_err()
+            {
                 self.issue = Some("Display controls are unavailable".to_owned());
             } else {
                 entry.in_flight = true;
@@ -269,7 +458,9 @@ mod tests {
         panel.sender = Some(sender);
 
         panel.preview("studio", 0.7);
-        let (device, level) = receiver.try_recv().unwrap();
+        let Write::Brightness(device, level) = receiver.try_recv().unwrap() else {
+            panic!("expected a brightness write");
+        };
         assert_eq!(level, 0.7);
         assert_eq!(device.uuid, "studio");
         panel.preview("studio", 0.8);
@@ -280,7 +471,152 @@ mod tests {
 
         panel.entry("studio").unwrap().in_flight = false;
         panel.send_requested("studio");
-        assert_eq!(receiver.try_recv().unwrap().1, 0.9);
+        assert!(matches!(receiver.try_recv(), Ok(Write::Brightness(_, level)) if level == 0.9));
         assert!(receiver.try_recv().is_err());
+    }
+
+    const DEFAULT_RESOLUTION: &str = "3072x1280@6144x2560";
+    const SCALED_RESOLUTION: &str = "3360x1400@6720x2800";
+
+    #[test]
+    fn fixture_choose_updates_current_without_sender() {
+        let mut panel = DisplayPanel::fixture();
+        assert!(!panel.choose_resolution("studio", Resolution::parse(DEFAULT_RESOLUTION).unwrap()));
+        let resolution = Resolution::parse(SCALED_RESOLUTION).unwrap();
+        assert!(panel.choose_resolution("studio", resolution));
+        let entry = panel.screen("studio").unwrap();
+        assert_eq!(
+            entry.modes.current_choice().unwrap().target.resolution,
+            resolution
+        );
+        assert_eq!(entry.modes.current.unwrap().resolution, resolution);
+        assert_eq!(entry.pending, None);
+        assert!(!panel.applying);
+    }
+
+    #[test]
+    fn choose_ignored_while_applying() {
+        let mut panel = DisplayPanel::fixture();
+        let (sender, receiver) = mpsc::channel();
+        panel.sender = Some(sender);
+        let resolution = Resolution::parse(SCALED_RESOLUTION).unwrap();
+        assert!(panel.choose_resolution("studio", resolution));
+        assert!(
+            !panel.choose_resolution("studio", Resolution::parse("3840x1600@7680x3200").unwrap())
+        );
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(Write::Mode { id: 1001, uuid, name, resolution: target })
+                if uuid == "studio" && name == "Editing Monitor" && target == resolution
+        ));
+        assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn failed_apply_sets_named_issue_and_clears_pending() {
+        let mut panel = DisplayPanel::fixture();
+        let (sender, _receiver) = mpsc::channel();
+        panel.sender = Some(sender);
+        assert!(panel.choose_resolution("studio", Resolution::parse(SCALED_RESOLUTION).unwrap()));
+        assert!(!panel.resolution_applied(
+            panel.session,
+            "studio",
+            "Editing Monitor",
+            Err("Display is busy".to_owned())
+        ));
+        assert_eq!(
+            panel.issue.as_deref(),
+            Some("Editing Monitor: Display is busy")
+        );
+        assert_eq!(panel.screen("studio").unwrap().pending, None);
+        assert!(!panel.applying);
+    }
+
+    #[test]
+    fn refresh_screens_keeps_pending_while_applying() {
+        let mut panel = DisplayPanel::fixture();
+        let (sender, _receiver) = mpsc::channel();
+        panel.sender = Some(sender);
+        let resolution = Resolution::parse(SCALED_RESOLUTION).unwrap();
+        assert!(panel.choose_resolution("studio", resolution));
+        let mut refreshed = panel
+            .screens
+            .iter()
+            .map(|entry| (entry.screen.clone(), entry.modes.clone()))
+            .collect::<Vec<_>>();
+        refreshed.reverse();
+        assert!(panel.refresh_screens(refreshed));
+        assert_eq!(panel.screen("studio").unwrap().pending, Some(resolution));
+        assert_eq!(panel.screen("desk").unwrap().pending, None);
+    }
+
+    #[test]
+    fn stale_session_result_ignored() {
+        let mut panel = DisplayPanel::fixture();
+        let (sender, _receiver) = mpsc::channel();
+        panel.sender = Some(sender);
+        let resolution = Resolution::parse(SCALED_RESOLUTION).unwrap();
+        assert!(panel.choose_resolution("studio", resolution));
+        let old_session = panel.session;
+        panel.stop();
+        assert!(!panel.applying);
+        assert_eq!(panel.screen("studio").unwrap().pending, None);
+
+        let (sender, _receiver) = mpsc::channel();
+        panel.sender = Some(sender);
+        assert!(panel.choose_resolution("studio", resolution));
+        let target = panel
+            .screen("studio")
+            .unwrap()
+            .modes
+            .choices
+            .iter()
+            .find(|choice| choice.target.resolution == resolution)
+            .unwrap()
+            .target;
+        assert!(!panel.resolution_applied(old_session, "studio", "Editing Monitor", Ok(target)));
+        assert!(panel.applying);
+        assert_eq!(panel.issue, None);
+        let entry = panel.screen("studio").unwrap();
+        assert_eq!(entry.pending, Some(resolution));
+        assert_ne!(entry.modes.current, Some(target));
+    }
+
+    #[test]
+    fn screen_without_brightness_listed() {
+        let mut picker = Picker::preview();
+        picker.displays.expanded = true;
+        picker
+            .displays
+            .levels
+            .retain(|level| level.display.uuid != "studio");
+        let mut runtime = rune::Runtime::new(
+            picker,
+            crate::view::view,
+            (360.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        assert!(runtime.find("resolution-studio").is_some());
+        assert!(runtime.find("brightness-studio").is_none());
+    }
+
+    #[test]
+    fn brightness_only_level_still_rendered() {
+        let mut picker = Picker::preview();
+        picker.displays.expanded = true;
+        picker
+            .displays
+            .screens
+            .retain(|entry| entry.screen.uuid != "studio");
+        let mut runtime = rune::Runtime::new(
+            picker,
+            crate::view::view,
+            (360.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        assert!(runtime.find("brightness-studio").is_some());
+        assert!(runtime.find("resolution-studio").is_none());
     }
 }

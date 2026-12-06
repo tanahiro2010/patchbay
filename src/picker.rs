@@ -445,6 +445,7 @@ impl Picker {
         }
         self.priorities.sort(&mut self.devices);
         self.displays.levels.truncate(1);
+        self.displays.screens.truncate(1);
         self.preview_graphite();
         self.update_controls();
         self.controls[control_index(Direction::Output)]
@@ -608,6 +609,15 @@ impl Picker {
             self.max_height =
                 crate::tray_anchor::place(handle, self.tray.upgrade().as_deref(), WIDTH, click);
             handle.open();
+        }
+    }
+
+    pub fn screens_reconfigured(&mut self) {
+        if self.shown
+            && let Some(handle) = &self.handle
+        {
+            self.max_height =
+                crate::tray_anchor::place(handle, self.tray.upgrade().as_deref(), WIDTH, None);
         }
     }
 

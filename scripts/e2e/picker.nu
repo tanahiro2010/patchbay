@@ -89,6 +89,18 @@ export def shortcuts [context: record] {
     absent $context hints-hidden-after-release '⌘− ⌘='
 }
 
+export def displays [context: record] {
+    click $context open-displays button Displays
+    let name = 'Editing Monitor resolution'
+    click $context open-resolutions button $name
+    let item = menu-item $context scaled-resolution '3360 × 1400'
+    action $context select-resolution click $item
+    poll $context.out resolution-applied {|reply| has-text $reply '3360 × 1400, 120 Hz' } find --app $context.bundle_id --role button --name $name --exact --first | ignore
+    target $context displays-after-selection button Displays | ignore
+    evidence $context display-resolution
+    click $context close-displays button Displays
+}
+
 export def settings [context: record] {
     click $context open-settings button Settings
     target $context automatic-switch-option switch 'Auto-switch by priority' | ignore

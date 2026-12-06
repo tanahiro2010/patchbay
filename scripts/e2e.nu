@@ -56,6 +56,7 @@ def run-picker [app: path, context: record] {
         wait-for $context.executable true
         picker audio $context
         picker bluetooth $context
+        picker displays $context
         picker shortcuts $context
         picker settings $context
         null

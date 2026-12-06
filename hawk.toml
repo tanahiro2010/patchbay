@@ -2,3 +2,9 @@
 package = "device-switcher"
 bin = "device-switcher"
 reason = "the distributed menu bar application"
+
+[[exclude]]
+crate = "device_switcher_display"
+file = "crates/display/src/modes.rs"
+level = "expect"
+reason = "the resolution mode API includes public inputs, flags and selectors beyond the picker consumer"

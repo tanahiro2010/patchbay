@@ -1,7 +1,8 @@
+use device_switcher_display::modes::{Resolution, refresh_label};
 use rune::{
-    Align, Color, Curve, Cx, Easing, El, HelpKey, Icon, Key, LoopSpec, Phase, Pick, PopupItem,
-    PopupMenu, ScrollSpec, SystemMaterial, TextStyle, Transition, Tx, col, el, icon, row, spacer,
-    text,
+    Align, Color, Curve, Cx, Easing, El, HasPopup, HelpKey, Icon, Key, LoopSpec, Phase, Pick,
+    PopupAnchor, PopupItem, PopupMenu, ScrollSpec, SystemMaterial, TextStyle, Transition, Tx, col,
+    el, icon, row, spacer, text,
 };
 
 use crate::audio::{Device, Direction};
@@ -46,6 +47,11 @@ const CHEVRON: Icon = Icon {
     name: "chevron",
     view: 16.0,
     body: r#"<path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+const CHEVRONS_UP_DOWN: Icon = Icon {
+    name: "chevrons-up-down",
+    view: 16.0,
+    body: r#"<path d="m4 6 4-4 4 4m-8 4 4 4 4-4" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 const SUN: Icon = Icon {
     name: "sun",
@@ -1293,9 +1299,17 @@ fn display_controls(picker: &Picker, palette: &Palette) -> El {
     if !picker.displays.expanded {
         return section;
     }
-    if picker.displays.levels.is_empty() {
+    let panel = &picker.displays;
+    let brightness_only = panel.levels.iter().filter(|level| {
+        !panel
+            .screens
+            .iter()
+            .any(|entry| entry.screen.owns(&level.display))
+    });
+    let blocks = panel.screens.len() + brightness_only.clone().count();
+    if blocks == 0 {
         let status = if picker.displays.ready {
-            "No adjustable displays"
+            "No displays"
         } else {
             "Finding displays…"
         };
@@ -1305,97 +1319,247 @@ fn display_controls(picker: &Picker, palette: &Palette) -> El {
                     .child(label(status, 11.0, 500.0, palette.secondary)),
             );
     }
-    for entry in &picker.displays.levels {
-        let uuid = &entry.display.uuid;
-        let level = entry.level;
-        let track = slider_track(level, false, palette)
-            .key(format!("brightness-{uuid}"))
-            .label(format!("{} brightness", entry.display.name))
-            .help(format!("{} brightness", entry.display.name))
-            .help_keys(help_keys("[ / ]"))
-            .shortcut_hint(BRIGHTNESS_KEYS)
-            .on_focus_change({
-                let uuid = uuid.clone();
-                move |picker: &mut Picker, focused, _| {
-                    if focused {
-                        picker.displays.select(&uuid);
-                    }
-                }
-            })
-            .on_set_value({
-                let uuid = uuid.clone();
-                move |picker: &mut Picker, value, _| picker.displays.set(&uuid, value as f32)
-            })
-            .on_step({
-                let uuid = uuid.clone();
-                move |picker: &mut Picker, steps, _| {
-                    if let Some(level) = picker.displays.level(&uuid) {
-                        picker.displays.set(&uuid, level + steps as f32 * 0.05);
-                    }
-                }
-            })
-            .on_key({
-                let uuid = uuid.clone();
-                move |picker: &mut Picker, event, _| {
-                    if event.mods.cmd || event.mods.ctrl || event.mods.alt {
-                        return false;
-                    }
-                    let current = picker.displays.level(&uuid).unwrap_or(level);
-                    let next = match event.key {
-                        Key::Left | Key::Down => current - 0.05,
-                        Key::Right | Key::Up => current + 0.05,
-                        Key::Home => 0.0,
-                        Key::End => 1.0,
-                        _ => return false,
-                    };
-                    picker.displays.set(&uuid, next);
-                    true
-                }
-            })
-            .on_drag({
-                let uuid = uuid.clone();
-                move |picker: &mut Picker, drag, tx| {
-                    if drag.phase == Phase::Down {
-                        drag.data = picker.displays.level(&uuid).unwrap_or(level);
-                    }
-                    let next = (drag.x - KNOB / 2.0) / (drag.w - KNOB).max(1.0);
-                    if drag.phase == Phase::Up {
-                        picker
-                            .displays
-                            .finish_drag(&uuid, next, drag.data, drag.cancelled());
-                    } else {
-                        picker.displays.preview(&uuid, next);
-                    }
-                    tx.instant();
-                }
-            });
-        let readout = if picker.show_shortcuts {
-            shortcut_hint(BRIGHTNESS_KEYS, 11.0, palette)
-        } else {
-            label(
-                format!("{:.0}%", level * 100.0),
-                11.0,
-                500.0,
-                palette.secondary,
-            )
-        };
-        let leading = el()
-            .size(28.0, 28.0)
-            .center()
-            .child(glyph(&SUN, 13.0, palette.secondary));
-        let mut display = col().key(format!("display-{uuid}")).w_full();
-        if picker.displays.levels.len() > 1 {
-            display = display.child(heading(&entry.display.name, palette));
+    for entry in &panel.screens {
+        let screen = &entry.screen;
+        let mut block = col().key(format!("display-{}", screen.uuid)).w_full();
+        if blocks > 1 {
+            block = block.child(heading(&screen.name, palette));
         }
-        section = section.child(display.child(slider_row(leading, Some(track), readout)));
+        let level = panel.level_for(screen);
+        if let Some(level) = level {
+            block = block.child(brightness_row(picker, level, palette));
+        }
+        section = section.child(block.child(resolution_row(entry, level, panel.applying, palette)));
     }
-    if let Some(issue) = &picker.displays.issue {
+    for level in brightness_only {
+        let mut block = col()
+            .key(format!("display-{}", level.display.uuid))
+            .w_full();
+        if blocks > 1 {
+            block = block.child(heading(&level.display.name, palette));
+        }
+        section = section.child(block.child(brightness_row(picker, level, palette)));
+    }
+    if let Some(issue) = &panel.issue {
         section = section.child(
             el().pl(NAME_X)
                 .child(label(issue, 11.0, 600.0, palette.warning)),
         );
     }
     section
+}
+
+fn brightness_row(picker: &Picker, entry: &displays::DisplayLevel, palette: &Palette) -> El {
+    let uuid = &entry.display.uuid;
+    let level = entry.level;
+    let track = slider_track(level, false, palette)
+        .key(format!("brightness-{uuid}"))
+        .label(format!("{} brightness", entry.display.name))
+        .help(format!("{} brightness", entry.display.name))
+        .help_keys(help_keys("[ / ]"))
+        .shortcut_hint(BRIGHTNESS_KEYS)
+        .on_focus_change({
+            let uuid = uuid.clone();
+            move |picker: &mut Picker, focused, _| {
+                if focused {
+                    picker.displays.select(&uuid);
+                }
+            }
+        })
+        .on_set_value({
+            let uuid = uuid.clone();
+            move |picker: &mut Picker, value, _| picker.displays.set(&uuid, value as f32)
+        })
+        .on_step({
+            let uuid = uuid.clone();
+            move |picker: &mut Picker, steps, _| {
+                if let Some(level) = picker.displays.level(&uuid) {
+                    picker.displays.set(&uuid, level + steps as f32 * 0.05);
+                }
+            }
+        })
+        .on_key({
+            let uuid = uuid.clone();
+            move |picker: &mut Picker, event, _| {
+                if event.mods.cmd || event.mods.ctrl || event.mods.alt {
+                    return false;
+                }
+                let current = picker.displays.level(&uuid).unwrap_or(level);
+                let next = match event.key {
+                    Key::Left | Key::Down => current - 0.05,
+                    Key::Right | Key::Up => current + 0.05,
+                    Key::Home => 0.0,
+                    Key::End => 1.0,
+                    _ => return false,
+                };
+                picker.displays.set(&uuid, next);
+                true
+            }
+        })
+        .on_drag({
+            let uuid = uuid.clone();
+            move |picker: &mut Picker, drag, tx| {
+                if drag.phase == Phase::Down {
+                    drag.data = picker.displays.level(&uuid).unwrap_or(level);
+                }
+                let next = (drag.x - KNOB / 2.0) / (drag.w - KNOB).max(1.0);
+                if drag.phase == Phase::Up {
+                    picker
+                        .displays
+                        .finish_drag(&uuid, next, drag.data, drag.cancelled());
+                } else {
+                    picker.displays.preview(&uuid, next);
+                }
+                tx.instant();
+            }
+        });
+    let readout = if picker.show_shortcuts {
+        shortcut_hint(BRIGHTNESS_KEYS, 11.0, palette)
+    } else {
+        label(
+            format!("{:.0}%", level * 100.0),
+            11.0,
+            500.0,
+            palette.secondary,
+        )
+    };
+    let leading = el()
+        .size(28.0, 28.0)
+        .center()
+        .child(glyph(&SUN, 13.0, palette.secondary));
+    slider_row(leading, Some(track), readout)
+}
+
+fn resolution_row(
+    entry: &displays::ScreenEntry,
+    level: Option<&displays::DisplayLevel>,
+    applying: bool,
+    palette: &Palette,
+) -> El {
+    let leading = el().size(28.0, 28.0).center().a11y_hidden().child(glyph(
+        if entry.screen.builtin {
+            &LAPTOP
+        } else {
+            &DISPLAY
+        },
+        13.0,
+        palette.secondary,
+    ));
+    if entry.modes.choices.is_empty() && entry.pending.is_none() {
+        return slider_row(
+            leading,
+            None,
+            label("Resolution unavailable", 11.0, 500.0, palette.secondary),
+        );
+    }
+
+    let title = entry.pending.map_or_else(
+        || {
+            entry.modes.current_choice().map_or_else(
+                || {
+                    entry.modes.current.map_or_else(
+                        || "Choose resolution".to_owned(),
+                        |target| target.resolution.label(),
+                    )
+                },
+                |choice| choice.title(),
+            )
+        },
+        |pending| {
+            entry
+                .modes
+                .choices
+                .iter()
+                .find(|choice| choice.target.resolution == pending)
+                .map_or_else(|| pending.label(), |choice| choice.title())
+        },
+    );
+    let refresh = entry
+        .modes
+        .current
+        .map_or_else(String::new, |current| refresh_label(current.refresh_mhz));
+    let value = entry.modes.current.map_or_else(
+        || "Current resolution unavailable".to_owned(),
+        |current| format!("{}, {refresh}", current.resolution.label()),
+    );
+    let name = &entry.screen.name;
+    let uuid = entry.screen.uuid.clone();
+    let key = format!("{}{uuid}", displays::RESOLUTION_PREFIX);
+    let mut trigger = row()
+        .key(key.clone())
+        .role("button")
+        .has_popup(HasPopup::Menu)
+        .focusable(true)
+        .label(format!("{name} resolution"))
+        .help(format!("Choose how large text and windows look on {name}"))
+        .a11y_value(value)
+        .grow(1.0)
+        .min_w(0.0)
+        .h(22.0)
+        .px(8.0)
+        .gap(6.0)
+        .center_y()
+        .radius(5.0)
+        .fill(palette.well)
+        .hover_fill(palette.hover)
+        .press_fill(palette.press)
+        .disabled(applying)
+        .child(
+            label(title, 12.0, 500.0, palette.label)
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(glyph(&CHEVRONS_UP_DOWN, 11.0, palette.secondary))
+        .on_press_tx(move |picker: &mut Picker, tx| {
+            if picker.displays.applying {
+                return;
+            }
+            let Some(entry) = picker.displays.screen(&uuid) else {
+                return;
+            };
+            let current_id = entry
+                .modes
+                .current
+                .map_or_else(String::new, |target| target.resolution.id());
+            let menu = PopupMenu::picker(
+                entry
+                    .modes
+                    .choices
+                    .iter()
+                    .map(|choice| (choice.target.resolution.id(), choice.title())),
+                &current_id,
+            );
+            let uuid = uuid.clone();
+            let key = key.clone();
+            tx.popup_menu(
+                menu,
+                PopupAnchor::Key(key.clone()),
+                move |picker: &mut Picker, picked, tx| {
+                    if let Some(resolution) = picked.and_then(Resolution::parse) {
+                        picker.displays.choose_resolution(&uuid, resolution);
+                    }
+                    tx.focus(&key, false);
+                },
+            );
+        });
+    if let Some(level) = level {
+        let uuid = level.display.uuid.clone();
+        trigger = trigger.on_focus_change(move |picker: &mut Picker, focused, _| {
+            if focused {
+                picker.displays.select(&uuid);
+            }
+        });
+    }
+    let readout = if entry.pending.is_some() {
+        "…".to_owned()
+    } else {
+        refresh
+    };
+    slider_row(
+        leading,
+        Some(trigger),
+        label(readout, 11.0, 500.0, palette.secondary),
+    )
 }
 
 fn audio_section(picker: &Picker, palette: &Palette) -> El {
