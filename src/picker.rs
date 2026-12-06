@@ -775,9 +775,7 @@ impl Picker {
         );
         if self.save(priorities) {
             self.priorities.sort(&mut self.devices);
-            if self.priorities.automatic {
-                self.apply_priority(direction);
-            }
+            self.apply_priority(direction);
             self.reselect(Some(&key));
             tx.animated();
             tx.motion_curve(Curve::tween(0.22, Easing::EASE_IN_OUT));
@@ -796,23 +794,18 @@ impl Picker {
     }
 
     fn apply_priorities(&mut self) {
-        if self.priorities.automatic {
-            self.apply_priority(Direction::Output);
-        }
-        self.apply_input_priority();
-    }
-
-    fn apply_input_priority(&mut self) {
-        if self.priorities.automatic
-            || self
-                .controlled_device(Direction::Input)
-                .is_some_and(|device| self.lid_blocks(device))
-        {
-            self.apply_priority(Direction::Input);
-        }
+        self.apply_priority(Direction::Output);
+        self.apply_priority(Direction::Input);
     }
 
     fn apply_priority(&mut self, direction: Direction) {
+        if !self.priorities.automatic
+            && !self
+                .controlled_device(direction)
+                .is_some_and(|device| self.lid_blocks(device))
+        {
+            return;
+        }
         let Some(device) = self.devices.iter().find(|device| {
             device.direction == direction
                 && self.can_select(device)
@@ -890,7 +883,7 @@ impl Picker {
     fn update_lid(&mut self, closed: bool) {
         let selected = self.selected_key();
         self.lid_closed = closed;
-        self.apply_input_priority();
+        self.apply_priority(Direction::Input);
         self.reselect(selected.as_deref());
     }
 
@@ -1039,9 +1032,7 @@ impl Picker {
         let mut priorities = self.priorities.clone();
         priorities.toggle_hidden(device);
         if self.save(priorities) {
-            if self.priorities.automatic {
-                self.apply_priority(direction);
-            }
+            self.apply_priority(direction);
             self.reselect(selected.as_deref());
         }
     }
@@ -2120,12 +2111,29 @@ mod tests {
         );
 
         picker.toggle_device_visibility("device-Input-USB Audio Interface");
-        picker.update_devices(devices.clone());
         assert_eq!(
             picker.controlled_device(Direction::Input).unwrap().name,
             "USB Audio Interface"
         );
         assert!(!picker.update_devices(devices));
+    }
+
+    #[test]
+    fn reordering_with_automatic_switching_off_replaces_only_a_lid_blocked_default() {
+        let mut picker = Picker::preview();
+        picker.priorities.skip_closed_lid_mic = true;
+        picker.lid_closed = true;
+        let mut tx = Tx::default();
+        picker.move_device_priority("device-Output-MacBook Pro Speakers", -1, &mut tx);
+        assert_eq!(
+            picker.controlled_device(Direction::Output).unwrap().name,
+            "AirPods Pro"
+        );
+        picker.move_device_priority("device-Input-USB Audio Interface", -1, &mut tx);
+        assert_eq!(
+            picker.controlled_device(Direction::Input).unwrap().name,
+            "USB Audio Interface"
+        );
     }
 
     #[test]
