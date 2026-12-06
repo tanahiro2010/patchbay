@@ -26,7 +26,7 @@ A directory lock lets one process at a time create or recover the socket. macOS 
 
 ## Picker tests
 
-The Rune fixture suite checks layout, drag and keyboard ordering, visibility, volume, brightness, Bluetooth and the activity popup.
+The Rune fixture suite checks layout, drag and keyboard ordering, visibility, volume, brightness, display resolution, Bluetooth and the activity popup.
 
 ```nu
 nix build --no-link .#checks.aarch64-darwin.picker
@@ -47,6 +47,19 @@ Add native scenarios in `scripts/e2e` and call them from `scripts/e2e.nu`. Match
 The audio fixture uses F8 to deliver a simulated external default-route change and F9 to toggle the lid state. F10 toggles a simulated Command press, because agent-desktop sends only F1 to F12 and F11 is reserved for Show Desktop. The headless shortcut fixture checks the reveal delay and release with both Rune modifier events and the simulated keys.
 
 F3 and F4 simulate brightness down and up. F5 and F6 simulate volume down and up. F7 simulates mute. The **Allow in System Settings** button simulates the Accessibility grant in the fixture picker.
+
+Fixture resolution changes go through the picker UI, so they need no function key. Offscreen checks, native E2E and documentation screenshots use the same fixture modes.
+
+### Display hardware checks
+
+Run these checks with the owner present and restore their starting resolution afterwards.
+
+- On a Dell U5226KW, switch from Default to Native (1×) and back. Check that Default returns to 120 Hz and 10-bit colour, and that DDC brightness still works.
+- On the MacBook display, pick another scaled size and switch back. Compare the offered sizes with System Settings and check the refresh readout for ProMotion.
+- Try changing resolution with an app in full screen on the target display. If macOS reports that the display is busy, verify that the picker shows the warning and retains the previous mode.
+- Set up mirroring and verify that only the primary display offers resolution switching. Close the lid with an external display connected and confirm that the inactive MacBook display disappears.
+- Change the menu-bar display’s scale and check whether the panel dismisses or remains anchored to the menu bar item. Check that the new mode is reported immediately and survives a logout.
+- Check the list with a BetterDisplay virtual display present.
 
 ## Packaging and licences
 

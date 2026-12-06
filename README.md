@@ -39,9 +39,9 @@ Paired Bluetooth audio devices appear in the relevant priority lists when macOS 
 
 ### Displays
 
-Expand **Displays** to adjust the active MacBook screen and compatible external monitors individually. Tab to a slider and use the arrow keys, or use ⌘[ and ⌘] for the selected display. On external monitors the app uses DDC/CI directly on compatible connections. With **Hardware keys control the display** on, F1 and F2 adjust brightness on the external DDC monitor under the pointer when macOS cannot dim it.
+Expand **Displays** to adjust the active MacBook screen and compatible external monitors individually. Tab to a slider and use the arrow keys, or use ⌘[ and ⌘] for the selected display. On external monitors the app uses DDC/CI directly on compatible connections. With **Hardware keys control the display** on, F1 and F2 adjust brightness on the external DDC monitor under the pointer when macOS cannot dim it. Pick each display’s scaled (“looks like”) resolution and macOS saves the choice as it does in System Settings.
 
-![Displays expanded with separate brightness sliders](docs/images/displays-dark.png)
+![Displays expanded with brightness sliders and resolution pickers](docs/images/displays-dark.png)
 
 ## Settings and activity
 

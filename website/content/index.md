@@ -83,7 +83,7 @@ Move the app to Applications and click the menu bar icon to open the picker. For
 
 ## Displays and Bluetooth
 
-Expand **Displays** for separate brightness sliders for the MacBook display and compatible external monitors. Use the arrow keys on a focused slider, or press ⌘[ and ⌘] to adjust the selected display.
+Expand **Displays** to pick a scaled resolution for each active screen and adjust brightness on the MacBook display and compatible external monitors. Use the arrow keys on a focused slider, or press ⌘[ and ⌘] to adjust brightness on the selected display.
 
 Paired Bluetooth audio devices can stay in their priority lists when disconnected. Use **Connect**, double-click a dimmed device, or press Return to reconnect. To disconnect from the picker, enable **Bluetooth disconnection** in Settings and choose **Disconnect** from a connected device’s right-click menu.
 
