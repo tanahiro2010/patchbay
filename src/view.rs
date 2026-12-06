@@ -74,12 +74,13 @@ fn hint(keys: &str, action: &str, palette: &Palette) -> El {
 }
 
 fn switch(
-    key: &'static str,
-    title: &'static str,
+    key: impl Into<String>,
+    title: impl Into<String>,
     on: bool,
     palette: &Palette,
-    action: fn(&mut Picker),
+    action: impl Fn(&mut Picker) + 'static,
 ) -> El {
+    let title = title.into();
     let thumb =
         el().size(12.0, 12.0)
             .radius(6.0)
@@ -94,7 +95,7 @@ fn switch(
     row()
         .key(key)
         .role("switch")
-        .label(title)
+        .label(&title)
         .checked(on)
         .focusable(true)
         .on_press(action)
@@ -103,8 +104,7 @@ fn switch(
         .gap(6.0)
         .center_y()
         .radius(7.0)
-        .child(label(title, 12.0, 500.0, palette.text))
-        .child(spacer())
+        .child(label(title, 12.0, 500.0, palette.text).grow(1.0).shrink())
         .child(if on {
             track.child(spacer()).child(thumb)
         } else {
@@ -180,6 +180,9 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
             palette.secondary,
         ));
     }
+    if picker.settings_open && !picker.devices().is_empty() {
+        settings = settings.child(visibility_settings(picker, palette));
+    }
     if picker.settings_open {
         settings = settings.child(el().px(3.0).child(label(
             concat!("Version ", env!("CARGO_PKG_VERSION")),
@@ -191,9 +194,56 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
     settings
 }
 
+fn visibility_settings(picker: &Picker, palette: &Palette) -> El {
+    let chevron = if picker.visibility_open { "⌄" } else { "›" };
+    let mut section = col().w_full().gap(4.0).child(
+        row()
+            .key("visible-devices")
+            .role("button")
+            .label("Visible devices")
+            .expanded(picker.visibility_open)
+            .focusable(true)
+            .on_press_tx(Picker::toggle_visibility_options)
+            .w_full()
+            .h(29.0)
+            .px(3.0)
+            .gap(8.0)
+            .center_y()
+            .child(label(chevron, 14.0, 600.0, palette.accent))
+            .child(label("Visible devices", 12.0, 600.0, palette.text)),
+    );
+    if picker.visibility_open {
+        let devices = picker.devices();
+        let switches = devices.iter().map(|device| {
+            let key = device_key(device);
+            switch(
+                format!("visible-{key}"),
+                format!("{} ({})", device.name, device.direction.label()),
+                !picker.priorities.is_hidden(device),
+                palette,
+                move |picker: &mut Picker| picker.toggle_device_visibility(&key),
+            )
+        });
+        section = section.child(
+            el().key("visibility-options")
+                .w_full()
+                .h(devices.len().min(4) as f32 * 30.0)
+                .scroll(ScrollSpec::default())
+                .child(col().w_full().px(5.0).children(switches)),
+        );
+    }
+    section
+}
+
 struct DeviceRow(String);
 
-fn device_row(device: &Device, index: usize, picker: &Picker, palette: &Palette) -> El {
+fn device_row(
+    device: &Device,
+    index: usize,
+    rank: usize,
+    picker: &Picker,
+    palette: &Palette,
+) -> El {
     let key = device_key(device);
     let selected = index == picker.selected;
     let drop_target = picker.drop_target.as_deref() == Some(&key);
@@ -271,12 +321,7 @@ fn device_row(device: &Device, index: usize, picker: &Picker, palette: &Palette)
                 .radius(7.0)
                 .center()
                 .fill(palette.field)
-                .child(label(
-                    picker.rank(device).to_string(),
-                    11.0,
-                    600.0,
-                    palette.secondary,
-                )),
+                .child(label(rank.to_string(), 11.0, 600.0, palette.secondary)),
         )
         .child(
             label(device.name.clone(), 14.0, 600.0, palette.text)
@@ -370,7 +415,12 @@ fn small_button(
         .child(label(title, 12.0, 650.0, palette.text))
 }
 
-fn device_section(picker: &Picker, direction: Direction, palette: &Palette) -> El {
+fn device_section(
+    picker: &Picker,
+    devices: &[&Device],
+    direction: Direction,
+    palette: &Palette,
+) -> El {
     let title = match direction {
         Direction::Output => "OUTPUT",
         Direction::Input => "INPUT",
@@ -385,14 +435,14 @@ fn device_section(picker: &Picker, direction: Direction, palette: &Palette) -> E
                 700.0,
                 palette.secondary,
             )));
-    for (index, device) in picker
-        .devices()
+    for (rank, (index, device)) in devices
         .iter()
         .enumerate()
         .filter(|(_, device)| device.direction == direction)
+        .enumerate()
     {
         found = true;
-        section = section.child(device_row(device, index, picker, palette));
+        section = section.child(device_row(device, index, rank + 1, picker, palette));
     }
     if !found {
         section = section.child(el().h(ROW_HEIGHT).px(11.0).center_y().child(label(
@@ -407,7 +457,7 @@ fn device_section(picker: &Picker, direction: Direction, palette: &Palette) -> E
 
 pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
     let palette = Palette::new(cx);
-    let devices = picker.devices();
+    let devices = picker.visible_devices();
     let outputs = devices
         .iter()
         .filter(|device| device.direction == Direction::Output)
@@ -448,8 +498,13 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
                     col()
                         .w_full()
                         .gap(SECTION_GAP)
-                        .child(device_section(picker, Direction::Output, &palette))
-                        .child(device_section(picker, Direction::Input, &palette)),
+                        .child(device_section(
+                            picker,
+                            &devices,
+                            Direction::Output,
+                            &palette,
+                        ))
+                        .child(device_section(picker, &devices, Direction::Input, &palette)),
                 ),
         );
     if !devices.is_empty() {

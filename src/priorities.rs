@@ -1,6 +1,6 @@
 use crate::audio::{Device, Direction};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -19,6 +19,8 @@ pub struct Priorities {
     pub stereo_hfp: bool,
     output: Vec<String>,
     input: Vec<String>,
+    hidden_input: BTreeSet<String>,
+    hidden_output: BTreeSet<String>,
 }
 
 impl Default for Priorities {
@@ -30,6 +32,8 @@ impl Default for Priorities {
             stereo_hfp: false,
             output: Vec::new(),
             input: Vec::new(),
+            hidden_input: BTreeSet::new(),
+            hidden_output: BTreeSet::new(),
         }
     }
 }
@@ -105,14 +109,32 @@ impl Priorities {
         });
     }
 
-    pub fn move_group(
+    pub fn is_hidden(&self, device: &Device) -> bool {
+        match device.direction {
+            Direction::Input => &self.hidden_input,
+            Direction::Output => &self.hidden_output,
+        }
+        .contains(&device.uid)
+    }
+
+    pub fn toggle_hidden(&mut self, device: &Device) {
+        let hidden = match device.direction {
+            Direction::Input => &mut self.hidden_input,
+            Direction::Output => &mut self.hidden_output,
+        };
+        if !hidden.remove(&device.uid) {
+            hidden.insert(device.uid.clone());
+        }
+    }
+
+    pub fn move_group<'a>(
         &mut self,
         devices: &[Device],
         direction: Direction,
-        affected: &[Device],
+        affected: impl Iterator<Item = &'a Device>,
         towards_end: bool,
     ) {
-        let mut affected_order = unique_uids(affected.iter().map(|device| device.uid.as_str()));
+        let mut affected_order = unique_uids(affected.map(|device| device.uid.as_str()));
         if affected_order.len() < 2 {
             return;
         }
@@ -296,7 +318,7 @@ mod tests {
             device("speaker-a", "A", Direction::Output, 1),
             device("microphone", "Mic", Direction::Input, 4),
         ];
-        priorities.move_group(&devices, Direction::Output, &devices[..3], true);
+        priorities.move_group(&devices, Direction::Output, devices[..3].iter(), true);
 
         assert_eq!(
             priorities.output,
@@ -308,6 +330,22 @@ mod tests {
                 "speaker-b".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn hidden_devices_persist_by_direction() {
+        let mut priorities = Priorities::default();
+        let input = device("interface", "USB Interface", Direction::Input, 1);
+        let output = device("interface", "USB Interface", Direction::Output, 1);
+        priorities.toggle_hidden(&input);
+
+        let saved = serde_json::to_vec(&priorities).unwrap();
+        let restored: Priorities = serde_json::from_slice(&saved).unwrap();
+        assert!(restored.is_hidden(&input));
+        assert!(!restored.is_hidden(&output));
+
+        priorities.toggle_hidden(&input);
+        assert!(!priorities.is_hidden(&input));
     }
 
     #[test]

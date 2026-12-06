@@ -23,6 +23,7 @@ pub struct Picker {
     pub airpods_status: Option<String>,
     pub controls: audio::Controls,
     pub settings_open: bool,
+    pub visibility_open: bool,
     alerts: Arc<AtomicU8>,
     initialised: bool,
 }
@@ -62,6 +63,7 @@ impl Picker {
                 muted: None,
             },
             settings_open: false,
+            visibility_open: false,
             alerts: Arc::default(),
             initialised: false,
         }
@@ -96,9 +98,16 @@ impl Picker {
         &self.devices
     }
 
+    pub fn visible_devices(&self) -> Vec<&Device> {
+        self.devices
+            .iter()
+            .filter(|device| !self.priorities.is_hidden(device))
+            .collect()
+    }
+
     pub fn refresh(&mut self, apply_automatic: bool) {
         let selected = self
-            .devices()
+            .visible_devices()
             .get(self.selected)
             .map(|device| (device.uid.clone(), device.direction));
         let mut devices = match audio::devices() {
@@ -113,7 +122,8 @@ impl Picker {
         let changed = [Direction::Output, Direction::Input].map(|direction| {
             apply_automatic
                 && self.priorities.automatic
-                && (!self.initialised || !same_devices(&self.devices, &devices, direction))
+                && (!self.initialised
+                    || !same_devices(&self.devices, &devices, direction, &self.priorities))
         });
         self.initialised = true;
         self.devices = devices;
@@ -133,7 +143,7 @@ impl Picker {
     }
 
     fn reselect(&mut self, selected: Option<(&str, Direction)>) {
-        let devices = self.devices();
+        let devices = self.visible_devices();
         self.selected = selected
             .and_then(|(uid, direction)| {
                 devices
@@ -154,7 +164,7 @@ impl Picker {
             self.refresh(true);
         }
         self.selected = self
-            .devices
+            .visible_devices()
             .iter()
             .position(|device| device.direction == Direction::Output && device.active)
             .unwrap_or(0);
@@ -169,6 +179,7 @@ impl Picker {
 
     pub fn dismiss(&mut self) {
         self.settings_open = false;
+        self.visibility_open = false;
         self.drop_target = None;
         if let Some(handle) = &self.handle {
             handle.hide();
@@ -179,34 +190,25 @@ impl Picker {
         self.selected = self
             .selected
             .saturating_add_signed(delta)
-            .min(self.devices().len().saturating_sub(1));
+            .min(self.visible_devices().len().saturating_sub(1));
         self.update_controls();
     }
 
     fn reveal_selected(&self, tx: &mut Tx) {
-        if let Some(device) = self.devices().get(self.selected) {
+        if let Some(device) = self.visible_devices().get(self.selected) {
             tx.scroll_into_view_in(DEVICE_LIST, device_key(device));
         }
     }
 
     fn select_direction(&mut self, direction: Direction) {
         if let Some(index) = self
-            .devices()
+            .visible_devices()
             .iter()
             .position(|device| device.direction == direction)
         {
             self.selected = index;
             self.update_controls();
         }
-    }
-
-    pub fn rank(&self, selected: &Device) -> usize {
-        self.devices
-            .iter()
-            .filter(|device| device.direction == selected.direction)
-            .position(|device| device.uid == selected.uid)
-            .unwrap_or(0)
-            + 1
     }
 
     fn reorder(&mut self, delta: isize, tx: &mut Tx) {
@@ -226,7 +228,7 @@ impl Picker {
         let Some(target) = target.filter(|target| *target != source) else {
             return;
         };
-        let devices = self.devices();
+        let devices = self.visible_devices();
         let (Some(from), Some(to)) = (
             devices
                 .iter()
@@ -249,7 +251,7 @@ impl Picker {
     }
 
     fn move_priority(&mut self, from: usize, to: usize, tx: &mut Tx) {
-        let devices = self.devices();
+        let devices = self.visible_devices();
         let (Some(source), Some(target)) = (devices.get(from), devices.get(to)) else {
             return;
         };
@@ -261,7 +263,7 @@ impl Picker {
         priorities.move_group(
             &self.devices,
             direction,
-            &devices[from.min(to)..=from.max(to)],
+            devices[from.min(to)..=from.max(to)].iter().copied(),
             from < to,
         );
         if self.save(priorities) {
@@ -290,7 +292,7 @@ impl Picker {
         let Some(device) = self
             .devices
             .iter()
-            .find(|device| device.direction == direction)
+            .find(|device| device.direction == direction && !self.priorities.is_hidden(device))
         else {
             return;
         };
@@ -320,6 +322,34 @@ impl Picker {
         self.settings_open = !self.settings_open;
         tx.animated();
         tx.focus("settings", tx.by_keys());
+    }
+
+    pub fn toggle_visibility_options(&mut self, tx: &mut Tx) {
+        self.visibility_open = !self.visibility_open;
+        tx.animated();
+    }
+
+    pub fn toggle_device_visibility(&mut self, key: &str) {
+        let Some(device) = self.devices.iter().find(|device| device_key(device) == key) else {
+            return;
+        };
+        let selected = self
+            .visible_devices()
+            .get(self.selected)
+            .map(|device| (device.uid.clone(), device.direction));
+        let direction = device.direction;
+        let mut priorities = self.priorities.clone();
+        priorities.toggle_hidden(device);
+        if self.save(priorities) {
+            if self.priorities.automatic {
+                self.apply_priority(direction);
+            }
+            self.reselect(
+                selected
+                    .as_ref()
+                    .map(|(uid, direction)| (uid.as_str(), *direction)),
+            );
+        }
     }
 
     pub fn connect_tray(&mut self, tray: Weak<Tray>) {
@@ -377,7 +407,7 @@ impl Picker {
     }
 
     fn choose(&mut self, index: usize) {
-        let devices = self.devices();
+        let devices = self.visible_devices();
         let Some(device) = devices.get(index) else {
             return;
         };
@@ -394,7 +424,10 @@ impl Picker {
     }
 
     fn update_controls(&mut self) {
-        self.controls = match (self.handle.is_some(), self.devices().get(self.selected)) {
+        self.controls = match (
+            self.handle.is_some(),
+            self.visible_devices().get(self.selected),
+        ) {
             (true, Some(device)) => audio::controls(device),
             (false, Some(_)) => audio::Controls {
                 volume: Some(0.65),
@@ -416,7 +449,7 @@ impl Picker {
             self.controls.volume = Some(value);
             return;
         }
-        if let Some(device) = self.devices().get(self.selected) {
+        if let Some(device) = self.visible_devices().get(self.selected) {
             self.problem = audio::set_volume(device, value).err();
             self.update_controls();
         }
@@ -430,7 +463,7 @@ impl Picker {
             self.controls.muted = Some(!muted);
             return;
         }
-        if let Some(device) = self.devices().get(self.selected) {
+        if let Some(device) = self.visible_devices().get(self.selected) {
             self.problem = audio::set_muted(device, !muted).err();
             self.update_controls();
         }
@@ -490,20 +523,15 @@ pub fn device_key(device: &Device) -> String {
     format!("device-{}-{}", device.direction.label(), device.uid)
 }
 
-fn same_devices(previous: &[Device], current: &[Device], direction: Direction) -> bool {
-    let count = |devices: &[Device]| {
-        devices
-            .iter()
-            .filter(|device| device.direction == direction)
-            .count()
-    };
-    count(previous) == count(current)
-        && previous
-            .iter()
-            .filter(|device| device.direction == direction)
-            .all(|previous| {
-                current
-                    .iter()
-                    .any(|device| device.direction == direction && device.uid == previous.uid)
-            })
+fn same_devices(
+    previous: &[Device],
+    current: &[Device],
+    direction: Direction,
+    priorities: &Priorities,
+) -> bool {
+    let visible = |device: &&Device| device.direction == direction && !priorities.is_hidden(device);
+    let mut previous = previous.iter().filter(visible);
+    let current = current.iter().filter(visible);
+    previous.clone().count() == current.clone().count()
+        && previous.all(|previous| current.clone().any(|device| device.uid == previous.uid))
 }

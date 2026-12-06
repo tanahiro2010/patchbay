@@ -84,6 +84,32 @@ jq -e '
   any(.accessibility | .. | objects; .name == "Microphone activity" and (.states | index("unchecked") != null))
 ' "$scratch/picker.json"
 
+cat > "$scratch/visibility.json" <<'JSON'
+{"events": [
+  {"t": 0.10, "type": "key", "name": "t", "cmd": true},
+  {"t": 0.25, "type": "key", "name": ",", "cmd": true},
+  {"t": 0.60, "type": "tap", "key": "visible-devices"},
+  {"t": 0.95, "type": "tap", "key": "visible-device-Output-AirPods Pro"},
+  {"t": 1.55, "type": "tap", "key": "visible-device-Output-AirPods Pro"}
+]}
+JSON
+
+cargo run --locked -- --window picker --script "$scratch/visibility.json" --at 2.10 --size 360x800 \
+  --tree "$scratch/visibility-result.json" --tree-at 1.45
+
+jq -e '
+  all(.elements[]; .key != "device-Output-AirPods Pro") and
+  any(.elements[]; .key == "device-Output-MacBook Pro Speakers" and (.label | endswith(", current"))) and
+  any(.accessibility | .. | objects; .name == "AirPods Pro (Output)" and (.states | index("unchecked") != null))
+' "$scratch/visibility-result.0.json"
+
+jq -e '
+  [.elements[] | select(.key != null and (.key | startswith("device-Output-")))] as $outputs |
+  ($outputs[0].key == "device-Output-AirPods Pro") and
+  ($outputs[0].label | endswith(", current")) and
+  any(.elements[]; .text != null and (.text | startswith("Version ")))
+' "$scratch/visibility-result.json"
+
 cargo run --locked -- --window activity --tree "$scratch/activity.json" --snap "$scratch/activity.png"
 jq -e '
   [.elements[].text] | (index("MICROPHONE IN USE") != null) and (index("USB Audio Interface") != null)
