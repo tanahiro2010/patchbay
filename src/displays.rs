@@ -156,6 +156,19 @@ impl DisplayPanel {
             .map(|entry| entry.level)
     }
 
+    pub fn key_applied(&mut self, uuid: &str, level: f32) -> bool {
+        let Some(entry) = self.entry(uuid).filter(|entry| {
+            !entry.previewing
+                && !entry.in_flight
+                && entry.requested.is_none()
+                && entry.level != level
+        }) else {
+            return false;
+        };
+        entry.level = level;
+        true
+    }
+
     pub fn select(&mut self, uuid: &str) {
         self.selected = Some(uuid.to_owned());
     }
@@ -229,6 +242,25 @@ impl DisplayPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hardware_key_result_does_not_replace_a_pending_brightness_drag() {
+        let mut panel = DisplayPanel::fixture();
+        assert!(panel.key_applied("studio", 0.75));
+        assert!(!panel.key_applied("missing", 0.75));
+        let entry = panel.entry("studio").unwrap();
+        entry.previewing = true;
+        assert!(!panel.key_applied("studio", 0.5));
+        let entry = panel.entry("studio").unwrap();
+        entry.previewing = false;
+        entry.in_flight = true;
+        assert!(!panel.key_applied("studio", 0.5));
+        let entry = panel.entry("studio").unwrap();
+        entry.in_flight = false;
+        entry.requested = Some(0.8);
+        assert!(!panel.key_applied("studio", 0.5));
+        assert_eq!(panel.level("studio"), Some(0.75));
+    }
 
     #[test]
     fn brightness_drag_writes_live_and_coalesces_to_the_latest_level() {

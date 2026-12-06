@@ -7,6 +7,7 @@ use rune::{
 use crate::audio::{Device, Direction};
 use crate::bluetooth::Action;
 use crate::displays;
+use crate::media_keys::KeyAccess;
 use crate::picker::{AUDIO_HEADER, DEVICE_LIST, Picker, RowState, device_key};
 
 const ROW_HEIGHT: f32 = 28.0;
@@ -294,6 +295,7 @@ type SettingsSwitch = (
     &'static str,
     bool,
     Option<&'static str>,
+    Option<&'static str>,
     fn(&mut Picker),
 );
 
@@ -357,18 +359,20 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
     if !picker.settings_open {
         return section;
     }
-    let options: [SettingsSwitch; 6] = [
+    let options: [SettingsSwitch; 7] = [
         (
             "automatic",
             "Auto-switch by priority",
             picker.priorities.automatic,
             Some("⌘T"),
+            None,
             Picker::toggle_automatic,
         ),
         (
             "compact-rows",
             "Compact rows",
             picker.priorities.compact_rows,
+            None,
             None,
             Picker::toggle_compact_rows,
         ),
@@ -377,6 +381,7 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
             "Microphone activity",
             picker.priorities.notify_input,
             Some("⌘I"),
+            None,
             Picker::toggle_input_alert,
         ),
         (
@@ -384,12 +389,14 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
             "Audio output activity",
             picker.priorities.notify_output,
             Some("⌘O"),
+            None,
             Picker::toggle_output_alert,
         ),
         (
             "bluetooth-disconnection",
             "Bluetooth disconnection",
             picker.priorities.bluetooth_disconnection,
+            None,
             None,
             Picker::toggle_bluetooth_disconnection,
         ),
@@ -398,27 +405,46 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
             "Dim built-in mic when lid is closed",
             picker.priorities.dim_closed_lid_mic,
             None,
+            None,
             Picker::toggle_dim_closed_lid_mic,
+        ),
+        (
+            "hardware-keys",
+            "Hardware keys control the display",
+            picker.priorities.hardware_keys,
+            None,
+            Some(
+                "Volume, mute and brightness keys adjust a DDC monitor that macOS can't control. Requires Accessibility access.",
+            ),
+            Picker::toggle_hardware_keys,
         ),
     ];
     let mut body = col()
         .key("settings-options")
         .w_full()
         .child(segmented(picker, palette))
-        .children(options.into_iter().map(|(key, title, on, keys, action)| {
-            let hint = keys
-                .filter(|_| picker.show_shortcuts)
-                .map(|keys| shortcut_hint(keys, 12.0, palette));
-            let control = switch(key, title, 13.0, on, hint, palette, action);
-            if let Some(keys) = keys {
-                control
-                    .help(title)
-                    .help_keys(help_keys(keys.trim_start_matches('⌘')))
-                    .shortcut_hint(keys)
-            } else {
-                control
-            }
-        }));
+        .children(
+            options
+                .into_iter()
+                .map(|(key, title, on, keys, help, action)| {
+                    let hint = keys
+                        .filter(|_| picker.show_shortcuts)
+                        .map(|keys| shortcut_hint(keys, 12.0, palette));
+                    let mut control = switch(key, title, 13.0, on, hint, palette, action);
+                    if let Some(help) = help {
+                        control = control.help(help);
+                    }
+                    if let Some(keys) = keys {
+                        control
+                            .help(title)
+                            .help_keys(help_keys(keys.trim_start_matches('⌘')))
+                            .shortcut_hint(keys)
+                    } else {
+                        control
+                    }
+                }),
+        )
+        .children(hardware_keys_permission(picker, palette));
     if !picker.devices().is_empty() {
         body = body.child(visibility_settings(picker, palette));
     }
@@ -430,6 +456,50 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
             palette.tertiary,
         )),
     ))
+}
+
+fn hardware_keys_permission(picker: &Picker, palette: &Palette) -> Option<El> {
+    if !picker.priorities.hardware_keys {
+        return None;
+    }
+    let (status, button) = match &picker.key_access {
+        KeyAccess::Needed => (
+            label("Needs Accessibility access", 11.0, 600.0, palette.warning)
+                .help("If Device Switcher is already listed in Accessibility, remove it and add it again. Rebuilt copies lose access."),
+            Some(
+                row()
+                    .key("hardware-keys-allow")
+                    .role("button")
+                    .label("Allow Device Switcher in Accessibility settings")
+                    .focusable(true)
+                    .on_press_tx(Picker::allow_hardware_keys)
+                    .h(22.0)
+                    .px(6.0)
+                    .center_y()
+                    .radius(5.0)
+                    .hover_fill(palette.hover)
+                    .press_fill(palette.press)
+                    .child(label("Allow in System Settings", 11.0, 600.0, palette.label)),
+            ),
+        ),
+        KeyAccess::Failed(error) => (label(error, 11.0, 600.0, palette.warning), None),
+        KeyAccess::Off | KeyAccess::Active => return None,
+    };
+    Some(
+        col()
+            .key("hardware-keys-permission")
+            .w_full()
+            .pl(8.0)
+            .child(
+                row()
+                    .h(26.0)
+                    .pr(8.0)
+                    .center_y()
+                    .child(status.invalid(true))
+                    .child(spacer())
+                    .children(button),
+            ),
+    )
 }
 
 fn segmented(picker: &Picker, palette: &Palette) -> El {
@@ -1379,7 +1449,12 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
     let palette = Palette::new(cx, picker.preview_accent);
     let separator = || el().h(1.0).mx(8.0).fill(palette.separator).a11y_hidden();
     let panel = glass(
-        col().key("audio-panel").w_full().padding(8.0).gap(6.0),
+        col()
+            .key("audio-panel")
+            .w_full()
+            .padding(8.0)
+            .gap(6.0)
+            .on_key_up(Picker::fixture_key_up),
         23.0,
         &palette,
     )

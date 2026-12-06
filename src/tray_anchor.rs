@@ -13,7 +13,7 @@ pub struct ClickPoint {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventCreate(source: *const c_void) -> *const c_void;
-    fn CGEventGetLocation(event: *const c_void) -> ClickPoint;
+    pub(crate) fn CGEventGetLocation(event: *const c_void) -> ClickPoint;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]

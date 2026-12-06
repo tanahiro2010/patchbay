@@ -66,6 +66,7 @@ pub struct Priorities {
     pub notify_output: bool,
     pub stereo_hfp: bool,
     pub bluetooth_disconnection: bool,
+    pub hardware_keys: bool,
     output: Vec<String>,
     input: Vec<String>,
     hidden_input: BTreeSet<String>,
@@ -85,6 +86,7 @@ impl Default for Priorities {
             notify_output: false,
             stereo_hfp: false,
             bluetooth_disconnection: false,
+            hardware_keys: false,
             output: Vec::new(),
             input: Vec::new(),
             hidden_input: BTreeSet::new(),
@@ -406,6 +408,23 @@ fn remember_connected_order(priorities: &mut Vec<String>, connected_order: Vec<S
 mod tests {
     use super::Priorities;
     use crate::audio::{BluetoothDevice, Device, Direction};
+
+    #[test]
+    fn old_priorities_leave_hardware_keys_off() {
+        let priorities: Priorities = serde_json::from_str(r#"{"automatic":true}"#).unwrap();
+        assert!(!priorities.hardware_keys);
+    }
+
+    #[test]
+    fn hardware_key_preference_survives_serialisation() {
+        let priorities = Priorities {
+            hardware_keys: true,
+            ..Priorities::default()
+        };
+        let saved = serde_json::to_vec(&priorities).unwrap();
+        let restored: Priorities = serde_json::from_slice(&saved).unwrap();
+        assert!(restored.hardware_keys);
+    }
 
     fn device(uid: &str, name: &str, direction: Direction, id: u32) -> Device {
         Device {

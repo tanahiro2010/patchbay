@@ -13,12 +13,16 @@ use crate::activity::{MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 use crate::audio::{self, Device, Direction};
 use crate::bluetooth::{Action, Connections, Request, Status};
 use crate::displays::{self, DisplayPanel};
+use crate::media_keys::policy::{Gate, Latch, MediaKey, Phase, Verdict};
+use crate::media_keys::{self, KeyAccess, Outcome, policy};
 use crate::priorities::{Priorities, PriorityFile, priorities_path, priority_uid};
 
 pub const WIDTH: f32 = 360.0;
 pub const DEVICE_LIST: &str = "audio-devices";
 pub const AUDIO_HEADER: &str = "audio-header";
 const FIXTURE_SONY: &str = "08-00-27-10-20-30";
+const FIXTURE_DDC_OUTPUT: &str = "Studio Display";
+const FIXTURE_DISPLAYS: [(u32, &str); 2] = [(1001, "studio"), (1002, "desk")];
 
 pub enum RowState<'a> {
     Idle,
@@ -220,6 +224,12 @@ pub struct Picker {
     pub priorities: Priorities,
     pub priority_file: PriorityFile,
     pub problem: Option<String>,
+    pub key_access: KeyAccess,
+    media_keys: Option<media_keys::Handle>,
+    key_trust_deadline: Option<f64>,
+    fixture_latch: Latch,
+    fixture_trust_deadline: Option<f64>,
+    fixture_trusted: bool,
     pub airpods_status: Option<(u32, String)>,
     controls: [ControlSlot; 2],
     shown: bool,
@@ -273,6 +283,12 @@ impl Picker {
             priorities: Priorities::default(),
             priority_file: PriorityFile::InMemory,
             problem: None,
+            key_access: KeyAccess::Off,
+            media_keys: None,
+            key_trust_deadline: None,
+            fixture_latch: Latch::default(),
+            fixture_trust_deadline: None,
+            fixture_trusted: false,
             airpods_status: None,
             controls: [ControlSlot::default(), ControlSlot::default()],
             shown: false,
@@ -296,11 +312,12 @@ impl Picker {
 
     pub fn preview() -> Self {
         let mut picker = Self {
+            shown: true,
             displays: DisplayPanel::fixture(),
             devices: [
                 ("AirPods Pro", Direction::Output, true),
                 ("MacBook Pro Speakers", Direction::Output, false),
-                ("Studio Display", Direction::Output, false),
+                (FIXTURE_DDC_OUTPUT, Direction::Output, false),
                 ("MacBook Pro Microphone", Direction::Input, true),
                 ("USB Audio Interface", Direction::Input, false),
             ]
@@ -566,6 +583,16 @@ impl Picker {
             slot.mute_revision.fetch_add(1, Ordering::Relaxed);
         }
         if self.live_audio {
+            if self.priorities.hardware_keys
+                && let Some(keys) = &self.media_keys
+            {
+                keys.recheck_trust();
+                if self.key_access == KeyAccess::Needed {
+                    let deadline = tx.clock() + 1.0;
+                    self.key_trust_deadline = Some(deadline);
+                    tx.wake_at(deadline);
+                }
+            }
             self.refresh();
         }
         self.select_active_output();
@@ -832,6 +859,131 @@ impl Picker {
         self.save(priorities);
     }
 
+    pub fn connect_media_keys(&mut self, handle: media_keys::Handle) {
+        if self.live_audio {
+            if !handle.set_wanted(self.priorities.hardware_keys, false)
+                && self.priorities.hardware_keys
+            {
+                self.key_access = KeyAccess::Failed(media_keys::TAP_ERROR.to_owned());
+            }
+            self.media_keys = Some(handle);
+        }
+    }
+
+    pub fn toggle_hardware_keys(&mut self) {
+        let mut priorities = self.priorities.clone();
+        let on = !priorities.hardware_keys;
+        priorities.hardware_keys = on;
+        if let Err(error) = self.save_priorities(priorities) {
+            self.problem = Some(error);
+            return;
+        }
+        self.key_access = if !on {
+            KeyAccess::Off
+        } else if self.live_audio {
+            if self
+                .media_keys
+                .as_ref()
+                .is_some_and(|keys| keys.set_wanted(true, true))
+            {
+                KeyAccess::Off
+            } else {
+                KeyAccess::Failed(media_keys::TAP_ERROR.to_owned())
+            }
+        } else if self.fixture_trusted {
+            KeyAccess::Active
+        } else {
+            KeyAccess::Needed
+        };
+        if !on
+            && self.live_audio
+            && let Some(keys) = &self.media_keys
+        {
+            keys.set_wanted(false, false);
+        }
+    }
+
+    pub fn allow_hardware_keys(&mut self, tx: &mut Tx) {
+        if self.priorities.hardware_keys && self.key_access == KeyAccess::Needed {
+            if self.live_audio {
+                if !self
+                    .media_keys
+                    .as_ref()
+                    .is_some_and(media_keys::Handle::allow)
+                {
+                    self.key_access =
+                        KeyAccess::Failed("Could not open Accessibility settings".to_owned());
+                }
+            } else {
+                let deadline = tx.clock() + 0.3;
+                self.fixture_trust_deadline = Some(deadline);
+                tx.wake_at(deadline);
+            }
+        }
+    }
+
+    pub fn media_keys_status(&mut self, access: KeyAccess, tx: &mut Tx) -> bool {
+        if !self.priorities.hardware_keys || self.key_access == access {
+            return false;
+        }
+        self.key_access = access;
+        self.key_trust_deadline = None;
+        if self.shown && self.key_access == KeyAccess::Needed {
+            let deadline = tx.clock() + 1.0;
+            self.key_trust_deadline = Some(deadline);
+            tx.wake_at(deadline);
+        }
+        true
+    }
+
+    pub fn media_key_applied(&mut self, outcome: Outcome) -> bool {
+        match outcome {
+            Outcome::Volume {
+                device,
+                uid,
+                volume,
+                muted,
+            } => {
+                let slot = &mut self.controls[control_index(Direction::Output)];
+                if !self.shown
+                    || !slot
+                        .device
+                        .as_ref()
+                        .is_some_and(|(id, current)| *id == device && *current == uid)
+                    || slot.volume_previewing
+                    || slot.volume_writes_pending != 0
+                    || slot.mute_writes_pending != 0
+                    || slot.requested_volume.is_some()
+                {
+                    return false;
+                }
+                slot.volume_revision.fetch_add(1, Ordering::Relaxed);
+                slot.controls.volume = Some(volume);
+                slot.external_volume = Some(volume);
+                if let Some(muted) = muted {
+                    slot.mute_revision.fetch_add(1, Ordering::Relaxed);
+                    slot.controls.muted = Some(muted);
+                    slot.external_muted = Some(muted);
+                }
+                true
+            }
+            Outcome::Brightness { uuid, level } => self.displays.key_applied(&uuid, level),
+            Outcome::Failed {
+                brightness,
+                message,
+            } => {
+                let issue = if brightness {
+                    &mut self.displays.issue
+                } else {
+                    &mut self.problem
+                };
+                let changed = issue.as_ref() != Some(&message);
+                *issue = Some(message);
+                changed
+            }
+        }
+    }
+
     pub fn toggle_visibility_options(&mut self, tx: &mut Tx) {
         self.visibility_open = !self.visibility_open;
         tx.animated();
@@ -890,14 +1042,19 @@ impl Picker {
     }
 
     fn save(&mut self, priorities: Priorities) -> bool {
-        if let Err(error) = self.priority_file.save(&priorities) {
+        if let Err(error) = self.save_priorities(priorities) {
             self.problem = Some(error);
             return false;
         }
-        self.priorities = priorities;
-        self.publish_alerts();
         self.problem = None;
         true
+    }
+
+    fn save_priorities(&mut self, priorities: Priorities) -> Result<(), String> {
+        self.priority_file.save(&priorities)?;
+        self.priorities = priorities;
+        self.publish_alerts();
+        Ok(())
     }
 
     pub fn select_device(&mut self, key: &str) {
@@ -965,6 +1122,30 @@ impl Picker {
 
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
+        if self.live_audio {
+            if self.shown
+                && self.priorities.hardware_keys
+                && self.key_access == KeyAccess::Needed
+                && self
+                    .key_trust_deadline
+                    .is_none_or(|deadline| now >= deadline)
+                && let Some(keys) = &self.media_keys
+            {
+                keys.recheck_trust();
+                self.key_trust_deadline = Some(now + 1.0);
+                tx.wake_at(now + 1.0);
+            }
+        } else if self
+            .fixture_trust_deadline
+            .is_some_and(|deadline| now >= deadline)
+        {
+            self.fixture_trust_deadline = None;
+            self.fixture_trusted = true;
+            if self.priorities.hardware_keys {
+                self.key_access = KeyAccess::Active;
+                changed = true;
+            }
+        }
         if self
             .shortcut_deadline
             .is_some_and(|deadline| now >= deadline)
@@ -1381,6 +1562,16 @@ impl Picker {
     }
 
     pub fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if !self.live_audio
+            && let Some(key) = fixture_media_key(&event.key)
+        {
+            let phase = if tx.key_repeat() {
+                Phase::Repeat
+            } else {
+                Phase::Down
+            };
+            return self.simulate_media_key(key, phase, event.mods);
+        }
         match event.key {
             Key::Function(8) if !self.live_audio && !tx.key_repeat() => {
                 self.fixture_external_default()
@@ -1424,6 +1615,103 @@ impl Picker {
         }
         true
     }
+
+    pub fn fixture_key_up(&mut self, event: &KeyEvent, _: &mut Tx) -> bool {
+        !self.live_audio
+            && fixture_media_key(&event.key)
+                .is_some_and(|key| self.simulate_media_key(key, Phase::Up, event.mods))
+    }
+
+    fn simulate_media_key(&mut self, key: MediaKey, phase: Phase, mods: Mods) -> bool {
+        let controls = self.controls(Direction::Output);
+        let device = self
+            .controlled_device(Direction::Output)
+            .filter(|device| device.uid == FIXTURE_DDC_OUTPUT)
+            .cloned();
+        let gate = (self.priorities.hardware_keys && self.fixture_trusted).then(|| Gate {
+            volume: device
+                .as_ref()
+                .filter(|_| controls.volume.is_some())
+                .map(|device| device.id),
+            mute: controls.muted.is_some(),
+            displays: FIXTURE_DISPLAYS.iter().map(|(id, _)| *id).collect(),
+            main_display: FIXTURE_DISPLAYS[0].0,
+        });
+        let step = match mods {
+            Mods { cmd: true, .. }
+            | Mods { ctrl: true, .. }
+            | Mods { logo: true, .. }
+            | Mods {
+                alt: true,
+                shift: false,
+                ..
+            } => None,
+            Mods {
+                alt: true,
+                shift: true,
+                ..
+            } => Some(policy::Step::Fine),
+            _ => Some(policy::Step::Coarse),
+        };
+        match policy::decide(
+            key,
+            phase,
+            step,
+            None,
+            gate.as_ref(),
+            false,
+            &mut self.fixture_latch,
+        ) {
+            Verdict::Pass => false,
+            Verdict::Swallow => true,
+            Verdict::Act(action) => {
+                let outcome = match action {
+                    policy::Action::Volume { up, step, .. } => {
+                        device
+                            .zip(controls.volume)
+                            .map(|(device, volume)| Outcome::Volume {
+                                device: device.id,
+                                uid: device.uid,
+                                volume: policy::next_level(volume, up, step),
+                                muted: controls.muted.map(|_| false),
+                            })
+                    }
+                    policy::Action::ToggleMute { .. } => device
+                        .zip(controls.volume.zip(controls.muted))
+                        .map(|(device, (volume, muted))| Outcome::Volume {
+                            device: device.id,
+                            uid: device.uid,
+                            volume,
+                            muted: Some(!muted),
+                        }),
+                    policy::Action::Brightness { display, up, step } => FIXTURE_DISPLAYS
+                        .iter()
+                        .find(|(id, _)| *id == display)
+                        .and_then(|(_, uuid)| {
+                            self.displays.level(uuid).map(|level| Outcome::Brightness {
+                                uuid: (*uuid).to_owned(),
+                                level: policy::next_level(level, up, step),
+                            })
+                        }),
+                };
+                if let Some(outcome) = outcome {
+                    self.media_key_applied(outcome);
+                }
+                true
+            }
+        }
+    }
+}
+
+fn fixture_media_key(key: &Key) -> Option<MediaKey> {
+    match key {
+        Key::Function(3) => Some(MediaKey::BrightnessDown),
+        Key::Function(4) => Some(MediaKey::BrightnessUp),
+        Key::Function(5) => Some(MediaKey::VolumeDown),
+        Key::Function(6) => Some(MediaKey::VolumeUp),
+        Key::Function(7) => Some(MediaKey::Mute),
+        _ => None,
+    }
 }
 
 pub fn device_key(device: &Device) -> String {
@@ -1437,6 +1725,73 @@ pub fn device_key(device: &Device) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hardware_key_toggle_persists_without_clearing_audio_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("priorities.json");
+        let mut picker = Picker::with_priorities(Ok(path.clone()));
+        picker.problem = Some("Audio issue".into());
+        picker.toggle_hardware_keys();
+        assert!(Priorities::load(&path).unwrap().hardware_keys);
+        assert_eq!(picker.key_access, KeyAccess::Needed);
+        assert_eq!(picker.problem.as_deref(), Some("Audio issue"));
+        picker.toggle_hardware_keys();
+        assert!(!Priorities::load(&path).unwrap().hardware_keys);
+        assert_eq!(picker.key_access, KeyAccess::Off);
+    }
+
+    #[test]
+    fn hardware_volume_does_not_replace_a_pending_drag() {
+        let mut picker = Picker::preview();
+        picker.fixture_external_default();
+        let device = picker.controlled_device(Direction::Output).unwrap().clone();
+        let outcome = || Outcome::Volume {
+            device: device.id,
+            uid: device.uid.clone(),
+            volume: 0.75,
+            muted: None,
+        };
+        let output = control_index(Direction::Output);
+        picker.controls[output].volume_previewing = true;
+        assert!(!picker.media_key_applied(outcome()));
+        picker.controls[output].volume_previewing = false;
+        picker.controls[output].requested_volume = Some(0.7);
+        assert!(!picker.media_key_applied(outcome()));
+        assert_eq!(picker.controls(Direction::Output).volume, Some(0.65));
+        picker.controls[output].requested_volume = None;
+        assert!(picker.media_key_applied(outcome()));
+        assert_eq!(picker.controls(Direction::Output).volume, Some(0.75));
+        assert_eq!(picker.controls(Direction::Output).muted, Some(false));
+    }
+
+    #[test]
+    fn hardware_key_errors_follow_the_affected_control() {
+        let mut picker = Picker::preview();
+        assert!(picker.media_key_applied(Outcome::Failed {
+            brightness: true,
+            message: "Display issue".into()
+        }));
+        assert!(picker.media_key_applied(Outcome::Failed {
+            brightness: false,
+            message: "Audio issue".into()
+        }));
+        assert_eq!(picker.displays.issue.as_deref(), Some("Display issue"));
+        assert_eq!(picker.problem.as_deref(), Some("Audio issue"));
+        assert_eq!(picker.key_access, KeyAccess::Off);
+    }
+
+    #[test]
+    fn fixture_access_grant_completes_on_poll() {
+        let mut picker = Picker::preview();
+        let mut tx = Tx::default();
+        picker.toggle_hardware_keys();
+        picker.allow_hardware_keys(&mut tx);
+        assert!(!picker.poll(0.2, &mut tx));
+        assert_eq!(picker.key_access, KeyAccess::Needed);
+        assert!(picker.poll(0.3, &mut tx));
+        assert_eq!(picker.key_access, KeyAccess::Active);
+    }
 
     #[test]
     fn open_preview_selects_the_in_use_output() {

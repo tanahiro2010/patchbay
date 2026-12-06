@@ -3,6 +3,7 @@ mod bluetooth;
 mod displays;
 mod instance;
 mod launch;
+mod media_keys;
 mod picker;
 mod priorities;
 mod tray_anchor;
@@ -184,8 +185,15 @@ fn main() {
                 activity::Monitor::start(alerts, tray.clone(), popup_handle, picker_handle.clone())
                     .inspect_err(|error| eprintln!("Audio activity monitor unavailable: {error}"))
                     .ok();
+            let media_keys = media_keys::MediaKeys::start(picker_handle.clone());
+            let keys = media_keys.handle();
+            picker_handle.update({
+                let keys = keys.clone();
+                move |picker, _| picker.connect_media_keys(keys)
+            });
             let queued = Arc::new(AtomicBool::new(false));
             let refresh = move || {
+                keys.refresh();
                 if !queued.swap(true, Ordering::AcqRel) {
                     let queued = queued.clone();
                     picker_handle.update_if(move |picker, tx| {
@@ -201,7 +209,7 @@ fn main() {
                 .inspect_err(|error| eprintln!("Lid updates unavailable: {error}"))
                 .ok();
             refresh();
-            runtime_resources.replace(Some((monitor, watcher, lid_watcher, tray)));
+            runtime_resources.replace(Some((monitor, watcher, lid_watcher, media_keys, tray)));
 
             [
                 WindowSpec::from_app("picker", picker)
