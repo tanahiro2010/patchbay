@@ -1,5 +1,6 @@
 mod activity;
 mod bluetooth;
+mod device_kind;
 mod displays;
 mod instance;
 mod launch;

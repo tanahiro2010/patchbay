@@ -7,6 +7,7 @@ use rune::{
 
 use crate::audio::{Device, Direction};
 use crate::bluetooth::Action;
+use crate::device_kind::DeviceKind;
 use crate::displays;
 use crate::media_keys::KeyAccess;
 use crate::picker::{AUDIO_HEADER, DEVICE_LIST, Picker, RowState, device_key};
@@ -680,35 +681,20 @@ fn audio_glyph(direction: Direction, muted: bool) -> &'static Icon {
     }
 }
 
-fn device_glyph(device: &Device) -> &'static Icon {
-    let name = device.name.to_ascii_lowercase();
-    if device.built_in {
-        &LAPTOP
-    } else if device.bluetooth || ["airpods", "beats"].iter().any(|part| name.contains(part)) {
-        &HEADPHONES
-    } else if ["blackhole", "virtual", "aggregate"]
-        .iter()
-        .any(|part| name.contains(part))
-    {
-        &WAVEFORM
-    } else if ["display", "hdmi", "dell", "monitor"]
-        .iter()
-        .any(|part| name.contains(part))
-    {
-        &DISPLAY
-    } else if ["iphone", "iphn", "continuity"]
-        .iter()
-        .any(|part| name.contains(part))
-    {
-        &PHONE
-    } else if ["webcam", "camera", "c922"]
-        .iter()
-        .any(|part| name.contains(part))
-    {
-        &CAMERA
-    } else {
-        audio_glyph(device.direction, false)
+pub(crate) fn kind_glyph(kind: DeviceKind, direction: Direction) -> &'static Icon {
+    match kind {
+        DeviceKind::BuiltIn => &LAPTOP,
+        DeviceKind::Earbuds | DeviceKind::Headphones => &HEADPHONES,
+        DeviceKind::Virtual => &WAVEFORM,
+        DeviceKind::Display => &DISPLAY,
+        DeviceKind::Phone => &PHONE,
+        DeviceKind::Camera => &CAMERA,
+        DeviceKind::Other => audio_glyph(direction, false),
     }
+}
+
+fn device_glyph(device: &Device) -> &'static Icon {
+    kind_glyph(DeviceKind::of(device), device.direction)
 }
 
 fn disc(size: f32) -> El {
