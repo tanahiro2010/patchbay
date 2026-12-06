@@ -24,7 +24,7 @@ cat > "$scratch/drag.json" <<'JSON'
 JSON
 
 cargo run --locked -- --window picker --script "$scratch/drag.json" --at 2.05 --size 360x600 \
-  --tree "$scratch/drag-result.json" --tree-at 0.50,1.15,1.35
+  --tree "$scratch/drag-result.json" --tree-at 0.50,1.15,1.35,1.90
 
 jq -e '
   [.elements[] | select(.key != null and (.key | startswith("device-Output-")))] as $outputs |
@@ -40,6 +40,14 @@ jq -e -s '
   ($outputs[1][0].key == "device-Output-AirPods Pro") and
   ($outputs[1][0].label | endswith(", current"))
 ' "$scratch/drag-result.2.json" "$scratch/drag-result.json"
+
+jq -e -s '
+  map(.elements[] | select(.key == "device-Output-AirPods Pro").rect[1]) as [$start, $down, $bottom, $up, $top] |
+  $start < $down and $down < $bottom and
+  $top < $up and $up < $bottom and
+  $start == $top
+' "$scratch/sections.json" "$scratch/drag-result.0.json" "$scratch/drag-result.1.json" \
+  "$scratch/drag-result.3.json" "$scratch/drag-result.json"
 
 cat > "$scratch/keys.json" <<'JSON'
 {"events": [

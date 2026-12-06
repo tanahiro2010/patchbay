@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
-use rune::{AppHandle, Key, KeyEvent, TextEdit, Tray, Tx};
+use rune::{AppHandle, Curve, Easing, Key, KeyEvent, TextEdit, Tray, Tx};
 
 use crate::activity::{MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 use crate::audio::{self, Device, Direction};
@@ -231,9 +231,9 @@ impl Picker {
             + 1
     }
 
-    fn reorder(&mut self, delta: isize) {
+    fn reorder(&mut self, delta: isize, tx: &mut Tx) {
         if let Some(destination) = self.selected.checked_add_signed(delta) {
-            self.move_priority(self.selected, destination);
+            self.move_priority(self.selected, destination, tx);
         }
     }
 
@@ -263,14 +263,14 @@ impl Picker {
             return;
         }
         if finished {
-            self.move_priority(from, to);
+            self.move_priority(from, to, tx);
             self.reveal_selected(tx);
         } else {
             self.drop_target = Some(target.to_owned());
         }
     }
 
-    fn move_priority(&mut self, from: usize, to: usize) {
+    fn move_priority(&mut self, from: usize, to: usize, tx: &mut Tx) {
         let results = self.results();
         let (Some(source), Some(target)) = (results.get(from), results.get(to)) else {
             return;
@@ -292,6 +292,8 @@ impl Picker {
                 self.apply_priority(direction);
             }
             self.reselect(Some((&uid, direction)));
+            tx.animated();
+            tx.motion_curve(Curve::tween(0.22, Easing::EASE_IN_OUT));
         }
     }
 
@@ -472,7 +474,7 @@ impl Picker {
                     1
                 };
                 if event.mods.cmd {
-                    self.reorder(delta);
+                    self.reorder(delta, tx);
                 } else {
                     self.move_selection(delta);
                 }
