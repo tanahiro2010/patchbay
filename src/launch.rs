@@ -49,32 +49,16 @@ mod tests {
             classify(&["--fixture-audio"]),
             Mode::Tooling(vec!["--tree".into(), "/dev/stdout".into()])
         );
-        for args in [
-            &[
-                "--fixture-audio",
-                "--window",
-                "picker",
-                "--tree",
-                "out.json",
-            ][..],
-            &["--snap", "out.png"],
-            &["--html", "out.html"],
-            &["--script", "input.json"],
-            &["--trace", "trace.json"],
-            &["--frames", "2"],
-            &["--duration", "2"],
-            &["--out", "frames"],
-            &["--video", "out.mp4"],
-            &["--strip", "out.png"],
-            &["--list-scenes"],
-            &["--first-pixels"],
-            &["--list-windows"],
-            &["--desktop", "background.png"],
-        ] {
-            let Mode::Tooling(argv) = classify(args) else {
-                panic!("{args:?}");
-            };
-            assert!(rune::tooling::Args::parse_from(argv).headless(), "{args:?}");
-        }
+        let args = [
+            "--fixture-audio",
+            "--window",
+            "picker",
+            "--tree",
+            "out.json",
+        ];
+        assert_eq!(
+            classify(&args),
+            Mode::Tooling(args.map(str::to_owned).into())
+        );
     }
 }

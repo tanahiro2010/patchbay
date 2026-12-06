@@ -9,7 +9,7 @@ const SPEAKERS = 'device-Output-MacBook Pro Speakers'
 const STUDIO = 'device-Output-Studio Display'
 const MIC = 'device-Input-MacBook Pro Microphone'
 
-def main [binary?: path, --release: path] {
+def main [binary?: path, --release: path, --status-item-guard: path] {
     let picker = if $binary == null {
         [cargo run --locked --]
     } else {
@@ -21,27 +21,55 @@ def main [binary?: path, --release: path] {
     }
     let scratch = mktemp --directory
     let failure = try {
+        if $status_item_guard != null {
+            let tree = $scratch | path join guarded.json
+            let guarded = (
+                ^timeout 30s env $"DYLD_INSERT_LIBRARIES=($status_item_guard)" $binary --window picker --tree $tree
+                | complete
+            )
+            assert equal $guarded.exit_code 0
+            assert (
+                $guarded.stderr
+                | str contains 'Observing NSStatusBar status item creation'
+            )
+            assert (has-key (open $tree) $AIRPODS)
+        }
         if $release != null {
-            for args in [
-                [
-                    --window
-                    picker
-                    --tree
-                    ($scratch | path join release.json)
-                ]
-                [--fixture-audio]
-                [--list-windows]
-            ] {
-                let result = ^timeout 10s $release ...$args | complete
-                assert equal $result.exit_code 1
-                assert ($result.stderr | str contains 'this build has no agent tooling')
-            }
+            check-release $release $scratch
         }
         check-picker $picker $scratch
         null
     } catch {|err| $err }
     rm --recursive $scratch
     if $failure != null { error make $failure }
+}
+
+def check-release [binary: path, dir: path] {
+    let output = $dir | path join result
+    for args in [
+        [--window picker --tree $output]
+        [--fixture-audio]
+        [--snap $output]
+        [--html $output]
+        [
+            --script
+            ($FIXTURES | path join keys.json)
+        ]
+        [--trace $output]
+        [--frames 2]
+        [--duration 2]
+        [--out $output]
+        [--video $output]
+        [--strip $output]
+        [--list-scenes]
+        [--first-pixels]
+        [--list-windows]
+        [--desktop $output]
+    ] {
+        let result = ^timeout 10s $binary ...$args | complete
+        assert equal $result.exit_code 1 $'Expected ($args) to fail without Rune tooling'
+        assert ($result.stderr | str contains 'this build has no agent tooling') $result.stderr
+    }
 }
 
 def --wrapped render [
