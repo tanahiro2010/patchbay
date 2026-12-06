@@ -23,8 +23,8 @@ type AudioObjectPropertyListenerProc = unsafe extern "C" fn(
 
 const SYSTEM_OBJECT: AudioObjectId = 1;
 const SCOPE_GLOBAL: AudioObjectPropertyScope = u32::from_be_bytes(*b"glob");
-const SCOPE_INPUT: AudioObjectPropertyScope = u32::from_be_bytes(*b" in ");
-const SCOPE_OUTPUT: AudioObjectPropertyScope = u32::from_be_bytes(*b"out ");
+const SCOPE_INPUT: AudioObjectPropertyScope = u32::from_be_bytes(*b"inpt");
+const SCOPE_OUTPUT: AudioObjectPropertyScope = u32::from_be_bytes(*b"outp");
 const ELEMENT_MAIN: AudioObjectPropertyElement = 0;
 
 const PROPERTY_DEVICES: AudioObjectPropertySelector = u32::from_be_bytes(*b"dev#");
