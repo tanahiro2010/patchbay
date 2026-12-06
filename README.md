@@ -27,7 +27,7 @@ Click the menu bar icon to open the picker beneath it. The **Audio** section gro
 | ⌘, | Expand or collapse Settings |
 | Esc | Close Settings or dismiss the picker |
 
-The input and output sliders follow the current macOS defaults and show which devices they control. Volume and mute are available when the device provides writable controls. The output slider reflects changes from the Mac’s volume keys. If macOS does not expose a monitor’s controls, the app can use DDC directly or through [BetterDisplay](https://betterdisplay.pro/) if it is running. Apps with their own device selection can continue to use a different device.
+The input and output sliders follow the current macOS defaults and show which devices they control. Volume and mute are available when the device provides writable controls. The output slider reflects changes the Mac’s volume keys make through CoreAudio. For a monitor with DDC/CI volume and mute, Device Switcher can use those controls directly. It can also use [BetterDisplay](https://betterdisplay.pro/) if it is running. Apps with their own device selection can continue to use a different device.
 
 For a DDC monitor, enable **Listen to native audio keys** in BetterDisplay and target the display matching the current audio output. [BetterDisplay volume key setup](https://betterdisplay.pro/guide/tutorials/volume-keys-follow-audio-output/)
 
@@ -35,7 +35,7 @@ Click a row to select it, or drag it up or down to change its priority within it
 
 ### Bluetooth audio
 
-Paired Bluetooth audio devices appear in the relevant priority lists when macOS reports their audio capabilities or Device Switcher has seen their routes. Click **Connect**, double-click a dimmed row, or select it with the keyboard and press Return to reconnect. Enable **Bluetooth disconnection** in **Settings** to add **Disconnect** to the right-click menu on connected rows.
+Paired Bluetooth audio devices appear in the relevant priority lists when macOS reports their audio capabilities or Device Switcher has seen their routes. Click **Connect**, double-click a dimmed row, or select it with the keyboard and press Return to reconnect. A failed connection leaves **Connect** available and shows a failure on the row. Enable **Bluetooth disconnection** in **Settings** to add **Disconnect** to the right-click menu on connected rows.
 
 ### Displays
 
@@ -45,9 +45,9 @@ Expand **Displays** to adjust the active MacBook screen and compatible external 
 
 ## Settings and activity
 
-Expand **Settings** below the device lists. **Compact rows** reduces row spacing, and **Device text size** has 12- and 14-point options. Turn **Auto-switch by priority** on to keep the first visible, available device as the macOS default for its list. **Current** shows the macOS default. Priority is saved by device identity, so unplugging a device preserves its place. Use **Settings → Visible devices** to hide an input or output and restore it at the same priority.
+Expand **Settings** below the device lists. **Compact rows** reduces row spacing, and **Device text size** has 11- and 14-point options. Turn **Auto-switch by priority** on to keep the first visible, available device as the macOS default for its list. With automatic switching off, press Return to switch manually. **Current** shows the macOS default. Priority is saved by device identity, so unplugging a device preserves its place. Use **Settings → Visible devices** to hide an input or output and restore it at the same priority.
 
-**Dim built-in mic when lid is closed** changes its appearance while leaving its saved priority and visibility intact.
+**Dim built-in mic when lid is closed** dims the built-in input and skips it when choosing a default microphone.
 
 ![The Settings accordion expanded, with toggles for device activity](docs/images/settings.png)
 

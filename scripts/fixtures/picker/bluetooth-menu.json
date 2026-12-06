@@ -1,0 +1,8 @@
+{"events": [
+  {"t": 0.10, "type": "tap", "key": "connect-device-Input-Bluetooth:08-00-27-10-20-30"},
+  {"t": 0.45, "type": "secondary-click", "key": "device-Output-Bluetooth:08-00-27-10-20-30"},
+  {"t": 0.70, "type": "key", "name": ",", "cmd": true},
+  {"t": 1.20, "type": "tap", "key": "bluetooth-disconnection"},
+  {"t": 1.50, "type": "secondary-click", "key": "device-Output-Bluetooth:08-00-27-10-20-30"},
+  {"t": 1.75, "type": "menu-pick", "id": "disconnect"}
+]}

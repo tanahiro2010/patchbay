@@ -7,10 +7,8 @@ type Sel = *mut c_void;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BluetoothDevice {
-    pub uid: Option<String>,
     pub name: String,
     pub address: String,
-    pub connected: bool,
     pub has_output: bool,
     pub has_input: bool,
 }
@@ -59,65 +57,24 @@ impl Drop for AutoreleasePool {
     }
 }
 
-/// Resolves a previously known CoreAudio Bluetooth route UID to its paired device.
-pub fn paired_device_for_uid(uid: &str) -> Result<Option<BluetoothDevice>, String> {
-    let Some(address) = address_from_audio_uid(uid) else {
-        return Ok(None);
-    };
-
+/// Lists paired devices and any audio capabilities advertised in their cached records.
+pub fn paired_devices() -> Result<Vec<BluetoothDevice>, String> {
     let _pool = AutoreleasePool::new();
-    let devices = paired_devices()?;
-    let count = send_usize(devices, selector(c"count"));
-
-    for index in 0..count {
-        let device = unsafe { send_id_usize(devices, selector(c"objectAtIndex:"), index) };
-        if address_string(device).as_deref() != Some(address.as_str()) {
-            continue;
-        }
-
-        let name = string_property(device, c"nameOrAddress")
-            .filter(|name| canonical_address(name).as_deref() != Some(address.as_str()))
-            .unwrap_or_else(|| address.clone());
-
-        return Ok(Some(BluetoothDevice {
-            uid: Some(uid.to_owned()),
-            name,
-            address,
-            connected: send_bool(device, selector(c"isConnected")),
-            has_output: capabilities(device).0,
-            has_input: capabilities(device).1,
-        }));
-    }
-
-    Ok(None)
-}
-
-/// Returns paired devices with sufficient cached evidence that they provide Bluetooth audio.
-pub fn paired_audio_devices() -> Result<Vec<BluetoothDevice>, String> {
-    let _pool = AutoreleasePool::new();
-    let devices = paired_devices()?;
+    let devices = paired_device_array()?;
     let count = send_usize(devices, selector(c"count"));
     let mut audio_devices = Vec::new();
 
     for index in 0..count {
         let device = unsafe { send_id_usize(devices, selector(c"objectAtIndex:"), index) };
-        let (has_output, has_input) = capabilities(device);
-        if !has_output && !has_input {
-            continue;
-        }
-
         let Some(address) = address_string(device) else {
             continue;
         };
-        let name = string_property(device, c"nameOrAddress")
-            .filter(|name| canonical_address(name).as_deref() != Some(address.as_str()))
-            .unwrap_or_else(|| address.clone());
+        let name = device_name(device, &address);
+        let (has_output, has_input) = capabilities(device);
 
         audio_devices.push(BluetoothDevice {
-            uid: None,
             name,
             address,
-            connected: send_bool(device, selector(c"isConnected")),
             has_output,
             has_input,
         });
@@ -130,8 +87,8 @@ pub fn paired_audio_devices() -> Result<Vec<BluetoothDevice>, String> {
 ///
 /// The IOBluetooth call can block while macOS attempts the connection. Run it away from
 /// the UI thread.
-pub fn reconnect(uid: &str) -> Result<(), String> {
-    with_route_device(uid, |device, name| {
+pub fn reconnect(address: &str) -> Result<(), String> {
+    with_paired_device(address, |device, name| {
         if send_bool(device, selector(c"isConnected")) {
             return Ok(());
         }
@@ -149,8 +106,8 @@ pub fn reconnect(uid: &str) -> Result<(), String> {
 }
 
 /// Synchronously closes the Bluetooth connection for this known audio route.
-pub fn disconnect(uid: &str) -> Result<(), String> {
-    with_route_device(uid, |device, name| {
+pub fn disconnect(address: &str) -> Result<(), String> {
+    with_paired_device(address, |device, name| {
         if !send_bool(device, selector(c"isConnected")) {
             return Ok(());
         }
@@ -170,23 +127,38 @@ pub fn disconnect(uid: &str) -> Result<(), String> {
 /// Extracts a Bluetooth MAC address from a CoreAudio route UID and normalises it to
 /// uppercase, hyphen-separated octets.
 pub fn address_from_audio_uid(uid: &str) -> Option<String> {
+    let uid = uid.trim();
     if let Some((address, direction)) = uid.rsplit_once(':')
-        && matches!(direction, "input" | "output")
+        && (direction.eq_ignore_ascii_case("input") || direction.eq_ignore_ascii_case("output"))
         && let Some(address) = canonical_address(address)
     {
         return Some(address);
     }
-    let lower = uid.to_ascii_lowercase();
-    let bluetooth_marker = lower.find("bluetooth")?;
-    let suffix = &uid.as_bytes()[bluetooth_marker + "bluetooth".len()..];
-
-    for start in 0..suffix.len() {
-        if let Some(address) = parse_address_at(suffix, start) {
-            return Some(address);
-        }
+    let prefix = uid.get(.."bluetooth".len())?;
+    if !prefix.eq_ignore_ascii_case("bluetooth") {
+        return None;
     }
-
-    None
+    let suffix = &uid["bluetooth".len()..];
+    [17, 12].into_iter().find_map(|length| {
+        suffix
+            .as_bytes()
+            .windows(length)
+            .enumerate()
+            .find_map(|(start, _)| {
+                let end = start + length;
+                if start
+                    .checked_sub(1)
+                    .is_some_and(|before| suffix.as_bytes()[before].is_ascii_alphanumeric())
+                    || suffix
+                        .as_bytes()
+                        .get(end)
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                {
+                    return None;
+                }
+                canonical_address(suffix.get(start..end)?)
+            })
+    })
 }
 
 fn capabilities(device: Id) -> (bool, bool) {
@@ -252,22 +224,18 @@ fn cached_audio_services(device: Id) -> (bool, bool) {
     (has_headset_service, has_audio_sink_service)
 }
 
-fn with_route_device(
-    uid: &str,
+fn with_paired_device(
+    address: &str,
     action: impl FnOnce(Id, &str) -> Result<(), String>,
 ) -> Result<(), String> {
-    let address = address_from_audio_uid(uid)
-        .ok_or_else(|| "The selected device is not a Bluetooth audio route".to_owned())?;
     let _pool = AutoreleasePool::new();
-    let devices = paired_devices()?;
+    let devices = paired_device_array()?;
     let count = send_usize(devices, selector(c"count"));
 
     for index in 0..count {
         let device = unsafe { send_id_usize(devices, selector(c"objectAtIndex:"), index) };
-        if address_string(device).as_deref() == Some(address.as_str()) {
-            let name = string_property(device, c"nameOrAddress")
-                .filter(|name| canonical_address(name).as_deref() != Some(address.as_str()))
-                .unwrap_or_else(|| address.clone());
+        if address_string(device).as_deref() == Some(address) {
+            let name = device_name(device, address);
             return action(device, &name);
         }
     }
@@ -275,7 +243,13 @@ fn with_route_device(
     Err("The Bluetooth device is no longer paired".to_owned())
 }
 
-fn paired_devices() -> Result<Id, String> {
+fn device_name(device: Id, address: &str) -> String {
+    string_property(device, c"nameOrAddress")
+        .filter(|name| canonical_address(name).as_deref() != Some(address))
+        .unwrap_or_else(|| address.to_owned())
+}
+
+fn paired_device_array() -> Result<Id, String> {
     let class = unsafe { objc_getClass(c"IOBluetoothDevice".as_ptr()) };
     if class.is_null() {
         return Err("IOBluetooth is unavailable".to_owned());
@@ -416,6 +390,20 @@ mod tests {
         let expected = Some("08-00-27-10-20-3A".to_owned());
         assert_eq!(address_from_audio_uid("08-00-27-10-20-3a:input"), expected);
         assert_eq!(address_from_audio_uid("08:00:27:10:20:3A:output"), expected);
+        assert_eq!(address_from_audio_uid("08:00:27:10:20:3A:Output"), expected);
+        assert_eq!(
+            address_from_audio_uid("BluetoothAudioDevice: 08-00-27-10-20-3a"),
+            expected
+        );
+        assert_eq!(
+            address_from_audio_uid("Bluetooth:08-00-27-10-20-3a:input"),
+            expected
+        );
         assert_eq!(address_from_audio_uid("USB:08-00-27-10-20-3A:input"), None);
+        assert_eq!(
+            address_from_audio_uid("VirtualBluetooth:08002710203aff"),
+            None
+        );
+        assert_eq!(address_from_audio_uid("Bluetooth:08002710203aff"), None);
     }
 }

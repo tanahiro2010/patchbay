@@ -1,0 +1,194 @@
+use std::collections::HashMap;
+
+use crate::audio::{Device, Direction, address_from_audio_uid};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Connect(Direction),
+    Disconnect,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Request {
+    id: u64,
+    pub action: Action,
+}
+
+impl Request {
+    pub fn timeout(self) -> String {
+        match self.action {
+            Action::Connect(direction) => {
+                format!(
+                    "macOS did not expose the Bluetooth {} route",
+                    direction.label()
+                )
+            }
+            Action::Disconnect => "macOS still reports a Bluetooth audio route".to_owned(),
+        }
+    }
+}
+
+pub enum Status<'a> {
+    Idle,
+    Pending,
+    Failed(&'a str),
+}
+
+struct Operation {
+    request: Request,
+    error: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Connections {
+    next_id: u64,
+    operations: HashMap<String, Operation>,
+}
+
+impl Connections {
+    pub fn start(&mut self, address: String, action: Action) -> Option<Request> {
+        if self
+            .operations
+            .get(&address)
+            .is_some_and(|operation| operation.error.is_none())
+        {
+            return None;
+        }
+        self.next_id += 1;
+        let request = Request {
+            id: self.next_id,
+            action,
+        };
+        self.operations.insert(
+            address,
+            Operation {
+                request,
+                error: None,
+            },
+        );
+        Some(request)
+    }
+
+    pub fn fail(&mut self, address: &str, request: Request, error: String) -> bool {
+        let Some(operation) = self
+            .operations
+            .get_mut(address)
+            .filter(|operation| operation.request == request && operation.error.is_none())
+        else {
+            return false;
+        };
+        operation.error = Some(error);
+        true
+    }
+
+    pub fn observe(&mut self, devices: &[Device]) -> bool {
+        let previous_count = self.operations.len();
+        self.operations.retain(|address, operation| {
+            let attached = |direction: Option<Direction>| {
+                devices.iter().any(|device| {
+                    device.available
+                        && direction.is_none_or(|direction| device.direction == direction)
+                        && address_from_audio_uid(&device.uid).as_ref() == Some(address)
+                })
+            };
+            match operation.request.action {
+                Action::Connect(direction) => !attached(Some(direction)),
+                Action::Disconnect => attached(None),
+            }
+        });
+        self.operations.len() != previous_count
+    }
+
+    pub fn status(&self, device: &Device) -> Status<'_> {
+        let Some(operation) =
+            address_from_audio_uid(&device.uid).and_then(|address| self.operations.get(&address))
+        else {
+            return Status::Idle;
+        };
+        match operation.request.action {
+            Action::Connect(_) if device.available => Status::Idle,
+            Action::Disconnect if !device.available => Status::Idle,
+            _ => match (&operation.error, operation.request.action) {
+                (Some(_), Action::Connect(direction)) if device.direction != direction => {
+                    Status::Idle
+                }
+                (Some(error), _) => Status::Failed(error),
+                (None, _) => Status::Pending,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ADDRESS: &str = "08-00-27-10-20-30";
+
+    fn route(direction: Direction, available: bool) -> Device {
+        Device {
+            id: 1,
+            uid: format!("Bluetooth:{ADDRESS}"),
+            name: "Headphones".to_owned(),
+            direction,
+            active: false,
+            available,
+            can_be_default: available,
+            bluetooth: true,
+            built_in: false,
+            supports_stereo_hfp: false,
+        }
+    }
+
+    #[test]
+    fn connect_waits_for_the_requested_direction_and_ignores_stale_results() {
+        let mut connections = Connections::default();
+        let first = connections
+            .start(ADDRESS.into(), Action::Connect(Direction::Output))
+            .unwrap();
+        assert!(!connections.observe(&[route(Direction::Input, true)]));
+        assert!(matches!(
+            connections.status(&route(Direction::Output, false)),
+            Status::Pending
+        ));
+        assert!(connections.observe(&[route(Direction::Output, true)]));
+        let next = connections
+            .start(ADDRESS.into(), Action::Disconnect)
+            .unwrap();
+        assert!(!connections.fail(ADDRESS, first, first.timeout()));
+        assert!(connections.fail(ADDRESS, next, next.timeout()));
+        assert!(matches!(
+            connections.status(&route(Direction::Output, true)),
+            Status::Failed(_)
+        ));
+        assert!(!connections.observe(&[route(Direction::Input, true)]));
+        assert!(connections.observe(&[]));
+    }
+
+    #[test]
+    fn failed_connect_is_visible_and_can_be_attempted_again() {
+        let mut connections = Connections::default();
+        let request = connections
+            .start(ADDRESS.into(), Action::Connect(Direction::Input))
+            .unwrap();
+        assert!(
+            connections
+                .start(ADDRESS.into(), Action::Connect(Direction::Input))
+                .is_none()
+        );
+        assert!(connections.fail(ADDRESS, request, request.timeout()));
+        assert!(matches!(
+            connections.status(&route(Direction::Input, false)),
+            Status::Failed(_)
+        ));
+        assert!(matches!(
+            connections.status(&route(Direction::Output, false)),
+            Status::Idle
+        ));
+        assert!(
+            connections
+                .start(ADDRESS.into(), Action::Connect(Direction::Input))
+                .is_some()
+        );
+    }
+}

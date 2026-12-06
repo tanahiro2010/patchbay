@@ -10,7 +10,7 @@ mod better_display;
 mod bluetooth;
 
 pub use bluetooth::{
-    address_from_audio_uid, disconnect, paired_audio_devices, paired_device_for_uid, reconnect,
+    BluetoothDevice, address_from_audio_uid, disconnect, paired_devices, reconnect,
 };
 
 type AudioObjectId = u32;
@@ -177,6 +177,7 @@ pub struct Device {
     pub direction: Direction,
     pub active: bool,
     pub available: bool,
+    pub can_be_default: bool,
     pub bluetooth: bool,
     pub built_in: bool,
     pub supports_stereo_hfp: bool,
@@ -304,46 +305,52 @@ fn watch_properties(
 
 pub fn devices() -> Result<Vec<Device>, String> {
     let device_ids = get_array::<AudioObjectId>(SYSTEM_OBJECT, PROPERTY_DEVICES, SCOPE_GLOBAL)?;
-    let default_output = default_device_id(Direction::Output)?;
-    let default_input = default_device_id(Direction::Input)?;
 
     let mut devices = Vec::new();
     for id in device_ids {
         if !device_is_alive(id) {
             continue;
         }
+        let (Ok(name), Ok(uid)) = (
+            get_cf_string(id, PROPERTY_NAME),
+            get_cf_string(id, PROPERTY_UID),
+        ) else {
+            continue;
+        };
         let transport = get_property::<u32>(id, PROPERTY_TRANSPORT, SCOPE_GLOBAL).ok();
+        let bluetooth = matches!(
+            transport,
+            Some(TRANSPORT_BLUETOOTH | TRANSPORT_BLUETOOTH_LE)
+        ) || address_from_audio_uid(&uid).is_some();
         for direction in [Direction::Output, Direction::Input] {
-            if !has_streams(id, direction.scope()) || !can_be_default(id, direction.scope()) {
+            if !has_streams(id, direction.scope()) {
                 continue;
             }
 
-            let (Ok(name), Ok(uid)) = (
-                get_cf_string(id, PROPERTY_NAME),
-                get_cf_string(id, PROPERTY_UID),
-            ) else {
-                continue;
-            };
-
-            let active = match direction {
-                Direction::Output => id == default_output,
-                Direction::Input => id == default_input,
-            };
             devices.push(Device {
                 id,
-                uid,
-                name,
+                uid: uid.clone(),
+                name: name.clone(),
                 direction,
-                active,
+                active: false,
                 available: true,
-                bluetooth: matches!(
-                    transport,
-                    Some(TRANSPORT_BLUETOOTH | TRANSPORT_BLUETOOTH_LE)
-                ),
+                can_be_default: can_be_default(id, direction.scope()),
+                bluetooth,
                 built_in: transport == Some(TRANSPORT_BUILT_IN),
                 supports_stereo_hfp: direction == Direction::Output
                     && airpods::supports_stereo_hfp(id),
             });
+        }
+    }
+    devices.retain(|device| device_is_alive(device.id));
+    for direction in [Direction::Input, Direction::Output] {
+        if let Ok(id) = default_device_id(direction) {
+            for device in devices
+                .iter_mut()
+                .filter(|device| device.direction == direction)
+            {
+                device.active = device.id == id;
+            }
         }
     }
 
@@ -546,15 +553,19 @@ pub fn set_muted(device: &Device, muted: bool) -> Result<(), String> {
 }
 
 pub fn select(device: &Device) -> Result<(), String> {
-    let available = devices()?.into_iter().any(|current| {
-        current.id == device.id
-            && current.uid == device.uid
-            && current.direction == device.direction
-    });
-    if !available {
-        return Err(format!("{} device is no longer available", device.name));
+    ensure_current_device(device)?;
+    if !has_streams(device.id, device.direction.scope())
+        || !can_be_default(device.id, device.direction.scope())
+    {
+        return Err(format!(
+            "{} cannot be the default {}",
+            device.name,
+            device.direction.label()
+        ));
     }
-
+    if default_device_id(device.direction)? == device.id {
+        return Ok(());
+    }
     let address = property_address(device.direction.default_property(), SCOPE_GLOBAL);
     set_property_value(SYSTEM_OBJECT, &address, &device.id)
 }

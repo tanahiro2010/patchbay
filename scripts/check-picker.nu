@@ -95,6 +95,13 @@ def sony-rows [tree: record, disconnected: bool]: nothing -> int {
     } | length
 }
 
+def sony-connect-buttons [tree: record]: nothing -> int {
+    $tree.elements | where {|item|
+        let key = $item.key? | default ''
+        ($key | str starts-with 'connect-device-') and ($key | str ends-with '08-00-27-10-20-30')
+    } | length
+}
+
 def check-picker [picker: list<string>, dir: path] {
     let sections = render $picker $dir sections
     let output = (element $sections $AIRPODS).rect
@@ -102,6 +109,7 @@ def check-picker [picker: list<string>, dir: path] {
     let input_controls = (element $sections controls-Input).rect
     let output_controls = (element $sections controls-Output).rect
     assert equal [$output.0 $output.2] [$input.0 $input.2]
+    assert equal $output.3 32
     assert (
         (bottom $input) <= $input_controls.1 and (bottom $input_controls) <= $output.1 and (bottom $output) <= $output_controls.1
     )
@@ -176,8 +184,9 @@ def check-picker [picker: list<string>, dir: path] {
     let restored = (outputs $visible).0
     assert equal $restored.key $AIRPODS
     assert (current $restored)
-    assert ($restored.rect.3 < 35)
+    assert equal ($restored.rect.3 | math round) 26
     assert (state-is $visible 'Compact rows' checked)
+    assert (state-is $visible '11 point device text' checked)
     assert (
         $visible.elements
         | any {|item| ($item.text? | default '') =~ '^(Version |Nightly )' }
@@ -213,6 +222,19 @@ def check-picker [picker: list<string>, dir: path] {
     assert (not (has-key $brightness audio-devices))
     assert (has-key $displays audio-devices)
     assert (not (has-key $displays brightness-studio))
+    let display_keys = (render
+        $picker
+        $dir
+        display-keys
+        --scene
+        displays
+        --size
+        360x800
+        --at
+        1.30
+    )
+    assert (text-is $display_keys '69%')
+    assert (text-is $display_keys '26%')
 
     let bluetooth = (render
         $picker
@@ -242,8 +264,27 @@ def check-picker [picker: list<string>, dir: path] {
         --tree-at
         0.70
     )
-    assert equal (sony-rows (frame $dir bluetooth-mouse 0) false) 2
+    let mouse_pending = frame $dir bluetooth-mouse 0
+    assert equal (sony-rows $mouse_pending false) 2
     assert equal (sony-rows $mouse false) 2
+    assert (has-key $mouse_pending airpods-controls)
+    assert (current (element $mouse_pending $AIRPODS))
+
+    let menu = (render
+        $picker
+        $dir
+        bluetooth-menu
+        --scene
+        bluetooth
+        --size
+        360x900
+        --at
+        2.00
+        --tree-at
+        0.60
+    )
+    assert equal (sony-connect-buttons (frame $dir bluetooth-menu 0)) 0
+    assert equal (sony-connect-buttons $menu) 2
 
     let activity = $dir | path join activity.json
     ^($picker | first) ...($picker | skip 1) --window activity --tree $activity --snap ($dir | path join activity.png)

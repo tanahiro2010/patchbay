@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::sync::{
     Arc, Weak,
     atomic::{AtomicBool, AtomicU8, Ordering},
@@ -11,6 +10,7 @@ use rune::{AppHandle, Curve, Easing, Key, KeyEvent, Tray, Tx};
 
 use crate::activity::{MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 use crate::audio::{self, Device, Direction};
+use crate::bluetooth::{Action, Connections, Status};
 use crate::displays::{self, DisplayPanel};
 use crate::priorities::{Priorities, priority_uid};
 
@@ -214,7 +214,8 @@ pub struct Picker {
     pub max_height: Option<f32>,
     pub lid_closed: bool,
     pub displays: DisplayPanel,
-    bluetooth_pending: HashSet<String>,
+    paired: Vec<audio::BluetoothDevice>,
+    bluetooth: Connections,
     pub settings_open: bool,
     pub visibility_open: bool,
     alerts: Arc<AtomicU8>,
@@ -233,7 +234,7 @@ impl Picker {
             alerts,
             ..Self::empty()
         };
-        picker.refresh(true);
+        picker.refresh();
         picker.publish_alerts();
         if problem.is_some() {
             picker.problem = problem;
@@ -258,7 +259,8 @@ impl Picker {
             max_height: None,
             lid_closed: false,
             displays: DisplayPanel::default(),
-            bluetooth_pending: HashSet::new(),
+            paired: Vec::new(),
+            bluetooth: Connections::default(),
             settings_open: false,
             visibility_open: false,
             alerts: Arc::default(),
@@ -284,6 +286,7 @@ impl Picker {
                 direction,
                 active,
                 available: true,
+                can_be_default: true,
                 bluetooth: index == 0,
                 built_in: name.starts_with("MacBook"),
                 supports_stereo_hfp: index == 0,
@@ -317,6 +320,7 @@ impl Picker {
                 direction,
                 active: false,
                 available: false,
+                can_be_default: false,
                 bluetooth: true,
                 built_in: false,
                 supports_stereo_hfp: false,
@@ -353,66 +357,78 @@ impl Picker {
             })
     }
 
-    pub fn refresh(&mut self, apply_automatic: bool) {
+    fn refresh(&mut self) -> bool {
+        let previous_lid = self.lid_closed;
         self.lid_closed =
             self.priorities.dim_closed_lid_mic && device_switcher_display::lid_is_closed();
-        let selected = self
-            .visible_devices()
-            .get(self.selected)
-            .map(|device| (device.uid.clone(), device.direction));
-        let mut devices = match audio::devices() {
-            Ok(devices) => devices,
+        match audio::devices() {
+            Ok(devices) => self.update_devices(devices) || previous_lid != self.lid_closed,
             Err(error) => {
+                let changed =
+                    self.problem.as_ref() != Some(&error) || previous_lid != self.lid_closed;
                 self.problem = Some(error);
-                return;
+                changed
             }
-        };
+        }
+    }
+
+    fn update_devices(&mut self, mut devices: Vec<Device>) -> bool {
+        let selected = self.selected_key();
+        let previous_problem = self.problem.clone();
+        let controls = self.controls.each_ref().map(|slot| slot.controls);
+        let status_changed = self.bluetooth.observe(&devices);
         let mut priorities = self.priorities.clone();
         if priorities.remember_bluetooth(&devices) {
             self.save(priorities);
         }
-        devices.extend(self.priorities.disconnected_bluetooth(&devices));
-        for device in self
-            .devices
-            .iter()
-            .filter(|device| !device.available && self.is_bluetooth_pending(device))
+        if self.live_audio
+            && let Ok(paired) = audio::paired_devices()
         {
-            let key = device_key(device);
-            if !devices.iter().any(|current| device_key(current) == key) {
-                devices.push(device.clone());
-            }
+            self.paired = paired;
         }
+        devices.extend(
+            self.priorities
+                .disconnected_bluetooth(&devices, &self.paired),
+        );
         self.priorities.sort(&mut devices);
 
-        self.devices = devices;
-        if apply_automatic && self.priorities.automatic {
+        let previous = std::mem::replace(&mut self.devices, devices);
+        if self.priorities.automatic {
             self.apply_priorities();
         }
-        self.reselect(
-            selected
-                .as_ref()
-                .map(|(uid, direction)| (uid.as_str(), *direction)),
-        );
+        self.reselect(selected.as_deref());
+        self.devices != previous
+            || status_changed
+            || self.problem != previous_problem
+            || self.controls.each_ref().map(|slot| slot.controls) != controls
     }
 
-    pub fn audio_changed(&mut self, tx: &mut Tx) {
-        let previous = self.devices.iter().map(device_key).collect::<Vec<_>>();
-        self.refresh(true);
-        if self.shown && !self.devices.iter().map(device_key).eq(previous) {
+    pub fn audio_changed(&mut self, tx: &mut Tx) -> bool {
+        let previous: Vec<_> = self.visible_devices().into_iter().map(device_key).collect();
+        let changed = self.refresh();
+        if self.shown
+            && !self
+                .visible_devices()
+                .into_iter()
+                .map(device_key)
+                .eq(previous)
+        {
             tx.animated();
             tx.motion_curve(Curve::tween(0.18, Easing::EASE_IN_OUT));
         }
+        changed
     }
 
-    fn reselect(&mut self, selected: Option<(&str, Direction)>) {
+    fn selected_key(&self) -> Option<String> {
+        self.visible_devices()
+            .get(self.selected)
+            .map(|device| device_key(device))
+    }
+
+    fn reselect(&mut self, selected: Option<&str>) {
         let devices = self.visible_devices();
         self.selected = selected
-            .and_then(|(uid, direction)| {
-                let uid = priority_uid(uid);
-                devices.iter().position(|device| {
-                    device.direction == direction && priority_uid(&device.uid) == uid
-                })
-            })
+            .and_then(|key| devices.iter().position(|device| device_key(device) == key))
             .unwrap_or_else(|| self.selected.min(devices.len().saturating_sub(1)));
         self.update_controls();
     }
@@ -436,7 +452,7 @@ impl Picker {
             slot.mute_revision.fetch_add(1, Ordering::Relaxed);
         }
         if self.live_audio {
-            self.refresh(true);
+            self.refresh();
         }
         self.selected = self
             .visible_devices()
@@ -565,7 +581,8 @@ impl Picker {
         if source.direction != target.direction || from == to {
             return;
         }
-        let (uid, direction) = (source.uid.clone(), source.direction);
+        let key = device_key(source);
+        let direction = source.direction;
         let mut priorities = self.priorities.clone();
         priorities.move_group(
             &self.devices,
@@ -578,7 +595,7 @@ impl Picker {
             if self.priorities.automatic {
                 self.apply_priority(direction);
             }
-            self.reselect(Some((&uid, direction)));
+            self.reselect(Some(&key));
             tx.animated();
             tx.motion_curve(Curve::tween(0.22, Easing::EASE_IN_OUT));
         }
@@ -601,20 +618,34 @@ impl Picker {
 
     fn apply_priority(&mut self, direction: Direction) {
         let Some(device) = self.devices.iter().find(|device| {
-            device.available && device.direction == direction && !self.priorities.is_hidden(device)
+            device.direction == direction
+                && self.can_select(device)
+                && !self.priorities.is_hidden(device)
         }) else {
             return;
         };
         if device.active {
             return;
         }
-        if self.live_audio
-            && let Err(error) = audio::select(device)
-        {
-            self.problem = Some(error);
-            return;
+        if self.live_audio {
+            let result = audio::select(device);
+            if let Ok(id) = audio::default_device_id(direction) {
+                self.mark_active(id, direction);
+            }
+            if let Err(error) = result {
+                self.problem = Some(error);
+            }
+        } else {
+            self.mark_active(device.id, direction);
         }
-        self.mark_active(device.id, direction);
+    }
+
+    pub fn lid_blocks(&self, device: &Device) -> bool {
+        self.lid_closed && device.built_in && device.direction == Direction::Input
+    }
+
+    pub fn can_select(&self, device: &Device) -> bool {
+        device.available && device.can_be_default && !self.lid_blocks(device)
     }
 
     fn mark_active(&mut self, id: u32, direction: Direction) {
@@ -623,7 +654,7 @@ impl Picker {
             .iter_mut()
             .filter(|device| device.direction == direction)
         {
-            device.active = device.id == id;
+            device.active = device.available && device.id == id;
         }
     }
 
@@ -652,6 +683,10 @@ impl Picker {
             self.lid_closed = self.priorities.dim_closed_lid_mic
                 && self.live_audio
                 && device_switcher_display::lid_is_closed();
+            if self.priorities.automatic {
+                self.apply_priority(Direction::Input);
+                self.update_controls();
+            }
         }
     }
 
@@ -670,10 +705,7 @@ impl Picker {
         let Some(device) = self.devices.iter().find(|device| device_key(device) == key) else {
             return;
         };
-        let selected = self
-            .visible_devices()
-            .get(self.selected)
-            .map(|device| (device.uid.clone(), device.direction));
+        let selected = self.selected_key();
         let direction = device.direction;
         let mut priorities = self.priorities.clone();
         priorities.toggle_hidden(device);
@@ -681,11 +713,7 @@ impl Picker {
             if self.priorities.automatic {
                 self.apply_priority(direction);
             }
-            self.reselect(
-                selected
-                    .as_ref()
-                    .map(|(uid, direction)| (uid.as_str(), *direction)),
-            );
+            self.reselect(selected.as_deref());
         }
     }
 
@@ -757,13 +785,16 @@ impl Picker {
             self.set_bluetooth_connection(&device_key(device), true);
             return;
         }
+        if !self.can_select(device) || self.priorities.automatic {
+            return;
+        }
         if self.live_audio {
             if let Err(error) = audio::select(device) {
                 self.problem = Some(error);
                 return;
             }
             self.dismiss();
-            self.refresh(false);
+            self.refresh();
         } else {
             self.mark_active(device.id, device.direction);
             self.update_controls();
@@ -787,40 +818,54 @@ impl Picker {
             for route in &mut self.devices {
                 if audio::address_from_audio_uid(&route.uid).as_ref() == Some(&address) {
                     route.available = connect;
+                    route.can_be_default = connect;
                     route.active &= connect;
                 }
             }
+            if self.priorities.automatic {
+                self.apply_priorities();
+            }
+            self.update_controls();
             return;
         }
         let Some(handle) = self.handle.clone() else {
             return;
         };
-        if !self.bluetooth_pending.insert(address.clone()) {
+        let action = if connect {
+            Action::Connect(device.direction)
+        } else {
+            Action::Disconnect
+        };
+        let Some(request) = self.bluetooth.start(address.clone(), action) else {
             return;
-        }
-        self.problem = None;
-        let uid = device.uid.clone();
+        };
         thread::spawn(move || {
             let result = if connect {
-                audio::reconnect(&uid)
+                audio::reconnect(&address)
             } else {
-                audio::disconnect(&uid)
-            }
-            .and_then(|()| wait_for_audio_route(&address, connect));
-            handle.update(move |picker, _| {
-                picker.bluetooth_pending.remove(&address);
-                picker.refresh(true);
-                if let Err(error) = result {
-                    picker.problem = Some(error.to_string());
-                }
+                audio::disconnect(&address)
+            };
+            let failed = result.is_err();
+            let completed_address = address.clone();
+            handle.update_if(move |picker, tx| {
+                let changed = picker.audio_changed(tx);
+                result
+                    .err()
+                    .is_some_and(|error| picker.bluetooth.fail(&completed_address, request, error))
+                    || changed
             });
+            if !failed {
+                thread::sleep(Duration::from_secs(5));
+                handle.update_if(move |picker, tx| {
+                    let changed = picker.audio_changed(tx);
+                    picker.bluetooth.fail(&address, request, request.timeout()) || changed
+                });
+            }
         });
     }
 
-    pub fn is_bluetooth_pending(&self, device: &Device) -> bool {
-        device.bluetooth
-            && audio::address_from_audio_uid(&device.uid)
-                .is_some_and(|address| self.bluetooth_pending.contains(&address))
+    pub fn bluetooth_status(&self, device: &Device) -> Status<'_> {
+        self.bluetooth.status(device)
     }
 
     pub fn controlled_device(&self, direction: Direction) -> Option<&Device> {
@@ -1050,6 +1095,9 @@ impl Picker {
                 };
                 self.select_direction(direction);
                 tx.focus(DEVICE_LIST, true);
+                if let Some(key) = self.selected_key() {
+                    tx.scroll_into_view(key);
+                }
             }
             Key::Up | Key::Down | Key::Command('j' | 'k') if self.audio_open => {
                 let delta = if matches!(event.key, Key::Up | Key::Command('k')) {
@@ -1063,6 +1111,9 @@ impl Picker {
                     self.move_selection(delta);
                 }
                 tx.focus(DEVICE_LIST, true);
+                if let Some(key) = self.selected_key() {
+                    tx.scroll_into_view(key);
+                }
             }
             Key::Command('m') if !tx.key_repeat() => self.toggle_mute(Direction::Output),
             Key::Command('-') => self.adjust_volume(Direction::Output, -0.05),
@@ -1074,11 +1125,7 @@ impl Picker {
             Key::Enter
                 if self.audio_open && (tx.focused().is_none() || tx.focus_within(DEVICE_LIST)) =>
             {
-                let reconnect = self
-                    .visible_devices()
-                    .get(self.selected)
-                    .is_some_and(|device| device.bluetooth && !device.available);
-                if (reconnect || !self.priorities.automatic) && !tx.key_repeat() {
+                if !tx.key_repeat() {
                     self.choose(self.selected);
                 }
             }
@@ -1104,27 +1151,6 @@ pub fn device_key(device: &Device) -> String {
     )
 }
 
-fn wait_for_audio_route(address: &str, connect: bool) -> Result<(), String> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let attached = audio::devices()?.iter().any(|device| {
-            device.bluetooth
-                && audio::address_from_audio_uid(&device.uid).as_deref() == Some(address)
-        });
-        if attached == connect {
-            return Ok(());
-        }
-        if std::time::Instant::now() >= deadline {
-            return Err(if connect {
-                "Bluetooth connected, but macOS did not expose an audio route".to_owned()
-            } else {
-                "macOS still reports an audio route for the Bluetooth device".to_owned()
-            });
-        }
-        thread::sleep(Duration::from_millis(150));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1147,5 +1173,128 @@ mod tests {
             first_output
         );
         assert!(picker.devices.iter().map(device_key).eq(order));
+    }
+
+    #[test]
+    fn reconciles_both_defaults_and_keeps_manual_mode() {
+        let mut picker = Picker::preview();
+        let mut snapshot = picker.devices.clone();
+        let input = snapshot
+            .iter_mut()
+            .find(|device| device.direction == Direction::Input && device.active)
+            .unwrap();
+        input.active = false;
+        let input = snapshot
+            .iter_mut()
+            .rev()
+            .find(|device| device.direction == Direction::Input)
+            .unwrap();
+        input.active = true;
+        let output = snapshot
+            .iter_mut()
+            .find(|device| device.direction == Direction::Output && device.active)
+            .unwrap();
+        output.active = false;
+        let output = snapshot
+            .iter_mut()
+            .rev()
+            .find(|device| device.direction == Direction::Output)
+            .unwrap();
+        output.active = true;
+        picker.update_devices(snapshot.clone());
+        assert_eq!(picker.devices, snapshot);
+        picker.priorities.automatic = true;
+        picker.update_devices(snapshot);
+        assert_eq!(
+            picker.controlled_device(Direction::Input).unwrap().name,
+            "MacBook Pro Microphone"
+        );
+        assert_eq!(
+            picker.controlled_device(Direction::Output).unwrap().name,
+            "AirPods Pro"
+        );
+        assert!(!picker.update_devices(picker.devices.clone()));
+    }
+
+    #[test]
+    fn priority_skips_hidden_ineligible_and_closed_lid_rows_but_keeps_them_listed() {
+        let mut picker = Picker::preview();
+        picker.priorities.automatic = true;
+        picker.lid_closed = true;
+        let mut devices = picker.devices.clone();
+        let hidden = &devices[2];
+        assert_eq!(hidden.name, "AirPods Pro");
+        picker.priorities.toggle_hidden(hidden);
+        let mut hex = devices[1].clone();
+        hex.id = 50;
+        hex.uid = "hex-virtual".to_owned();
+        hex.name = "Hex Microphone".to_owned();
+        hex.can_be_default = false;
+        devices.push(hex);
+        picker.update_devices(devices);
+        assert!(
+            picker
+                .visible_devices()
+                .iter()
+                .any(|device| device.name == "Hex Microphone")
+        );
+        assert!(
+            !picker
+                .visible_devices()
+                .iter()
+                .any(|device| device.name == "AirPods Pro")
+        );
+        assert_eq!(
+            picker.controlled_device(Direction::Input).unwrap().name,
+            "USB Audio Interface"
+        );
+        assert_eq!(
+            picker.controlled_device(Direction::Output).unwrap().name,
+            "MacBook Pro Speakers"
+        );
+        assert_eq!(picker.devices()[1].name, "MacBook Pro Microphone");
+    }
+
+    #[test]
+    fn selection_follows_bluetooth_identity_through_staggered_route_changes() {
+        let mut picker = Picker::preview();
+        picker.preview_bluetooth();
+        let output_key = "device-Output-Bluetooth:08-00-27-10-20-30";
+        picker.select_device(output_key);
+        picker.paired.push(audio::BluetoothDevice {
+            address: "08-00-27-10-20-30".to_owned(),
+            name: "Sony Headphones".to_owned(),
+            has_input: true,
+            has_output: true,
+        });
+        let mut snapshot: Vec<_> = picker
+            .devices
+            .iter()
+            .filter(|device| device.available)
+            .cloned()
+            .collect();
+        for (id, direction) in [(90, Direction::Input), (91, Direction::Output)] {
+            snapshot.push(Device {
+                id,
+                uid: format!(
+                    "08:00:27:10:20:30:{}",
+                    direction.label().to_ascii_lowercase()
+                ),
+                name: "Sony Headphones".to_owned(),
+                direction,
+                active: false,
+                available: true,
+                can_be_default: true,
+                bluetooth: true,
+                built_in: false,
+                supports_stereo_hfp: false,
+            });
+            picker.update_devices(snapshot.clone());
+            assert_eq!(picker.selected_key().as_deref(), Some(output_key));
+        }
+        snapshot.retain(|device| device.id != 90);
+        picker.update_devices(snapshot);
+        assert_eq!(picker.selected_key().as_deref(), Some(output_key));
+        assert_eq!(picker.visible_devices()[picker.selected].id, 91);
     }
 }

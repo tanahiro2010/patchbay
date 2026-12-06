@@ -1,8 +1,10 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 const BUILTIN_PREFIX: &str = "builtin:";
+static DDC_COMMAND: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Display {
@@ -23,16 +25,25 @@ pub fn lid_is_closed() -> bool {
     return false;
 }
 
+#[cfg(target_os = "macos")]
+pub use builtin::LidWatcher;
+
 pub fn display_for_audio(name: &str) -> Option<Display> {
-    let matches = try_displays()
-        .ok()?
-        .into_iter()
-        .filter(|display| display.name == name)
-        .collect::<Vec<_>>();
-    match matches.as_slice() {
-        [display] => Some(display.clone()),
-        _ => None,
-    }
+    let displays = try_displays().ok()?;
+    match_audio_display(&displays, name).cloned()
+}
+
+fn match_audio_display<'a>(displays: &'a [Display], audio_name: &str) -> Option<&'a Display> {
+    let audio_name = audio_name.trim();
+    let name = audio_name
+        .strip_suffix(" (HDMI)")
+        .or_else(|| audio_name.strip_suffix(" (DisplayPort)"))
+        .unwrap_or(audio_name);
+    let mut matches = displays.iter().filter(|display| {
+        display.name.eq_ignore_ascii_case(audio_name) || display.name.eq_ignore_ascii_case(name)
+    });
+    let display = matches.next()?;
+    matches.next().is_none().then_some(display)
 }
 
 pub fn brightness(display: &Display) -> Option<f32> {
@@ -124,7 +135,14 @@ fn set_level(display: &Display, control: &str, value: f32) -> Result<(), String>
 
 fn try_displays() -> Result<Vec<Display>, String> {
     let output = run(&["display", "list"])?;
-    Ok(parse_displays(&output))
+    #[cfg(target_os = "macos")]
+    let builtin_uuids = builtin::online_builtin_ids()
+        .into_iter()
+        .filter_map(builtin::display_uuid)
+        .collect();
+    #[cfg(not(target_os = "macos"))]
+    let builtin_uuids = HashSet::new();
+    Ok(parse_external_displays(&output, builtin_uuids))
 }
 
 fn resolve_display(display: &Display) -> Result<Display, String> {
@@ -134,15 +152,20 @@ fn resolve_display(display: &Display) -> Result<Display, String> {
             .find(|candidate| candidate.uuid == display.uuid && candidate.name == display.name)
             .ok_or_else(|| format!("Display {} is no longer available", id));
     }
-    let matches = try_displays()?
-        .into_iter()
-        .filter(|candidate| candidate.uuid == display.uuid && candidate.name == display.name)
-        .collect::<Vec<_>>();
-    match matches.as_slice() {
-        [display] => Ok(display.clone()),
-        [] => Err(format!("Display {} is no longer available", display.name)),
-        _ => Err(format!("Display {} is ambiguous", display.name)),
-    }
+    let displays = try_displays()?;
+    matching_display(&displays, display).cloned()
+}
+
+fn matching_display<'a>(
+    displays: &'a [Display],
+    requested: &Display,
+) -> Result<&'a Display, String> {
+    displays
+        .iter()
+        .find(|candidate| {
+            candidate.uuid.eq_ignore_ascii_case(&requested.uuid) && candidate.name == requested.name
+        })
+        .ok_or_else(|| format!("Display {} is no longer available", requested.name))
 }
 
 fn builtin_id(display: &Display) -> Option<u32> {
@@ -189,12 +212,11 @@ fn set_builtin_brightness(_id: u32, _value: f32) -> Result<(), String> {
     Err("Built-in display brightness is available on macOS only".to_owned())
 }
 
-fn parse_displays(output: &str) -> Vec<Display> {
-    let mut seen = HashSet::new();
+fn parse_external_displays(output: &str, mut seen: HashSet<String>) -> Vec<Display> {
     output
         .lines()
         .filter_map(parse_display_line)
-        .filter(|display| seen.insert(display.uuid.clone()))
+        .filter(|display| seen.insert(display.uuid.to_ascii_uppercase()))
         .collect()
 }
 
@@ -252,6 +274,9 @@ fn invalid_number(control: &str) -> String {
 fn run(args: &[&str]) -> Result<String, String> {
     let executable =
         executable().ok_or_else(|| "The packaged m1ddc helper is unavailable".to_owned())?;
+    let _guard = DDC_COMMAND
+        .lock()
+        .map_err(|_| "Display control is unavailable".to_owned())?;
     let output = Command::new(executable)
         .args(args)
         .stdin(Stdio::null())
@@ -293,6 +318,10 @@ mod builtin {
     const MAX_DISPLAYS: u32 = 32;
     const RTLD_LAZY: i32 = 1;
     const UTF8_ENCODING: u32 = 0x0800_0100;
+    // kIOPMMessageClamshellStateChange, from IOKit/pwr_mgt/IOPM.h.
+    const CLAMSHELL_STATE_CHANGED: u32 = (0x38 << 26) | (13 << 14) | 0x100;
+
+    type InterestCallback = unsafe extern "C" fn(*mut c_void, u32, u32, *mut c_void);
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
@@ -301,13 +330,23 @@ mod builtin {
             active_displays: *mut DisplayId,
             display_count: *mut u32,
         ) -> i32;
-        fn CGDisplayIsBuiltin(display: DisplayId) -> bool;
-        fn CGDisplayIsActive(display: DisplayId) -> bool;
+        fn CGDisplayIsBuiltin(display: DisplayId) -> i32;
+        fn CGDisplayIsActive(display: DisplayId) -> i32;
         fn CGDisplayIOServicePort(display: DisplayId) -> u32;
+    }
+
+    #[link(name = "ColorSync", kind = "framework")]
+    unsafe extern "C" {
+        fn CGDisplayCreateUUIDFromDisplayID(display: DisplayId) -> *const c_void;
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
+        static kCFRunLoopCommonModes: CfStringRef;
+        fn CFRunLoopGetMain() -> *mut c_void;
+        fn CFRunLoopAddSource(run_loop: *mut c_void, source: *mut c_void, mode: CfStringRef);
+        fn CFRunLoopRemoveSource(run_loop: *mut c_void, source: *mut c_void, mode: CfStringRef);
+        fn CFUUIDCreateString(allocator: *const c_void, uuid: *const c_void) -> CfStringRef;
         fn CFStringGetLength(string: CfStringRef) -> CfIndex;
         fn CFStringGetMaximumSizeForEncoding(length: CfIndex, encoding: u32) -> CfIndex;
         fn CFStringGetCString(
@@ -348,6 +387,17 @@ mod builtin {
             options: u32,
         ) -> *const c_void;
         fn IOObjectRelease(object: u32) -> i32;
+        fn IONotificationPortCreate(port: u32) -> *mut c_void;
+        fn IONotificationPortDestroy(port: *mut c_void);
+        fn IONotificationPortGetRunLoopSource(port: *mut c_void) -> *mut c_void;
+        fn IOServiceAddInterestNotification(
+            port: *mut c_void,
+            service: u32,
+            interest: *const c_char,
+            callback: InterestCallback,
+            context: *mut c_void,
+            notification: *mut u32,
+        ) -> i32;
     }
 
     #[link(name = "System")]
@@ -364,7 +414,100 @@ mod builtin {
 
     static DISPLAY_SERVICES: OnceLock<Option<DisplayServices>> = OnceLock::new();
 
+    pub struct LidWatcher {
+        port: *mut c_void,
+        source: *mut c_void,
+        notification: u32,
+        _callback: Box<Box<dyn Fn()>>,
+    }
+
+    impl LidWatcher {
+        pub fn new(on_change: impl Fn() + 'static) -> Result<Self, String> {
+            let mut callback: Box<Box<dyn Fn()>> = Box::new(Box::new(on_change));
+            unsafe {
+                let service = power_service();
+                if service == 0 {
+                    return Err("IOPMrootDomain is unavailable".to_owned());
+                }
+                let port = IONotificationPortCreate(0);
+                if port.is_null() {
+                    IOObjectRelease(service);
+                    return Err("Could not allocate the lid notification port".to_owned());
+                }
+                let source = IONotificationPortGetRunLoopSource(port);
+                let mut notification = 0;
+                let status = IOServiceAddInterestNotification(
+                    port,
+                    service,
+                    c"IOGeneralInterest".as_ptr(),
+                    clamshell_changed,
+                    std::ptr::from_mut(callback.as_mut()).cast(),
+                    &mut notification,
+                );
+                IOObjectRelease(service);
+                if status != 0 || source.is_null() {
+                    if notification != 0 {
+                        IOObjectRelease(notification);
+                    }
+                    IONotificationPortDestroy(port);
+                    return Err(format!(
+                        "Could not watch the MacBook lid (IOKit status {status})"
+                    ));
+                }
+                CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
+                Ok(Self {
+                    port,
+                    source,
+                    notification,
+                    _callback: callback,
+                })
+            }
+        }
+    }
+
+    impl Drop for LidWatcher {
+        fn drop(&mut self) {
+            unsafe {
+                CFRunLoopRemoveSource(CFRunLoopGetMain(), self.source, kCFRunLoopCommonModes);
+                IOObjectRelease(self.notification);
+                IONotificationPortDestroy(self.port);
+            }
+        }
+    }
+
+    unsafe extern "C" fn clamshell_changed(
+        context: *mut c_void,
+        _service: u32,
+        message: u32,
+        _argument: *mut c_void,
+    ) {
+        if message == CLAMSHELL_STATE_CHANGED {
+            let callback = unsafe { &*context.cast::<Box<dyn Fn()>>() };
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(callback));
+        }
+    }
+
+    fn power_service() -> u32 {
+        unsafe {
+            let matching = IOServiceMatching(c"IOPMrootDomain".as_ptr());
+            if matching.is_null() {
+                return 0;
+            }
+            IOServiceGetMatchingService(0, matching)
+        }
+    }
+
     pub fn active_display_ids() -> Vec<DisplayId> {
+        if lid_is_closed() {
+            return Vec::new();
+        }
+        online_builtin_ids()
+            .into_iter()
+            .filter(|id| unsafe { CGDisplayIsActive(*id) != 0 })
+            .collect()
+    }
+
+    pub fn online_builtin_ids() -> Vec<DisplayId> {
         let mut display_ids = [0; MAX_DISPLAYS as usize];
         let mut count = 0;
         let status =
@@ -375,8 +518,25 @@ mod builtin {
         display_ids[..count.min(MAX_DISPLAYS) as usize]
             .iter()
             .copied()
-            .filter(|id| unsafe { CGDisplayIsBuiltin(*id) && CGDisplayIsActive(*id) })
+            .filter(|id| unsafe { CGDisplayIsBuiltin(*id) != 0 })
             .collect()
+    }
+
+    pub fn display_uuid(id: DisplayId) -> Option<String> {
+        unsafe {
+            let uuid = CGDisplayCreateUUIDFromDisplayID(id);
+            if uuid.is_null() {
+                return None;
+            }
+            let value = CFUUIDCreateString(std::ptr::null(), uuid);
+            CFRelease(uuid);
+            if value.is_null() {
+                return None;
+            }
+            let uuid = cf_string_to_rust(value);
+            CFRelease(value);
+            uuid.map(|value| value.to_ascii_uppercase())
+        }
     }
 
     pub fn display_name(id: DisplayId) -> String {
@@ -385,11 +545,7 @@ mod builtin {
 
     pub fn lid_is_closed() -> bool {
         unsafe {
-            let matching = IOServiceMatching(c"IOPMrootDomain".as_ptr());
-            if matching.is_null() {
-                return false;
-            }
-            let service = IOServiceGetMatchingService(0, matching);
+            let service = power_service();
             if service == 0 {
                 return false;
             }
@@ -551,7 +707,7 @@ mod tests {
             "[1] DELL U5226KW ({DELL_UUID})\n[2] Office (wide) ({SECOND_UUID})\n[3] invalid (not-a-uuid)\n[4] (null) (37D8832A-2D66-02CA-B9F7-8F30A301B230)\n"
         );
         assert_eq!(
-            parse_displays(&output),
+            parse_external_displays(&output, HashSet::new()),
             [
                 Display {
                     uuid: DELL_UUID.to_owned(),
@@ -577,10 +733,7 @@ mod tests {
                 name: "DELL U5226KW".to_owned(),
             },
         ];
-        assert_eq!(
-            matching_display(&displays, &displays[1]),
-            Ok(displays[1].clone())
-        );
+        assert_eq!(matching_display(&displays, &displays[1]), Ok(&displays[1]));
         assert!(
             matching_display(
                 &displays,
@@ -611,15 +764,36 @@ mod tests {
         assert_eq!(parse_mute("-128\n"), None);
     }
 
-    fn matching_display(displays: &[Display], requested: &Display) -> Result<Display, String> {
-        let matches = displays
-            .iter()
-            .filter(|display| display.uuid == requested.uuid && display.name == requested.name)
-            .collect::<Vec<_>>();
-        match matches.as_slice() {
-            [display] => Ok((*display).clone()),
-            [] => Err("not found".to_owned()),
-            _ => Err("ambiguous".to_owned()),
-        }
+    #[test]
+    fn excludes_the_builtin_uuid_and_deduplicates_ddc_displays() {
+        let output = format!(
+            "[1] Built-in Retina Display ({SECOND_UUID})\n[2] Dell ({DELL_UUID})\n[3] Dell ({})\n",
+            DELL_UUID.to_ascii_lowercase()
+        );
+        let displays = parse_external_displays(&output, HashSet::from([SECOND_UUID.to_owned()]));
+        assert_eq!(displays.len(), 1);
+        assert_eq!(displays[0].uuid, DELL_UUID);
+    }
+
+    #[test]
+    fn resolves_display_audio_names_without_guessing_between_identical_monitors() {
+        let dell = Display {
+            uuid: DELL_UUID.to_owned(),
+            name: "DELL U5226KW".to_owned(),
+        };
+        let displays = [dell.clone()];
+        assert_eq!(
+            match_audio_display(&displays, "Dell U5226KW (HDMI)"),
+            Some(&dell)
+        );
+        assert_eq!(match_audio_display(&displays, "DELL"), None);
+        let duplicate = Display {
+            uuid: SECOND_UUID.to_owned(),
+            ..dell.clone()
+        };
+        assert_eq!(
+            match_audio_display(&[dell, duplicate], "DELL U5226KW"),
+            None
+        );
     }
 }

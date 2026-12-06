@@ -1,4 +1,4 @@
-use crate::audio::{Device, Direction};
+use crate::audio::{BluetoothDevice, Device, Direction};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::env;
@@ -117,7 +117,6 @@ impl Priorities {
                 device.name.clone(),
                 device.uid.clone(),
                 device.id,
-                device.active,
             )
         });
     }
@@ -134,7 +133,10 @@ impl Priorities {
 
     pub fn remember_bluetooth(&mut self, devices: &[Device]) -> bool {
         let mut changed = false;
-        for device in devices.iter().filter(|device| device.bluetooth) {
+        for device in devices
+            .iter()
+            .filter(|device| device.bluetooth && device.available)
+        {
             let known = match device.direction {
                 Direction::Input => &mut self.bluetooth_input,
                 Direction::Output => &mut self.bluetooth_output,
@@ -148,51 +150,28 @@ impl Priorities {
         changed
     }
 
-    pub fn disconnected_bluetooth(&self, devices: &[Device]) -> Vec<Device> {
+    pub fn disconnected_bluetooth(
+        &self,
+        devices: &[Device],
+        paired: &[BluetoothDevice],
+    ) -> Vec<Device> {
         let mut offline = Vec::new();
         let mut seen = devices
             .iter()
             .map(|device| (device.direction, priority_uid(&device.uid)))
             .collect::<HashSet<_>>();
-        for (direction, known) in [
-            (Direction::Input, &self.bluetooth_input),
-            (Direction::Output, &self.bluetooth_output),
-        ] {
-            for (uid, name) in known {
-                let key = priority_uid(uid);
-                if seen.contains(&(direction, key.clone())) {
-                    continue;
-                }
-                let Ok(Some(paired)) = crate::audio::paired_device_for_uid(uid) else {
-                    continue;
-                };
-                if paired.connected {
-                    continue;
-                }
-                let name = if paired.name.is_empty() {
-                    name.clone()
-                } else {
-                    paired.name
-                };
-                seen.insert((direction, key.clone()));
-                offline.push(disconnected_device(key, name, direction));
-            }
-        }
-        for paired in crate::audio::paired_audio_devices().unwrap_or_default() {
-            if paired.connected {
-                continue;
-            }
+        for paired in paired {
             let uid = format!("Bluetooth:{}", paired.address);
-            for (direction, supported) in [
-                (Direction::Input, paired.has_input),
-                (Direction::Output, paired.has_output),
+            for (direction, supported, known) in [
+                (Direction::Input, paired.has_input, &self.bluetooth_input),
+                (Direction::Output, paired.has_output, &self.bluetooth_output),
             ] {
-                if supported && seen.insert((direction, uid.clone())) {
-                    offline.push(disconnected_device(
-                        uid.clone(),
-                        paired.name.clone(),
-                        direction,
-                    ));
+                let remembered = known.iter().find(|(key, _)| priority_uid(key) == uid);
+                if (supported || remembered.is_some()) && seen.insert((direction, uid.clone())) {
+                    let name = remembered
+                        .filter(|_| paired.name == paired.address)
+                        .map_or(&paired.name, |(_, name)| name);
+                    offline.push(disconnected_device(uid.clone(), name.clone(), direction));
                 }
             }
         }
@@ -302,6 +281,7 @@ fn disconnected_device(uid: String, name: String, direction: Direction) -> Devic
         direction,
         active: false,
         available: false,
+        can_be_default: false,
         bluetooth: true,
         built_in: false,
         supports_stereo_hfp: false,
@@ -361,7 +341,7 @@ fn remember_connected_order(priorities: &mut Vec<String>, connected_order: Vec<S
 #[cfg(test)]
 mod tests {
     use super::Priorities;
-    use crate::audio::{Device, Direction};
+    use crate::audio::{BluetoothDevice, Device, Direction};
 
     fn device(uid: &str, name: &str, direction: Direction, id: u32) -> Device {
         Device {
@@ -371,6 +351,7 @@ mod tests {
             direction,
             active: false,
             available: true,
+            can_be_default: true,
             bluetooth: false,
             built_in: false,
             supports_stereo_hfp: false,
@@ -454,6 +435,63 @@ mod tests {
 
         priorities.toggle_hidden(&input);
         assert!(!priorities.is_hidden(&input));
+    }
+
+    #[test]
+    fn paired_placeholders_preserve_priority_and_known_directions() {
+        let address = "08-00-27-10-20-30";
+        let sony_uid = "08:00:27:10:20:30:output";
+        let mut priorities = Priorities {
+            output: vec![
+                "speakers".to_owned(),
+                sony_uid.to_owned(),
+                "dock".to_owned(),
+            ],
+            ..Priorities::default()
+        };
+        let mut sony_input = device("08:00:27:10:20:30:input", "Sony", Direction::Input, 1);
+        sony_input.bluetooth = true;
+        priorities.remember_bluetooth(&[sony_input.clone()]);
+        let paired = [
+            BluetoothDevice {
+                address: address.to_owned(),
+                name: "Sony".to_owned(),
+                has_input: false,
+                has_output: true,
+            },
+            BluetoothDevice {
+                address: "08-00-27-10-20-31".to_owned(),
+                name: "Headphones".to_owned(),
+                has_input: false,
+                has_output: true,
+            },
+        ];
+        let mut devices = vec![
+            device("dock", "Dock", Direction::Output, 2),
+            device("speakers", "Speakers", Direction::Output, 3),
+        ];
+        devices.extend(priorities.disconnected_bluetooth(&devices, &paired));
+        priorities.sort(&mut devices);
+        let rows: Vec<_> = devices
+            .iter()
+            .map(|device| (device.name.as_str(), device.direction, device.available))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Sony", Direction::Input, false),
+                ("Speakers", Direction::Output, true),
+                ("Sony", Direction::Output, false),
+                ("Dock", Direction::Output, true),
+                ("Headphones", Direction::Output, false),
+            ]
+        );
+        assert!(
+            priorities
+                .disconnected_bluetooth(&[sony_input], &paired)
+                .iter()
+                .all(|device| device.direction == Direction::Output)
+        );
     }
 
     #[test]

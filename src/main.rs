@@ -1,4 +1,5 @@
 mod activity;
+mod bluetooth;
 mod displays;
 mod picker;
 mod priorities;
@@ -8,7 +9,10 @@ mod view;
 use std::{
     cell::RefCell,
     rc::Rc,
-    sync::{Arc, atomic::AtomicU8},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU8, Ordering},
+    },
 };
 
 use device_switcher_audio as audio;
@@ -50,6 +54,7 @@ fn main() {
         ..AppSpec::new(TITLE, (picker::WIDTH, 400.0), Picker::preview, view::view)
     })
     .windowless()
+    .tab_visits_controls(true)
     .fit_content_height()
     .on_focus(|picker, focused, _| {
         if !focused {
@@ -130,8 +135,8 @@ fn main() {
             };
             let anchor = tray.as_ref().map(Arc::downgrade).unwrap_or_default();
             picker_handle.update(move |picker, _| picker.connect_tray(anchor));
-            let (monitor, watcher) = if fixture {
-                (None, None)
+            let (monitor, watcher, lid_watcher) = if fixture {
+                (None, None, None)
             } else {
                 let monitor = activity::Monitor::start(
                     alerts,
@@ -141,12 +146,26 @@ fn main() {
                 )
                 .inspect_err(|error| eprintln!("Audio activity monitor unavailable: {error}"))
                 .ok();
-                let watcher = audio::watch(move || picker_handle.update(Picker::audio_changed))
+                let queued = Arc::new(AtomicBool::new(false));
+                let refresh = move || {
+                    if !queued.swap(true, Ordering::AcqRel) {
+                        let queued = queued.clone();
+                        picker_handle.update_if(move |picker, tx| {
+                            queued.store(false, Ordering::Release);
+                            picker.audio_changed(tx)
+                        });
+                    }
+                };
+                let watcher = audio::watch(refresh.clone())
                     .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))
                     .ok();
-                (monitor, watcher)
+                let lid_watcher = device_switcher_display::LidWatcher::new(refresh.clone())
+                    .inspect_err(|error| eprintln!("Lid updates unavailable: {error}"))
+                    .ok();
+                refresh();
+                (monitor, watcher, lid_watcher)
             };
-            runtime_resources.replace(Some((monitor, watcher, tray)));
+            runtime_resources.replace(Some((monitor, watcher, lid_watcher, tray)));
 
             [
                 WindowSpec::from_app("picker", picker)

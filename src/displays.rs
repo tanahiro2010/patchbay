@@ -225,3 +225,30 @@ impl DisplayPanel {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn brightness_drag_writes_live_and_coalesces_to_the_latest_level() {
+        let mut panel = DisplayPanel::fixture();
+        let (sender, receiver) = mpsc::channel();
+        panel.sender = Some(sender);
+
+        panel.preview("studio", 0.7);
+        let (device, level) = receiver.try_recv().unwrap();
+        assert_eq!(level, 0.7);
+        assert_eq!(device.uuid, "studio");
+        panel.preview("studio", 0.8);
+        panel.finish_drag("studio", 0.9, 0.64, false);
+        assert!(receiver.try_recv().is_err());
+        panel.refresh(vec![(device, 0.7)]);
+        assert_eq!(panel.level("studio"), Some(0.9));
+
+        panel.entry("studio").unwrap().in_flight = false;
+        panel.send_requested("studio");
+        assert_eq!(receiver.try_recv().unwrap().1, 0.9);
+        assert!(receiver.try_recv().is_err());
+    }
+}

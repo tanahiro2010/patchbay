@@ -1,15 +1,16 @@
 use rune::{
-    Color, Cursor, Cx, El, Icon, Key, Phase, Pick, PopupItem, PopupMenu, ScrollSpec,
+    Color, Cursor, Curve, Cx, Easing, El, Icon, Key, Phase, Pick, PopupItem, PopupMenu, ScrollSpec,
     SystemMaterial, TextStyle, Transition, col, el, icon, row, spacer, text,
 };
 
 use crate::audio::{Device, Direction};
+use crate::bluetooth::Status;
 use crate::displays;
 use crate::picker::{AUDIO_HEADER, DEVICE_LIST, Picker, device_key};
 
-const ROW_HEIGHT: f32 = 36.0;
-const COMPACT_ROW_HEIGHT: f32 = 30.0;
-const HEADING_HEIGHT: f32 = 24.0;
+const ROW_HEIGHT: f32 = 32.0;
+const COMPACT_ROW_HEIGHT: f32 = 26.0;
+const HEADING_HEIGHT: f32 = 21.0;
 const SECTION_GAP: f32 = 6.0;
 const CONTROLS_HEIGHT: f32 = 50.0;
 const SLIDER_WIDTH: f32 = 207.0;
@@ -238,7 +239,7 @@ fn text_size_settings(picker: &Picker, palette: &Palette) -> El {
         .gap(4.0)
         .child(label("Device text size", 12.0, 500.0, palette.text))
         .child(spacer())
-        .children([(false, "12"), (true, "14")].map(|(large, size)| {
+        .children([(false, "11"), (true, "14")].map(|(large, size)| {
             let selected = picker.priorities.larger_text == large;
             el().key(format!("device-text-{size}"))
                 .role("radio")
@@ -368,15 +369,22 @@ fn device_row(
 ) -> El {
     let key = device_key(device);
     let available = device.available;
-    let pending = picker.is_bluetooth_pending(device);
+    let bluetooth = picker.bluetooth_status(device);
+    let pending = matches!(bluetooth, Status::Pending);
     let selected = index == picker.selected;
     let drop_target = picker.drop_target.as_deref() == Some(&key);
     let (spacing, rank_size) = if picker.priorities.compact_rows {
-        (7.0, 18.0)
+        (6.0, 16.0)
     } else {
-        (9.0, 21.0)
+        (8.0, 19.0)
     };
-    let status = if pending {
+    let status = if matches!(bluetooth, Status::Failed(_)) {
+        if available {
+            ", disconnection failed"
+        } else {
+            ", connection failed"
+        }
+    } else if pending {
         if available {
             ", disconnecting"
         } else {
@@ -384,8 +392,16 @@ fn device_row(
         }
     } else if !available {
         ", disconnected"
+    } else if picker.lid_blocks(device) {
+        if device.active {
+            ", lid closed, current"
+        } else {
+            ", lid closed"
+        }
     } else if device.active {
         ", current"
+    } else if !device.can_be_default {
+        ", cannot be the default device"
     } else {
         ""
     };
@@ -447,6 +463,11 @@ fn device_row(
             }
         })
         .w_full()
+        .transition(Transition::opacity())
+        .transition_motion(
+            Curve::tween(0.18, Easing::EASE_OUT),
+            Curve::tween(0.14, Easing::EASE_IN),
+        )
         .h(device_row_height(picker))
         .px(spacing)
         .gap(spacing)
@@ -480,7 +501,7 @@ fn device_row(
                 if picker.priorities.larger_text {
                     14.0
                 } else {
-                    12.0
+                    11.0
                 },
                 600.0,
                 if device.available {
@@ -494,10 +515,25 @@ fn device_row(
         );
     if !device.available {
         let target = key.clone();
-        let button_text = if pending { "Connecting…" } else { "Connect" };
+        let (button_text, help, colour) = match bluetooth {
+            Status::Pending => (
+                "Connecting…",
+                "Waiting for macOS to expose the audio route",
+                palette.secondary,
+            ),
+            Status::Failed(error) => ("Connect", error, palette.warning),
+            Status::Idle => (
+                "Connect",
+                "Double-click or press Return to reconnect",
+                palette.secondary,
+            ),
+        };
         let action_name = format!("{button_text} {}", device.name);
+        if matches!(bluetooth, Status::Failed(_)) {
+            line = line.child(label("Failed", 11.0, 600.0, palette.warning));
+        }
         return line
-            .help("Double-click or press Return to reconnect")
+            .help(help)
             .on_double_press(move |picker: &mut Picker| {
                 picker.set_bluetooth_connection(&target, true)
             })
@@ -515,30 +551,40 @@ fn device_row(
                     .center()
                     .radius(6.0)
                     .fill(palette.field)
-                    .child(label(button_text, 11.0, 600.0, palette.secondary)),
+                    .child(label(button_text, 11.0, 600.0, colour)),
             );
     }
     if pending {
         return line.child(label("Disconnecting…", 11.0, 500.0, palette.secondary));
     }
-    if picker.lid_closed && device.built_in && device.direction == Direction::Input {
+    if picker.lid_blocks(device) {
         line = line.opacity(0.5).help("MacBook lid is closed");
+    } else if !device.can_be_default && !device.active {
+        line = line.help("macOS does not allow this route to be the default");
     }
-    if device.bluetooth && picker.priorities.bluetooth_disconnection {
-        line = line.on_secondary_press(move |_: &mut Picker, _, tx| {
+    if device.bluetooth
+        && picker.priorities.bluetooth_disconnection
+        && crate::audio::address_from_audio_uid(&device.uid).is_some()
+    {
+        line = line.on_secondary_press(move |_: &mut Picker, press, tx| {
             let target = key.clone();
             let menu = PopupMenu::new().item(PopupItem::new("disconnect", "Disconnect"));
-            tx.popup_menu(menu, key.as_str(), move |picker: &mut Picker, picked, _| {
+            tx.popup_menu(menu, press, move |picker: &mut Picker, picked, _| {
                 if picked == Some("disconnect") {
                     picker.set_bluetooth_connection(&target, false);
                 }
             });
         });
     }
+    if let Status::Failed(error) = bluetooth {
+        line = line
+            .help(error)
+            .child(label("Disconnect failed", 11.0, 600.0, palette.warning));
+    }
     if device.active {
         line = line.child(label("Current", 11.0, 650.0, palette.accent));
     }
-    if selected && !picker.priorities.automatic {
+    if selected && picker.can_select(device) && !picker.priorities.automatic {
         line = line.child(keycap("↵", palette));
     }
     line
@@ -546,6 +592,10 @@ fn device_row(
 
 fn controls(picker: &Picker, direction: Direction, palette: &Palette) -> El {
     let title = direction.label();
+    let control_label = match direction {
+        Direction::Input => "Input gain",
+        Direction::Output => "Output volume",
+    };
     let name = picker
         .controlled_device(direction)
         .map_or("No active device", |device| device.name.as_str());
@@ -583,7 +633,7 @@ fn controls(picker: &Picker, direction: Direction, palette: &Palette) -> El {
                 .w_full()
                 .gap(9.0)
                 .center_y()
-                .child(label(title, 12.0, 650.0, palette.text))
+                .child(label(control_label, 12.0, 650.0, palette.text))
                 .child(
                     label(name, 11.0, 500.0, palette.secondary)
                         .grow(1.0)
@@ -708,7 +758,7 @@ fn device_section(
         Direction::Output => "OUTPUT",
         Direction::Input => "INPUT",
     };
-    let mut list = col().w_full();
+    let mut list = col().key(format!("list-{title}")).w_full();
     let mut count = 0;
     for (rank, (index, device)) in devices
         .iter()
@@ -853,6 +903,7 @@ fn display_controls(picker: &Picker, palette: &Palette) -> El {
             });
         section = section.child(
             col()
+                .key(format!("display-{uuid}"))
                 .w_full()
                 .gap(1.0)
                 .child(label(entry.display.name.clone(), 12.0, 600.0, palette.text))
@@ -931,8 +982,8 @@ fn panel(picker: &Picker, cx: &mut Cx<Picker>) -> El {
     let panel = col()
         .key("audio-panel")
         .w_full()
-        .padding(12.0)
-        .gap(9.0)
+        .padding(10.0)
+        .gap(7.0)
         .radius(23.0)
         .fill(palette.background)
         .system_material(SystemMaterial::Glass)
@@ -959,14 +1010,12 @@ fn panel(picker: &Picker, cx: &mut Cx<Picker>) -> El {
         .gap(10.0)
         .center_y()
         .child(hint("↑↓ ←→", "Select", &palette));
-    if picker
-        .visible_devices()
-        .get(picker.selected)
-        .is_some_and(|device| !device.available)
-    {
-        navigation = navigation.child(hint("↵", "Reconnect", &palette));
-    } else if !picker.priorities.automatic {
-        navigation = navigation.child(hint("↵", "Switch", &palette));
+    if let Some(device) = picker.visible_devices().get(picker.selected) {
+        if !device.available {
+            navigation = navigation.child(hint("↵", "Reconnect", &palette));
+        } else if picker.can_select(device) && !picker.priorities.automatic {
+            navigation = navigation.child(hint("↵", "Switch", &palette));
+        }
     }
     panel.child(
         col()
