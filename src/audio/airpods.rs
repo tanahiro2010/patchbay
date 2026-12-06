@@ -418,6 +418,11 @@ fn waiting_for_idle(headset: &Headset) -> Result<Status, String> {
     }
 }
 
+pub(super) fn supports_stereo_hfp(output_id: AudioObjectId) -> bool {
+    get_property::<u32>(output_id, STEREO_HFP_SUPPORTED, GLOBAL)
+        .is_ok_and(|supported| supported == 1)
+}
+
 fn find_default_headset() -> Result<Option<Headset>, String> {
     let output_id = get_property::<u32>(SYSTEM_OBJECT, DEFAULT_OUTPUT, GLOBAL)?;
     if output_id == 0 || get_property::<u32>(output_id, DEVICE_ALIVE, GLOBAL)? == 0 {
@@ -428,7 +433,7 @@ fn find_default_headset() -> Result<Option<Headset>, String> {
         return Ok(None);
     }
     if stream_count(output_id, OUTPUT)? == 0
-        || get_property::<u32>(output_id, STEREO_HFP_SUPPORTED, GLOBAL).unwrap_or(0) != 1
+        || !supports_stereo_hfp(output_id)
         || get_property::<u32>(output_id, STEREO_HFP_ALLOWED, GLOBAL).unwrap_or(0) != 1
         || !is_settable(output_id, &address(BLUETOOTH_FORMAT, GLOBAL, MAIN))?
     {

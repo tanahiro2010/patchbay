@@ -167,26 +167,8 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
                     picker.priorities.notify_output,
                     palette,
                     Picker::toggle_output_alert,
-                ))
-                .child(switch(
-                    "airpods-stereo",
-                    "AirPods Stereo HFP (experimental)",
-                    picker.priorities.stereo_hfp,
-                    palette,
-                    Picker::toggle_stereo_hfp,
                 )),
         );
-    }
-    if picker.settings_open && (picker.priorities.stereo_hfp || picker.airpods_status.is_some()) {
-        settings = settings.child(label(
-            picker
-                .airpods_status
-                .as_deref()
-                .unwrap_or("Checking AirPods…"),
-            11.0,
-            500.0,
-            palette.secondary,
-        ));
     }
     if picker.settings_open && !picker.devices().is_empty() {
         settings = settings.child(visibility_settings(picker, palette));
@@ -200,6 +182,38 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
         )));
     }
     settings
+}
+
+fn airpods_controls(picker: &Picker, device: &Device, palette: &Palette) -> El {
+    let status = if !device.active {
+        "Use these AirPods as the output to apply Stereo HFP"
+    } else if !picker.priorities.stereo_hfp {
+        "Off"
+    } else {
+        picker
+            .airpods_status
+            .as_ref()
+            .filter(|(id, _)| *id == device.id)
+            .map_or("Checking AirPods…", |(_, status)| status.as_str())
+    };
+    col()
+        .key("airpods-controls")
+        .w_full()
+        .px(9.0)
+        .py(5.0)
+        .gap(3.0)
+        .radius(9.0)
+        .fill(palette.field)
+        .border(1.0, palette.border)
+        .child(label(device.name.clone(), 11.0, 600.0, palette.secondary))
+        .child(switch(
+            "airpods-stereo",
+            "Stereo HFP",
+            picker.priorities.stereo_hfp,
+            palette,
+            Picker::toggle_stereo_hfp,
+        ))
+        .child(label(status, 11.0, 500.0, palette.secondary))
 }
 
 fn visibility_settings(picker: &Picker, palette: &Palette) -> El {
@@ -588,6 +602,9 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
     }
     if let Some(message) = &picker.problem {
         panel = panel.child(label(message.clone(), 11.0, 600.0, palette.warning));
+    }
+    if let Some(device) = picker.selected_airpods() {
+        panel = panel.child(airpods_controls(picker, device, &palette));
     }
     let mut navigation = row()
         .gap(10.0)

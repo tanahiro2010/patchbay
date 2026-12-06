@@ -120,11 +120,18 @@ impl Monitor {
 
                 while receiver.recv_timeout(SAMPLE) == Err(mpsc::RecvTimeoutError::Timeout) {
                     let enabled = alerts.load(Ordering::Relaxed);
-                    let stereo_status = match stereo.update(enabled & STEREO_HFP != 0) {
+                    let stereo_enabled = enabled & STEREO_HFP != 0;
+                    let output = stereo_enabled
+                        .then(|| audio::default_device_id(Direction::Output).ok())
+                        .flatten();
+                    let stereo_status = match stereo.update(stereo_enabled) {
                         Ok(Status::Disabled) => None,
                         Ok(status) => Some(status.label().to_owned()),
                         Err(error) => Some(error),
                     };
+                    let stereo_status = output
+                        .zip(stereo_status)
+                        .filter(|(id, _)| audio::default_device_id(Direction::Output) == Ok(*id));
                     if stereo_status != previous_stereo_status {
                         previous_stereo_status = stereo_status.clone();
                         picker.update(move |picker, _| picker.airpods_status = stereo_status);

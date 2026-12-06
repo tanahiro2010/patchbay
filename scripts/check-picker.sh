@@ -13,6 +13,25 @@ jq -e '
   $output[1] + $output[3] <= $input[1]
 ' "$scratch/sections.json"
 
+cat > "$scratch/airpods.json" <<'JSON'
+{"events": [
+  {"t": 0.10, "type": "tap", "key": "airpods-stereo"},
+  {"t": 0.55, "type": "tap", "key": "device-Output-MacBook Pro Speakers"}
+]}
+JSON
+
+cargo run --locked -- --window picker --script "$scratch/airpods.json" --at 1.05 --size 360x650 \
+  --tree "$scratch/airpods-result.json" --tree-at 0.40
+
+jq -e '
+  (.elements[] | select(.key == "airpods-controls").rect) as $airpods |
+  (.elements[] | select(.key == "settings").rect) as $settings |
+  $airpods[1] + $airpods[3] <= $settings[1] and
+  any(.elements[]; .text == "Checking AirPods…") and
+  any(.accessibility | .. | objects; .name == "Stereo HFP" and (.states | index("checked") != null))
+' "$scratch/airpods-result.0.json"
+jq -e 'all(.elements[]; .key != "airpods-controls")' "$scratch/airpods-result.json"
+
 cat > "$scratch/drag.json" <<'JSON'
 {"events": [
   {"t": 0.10, "type": "drag", "key": "device-Output-AirPods Pro", "to": "device-Output-Studio Display", "dur": 0.30},

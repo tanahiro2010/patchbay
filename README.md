@@ -35,7 +35,7 @@ Expand **Settings** below the device lists for the toggles. **Compact rows** red
 
 ### AirPods Stereo HFP
 
-The experimental **AirPods Stereo HFP** toggle requests the high-quality Bluetooth call profile on compatible AirPods. Select the AirPods as your output, enable the toggle and let playback pause before starting a call. Settings reports **48 kHz Stereo HFP** once the actual profile and sample rate are verified. The app lets the call app open the microphone.
+Select an AirPods output row to see its experimental **Stereo HFP** toggle above Settings. Set the AirPods as your output, enable the toggle and let playback pause before starting a call. The panel reports **48 kHz Stereo HFP** once the profile and sample rate are verified. The app lets the call app open the microphone.
 
 The feature is off by default and uses the private Bluetooth audio selector documented by [Airband](https://github.com/kaedendev/airband). Availability depends on the model, firmware and macOS Bluetooth state.
 

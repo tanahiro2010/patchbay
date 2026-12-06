@@ -166,6 +166,7 @@ pub struct Device {
     pub name: String,
     pub direction: Direction,
     pub active: bool,
+    pub supports_stereo_hfp: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -273,10 +274,8 @@ fn watch_properties(
 
 pub fn devices() -> Result<Vec<Device>, String> {
     let device_ids = get_array::<AudioObjectId>(SYSTEM_OBJECT, PROPERTY_DEVICES, SCOPE_GLOBAL)?;
-    let default_output =
-        get_property::<AudioObjectId>(SYSTEM_OBJECT, PROPERTY_DEFAULT_OUTPUT, SCOPE_GLOBAL)?;
-    let default_input =
-        get_property::<AudioObjectId>(SYSTEM_OBJECT, PROPERTY_DEFAULT_INPUT, SCOPE_GLOBAL)?;
+    let default_output = default_device_id(Direction::Output)?;
+    let default_input = default_device_id(Direction::Input)?;
 
     let mut devices = Vec::new();
     for id in device_ids {
@@ -305,11 +304,17 @@ pub fn devices() -> Result<Vec<Device>, String> {
                 name,
                 direction,
                 active,
+                supports_stereo_hfp: direction == Direction::Output
+                    && airpods::supports_stereo_hfp(id),
             });
         }
     }
 
     Ok(devices)
+}
+
+pub fn default_device_id(direction: Direction) -> Result<u32, String> {
+    get_property(SYSTEM_OBJECT, direction.default_property(), SCOPE_GLOBAL)
 }
 
 pub fn active_routes(input: bool, output: bool) -> Result<Vec<ActiveRoute>, String> {

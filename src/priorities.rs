@@ -268,6 +268,7 @@ mod tests {
             name: name.to_owned(),
             direction,
             active: false,
+            supports_stereo_hfp: false,
         }
     }
 

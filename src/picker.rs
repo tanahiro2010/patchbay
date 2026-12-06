@@ -20,7 +20,7 @@ pub struct Picker {
     pub drop_target: Option<String>,
     pub priorities: Priorities,
     pub problem: Option<String>,
-    pub airpods_status: Option<String>,
+    pub airpods_status: Option<(u32, String)>,
     pub controls: audio::Controls,
     pub settings_open: bool,
     pub visibility_open: bool,
@@ -86,6 +86,7 @@ impl Picker {
                 name: name.to_owned(),
                 direction,
                 active,
+                supports_stereo_hfp: index == 0,
             })
             .collect(),
             ..Self::empty()
@@ -103,6 +104,17 @@ impl Picker {
             .iter()
             .filter(|device| !self.priorities.is_hidden(device))
             .collect()
+    }
+
+    pub fn selected_airpods(&self) -> Option<&Device> {
+        self.visible_devices()
+            .get(self.selected)
+            .copied()
+            .filter(|device| {
+                device.direction == Direction::Output
+                    && (device.supports_stereo_hfp
+                        || device.name.to_ascii_lowercase().contains("airpods"))
+            })
     }
 
     pub fn refresh(&mut self, apply_automatic: bool) {
