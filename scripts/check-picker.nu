@@ -220,6 +220,11 @@ def check-redesign [picker: list<string>, dir: path] {
         --accent
         graphite
     )
+    assert (current $settings settings-menu-bar-icon-output)
+    assert (state-is $settings 'Output device' checked)
+    let fixed = render $picker $dir menu-bar-icon --scene settings --at 0.50
+    assert (state-is $fixed Fixed checked)
+    assert (state-is $fixed 'Output device' unchecked)
     assert (state-is $settings 'Microphone activity' checked)
     assert (state-is $settings 'Hardware keys control the display' unchecked)
     assert (not (has-key $settings hardware-keys-permission))

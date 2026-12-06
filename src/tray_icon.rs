@@ -1,7 +1,8 @@
 use rune::{Icon, TrayIcon};
 
-use crate::audio::Direction;
+use crate::audio::{Device, Direction};
 use crate::device_kind::DeviceKind;
+use crate::priorities::MenuBarIcon;
 use crate::view::{TRAY_MARK, kind_glyph};
 
 // Rune reports the tray rectangle in physical pixels, without its backing scale.
@@ -13,13 +14,27 @@ pub enum TrayGlyph {
     Kind(DeviceKind),
 }
 
+pub fn tray_glyph(mode: MenuBarIcon, output: Option<&Device>) -> TrayGlyph {
+    match (mode, output) {
+        (MenuBarIcon::Output, Some(device)) => TrayGlyph::Kind(DeviceKind::of(device)),
+        _ => TrayGlyph::Mark,
+    }
+}
+
+pub fn tray_label(output: Option<&Device>) -> String {
+    output.map_or_else(
+        || crate::TITLE.into(),
+        |device| format!("{} — {}", crate::TITLE, device.name),
+    )
+}
+
 impl TrayGlyph {
     fn pixels(self, canvas: u32) -> Vec<u8> {
         let (icon, size) = match self {
             Self::Mark => (&TRAY_MARK, canvas),
             Self::Kind(kind) => (kind_glyph(kind, Direction::Output), (canvas * 16 + 11) / 22),
         };
-        centred_rgba(icon, size, canvas)
+        template_rgba(icon, size, canvas)
     }
 
     pub fn render(self) -> TrayIcon {
@@ -27,7 +42,7 @@ impl TrayGlyph {
     }
 }
 
-fn centred_rgba(icon: &Icon, size: u32, canvas: u32) -> Vec<u8> {
+fn template_rgba(icon: &Icon, size: u32, canvas: u32) -> Vec<u8> {
     let coverage = rune::text::icon_coverage(icon, size);
     let inset = ((canvas - size) / 2) as usize;
     let mut rgba = vec![0; (canvas * canvas * 4) as usize];
@@ -44,11 +59,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn chooses_the_glyph_and_names_the_current_output() {
+        let picker = crate::picker::Picker::preview();
+        let output = picker.controlled_device(Direction::Output);
+        assert_eq!(tray_glyph(MenuBarIcon::Fixed, output), TrayGlyph::Mark);
+        assert_eq!(tray_glyph(MenuBarIcon::Output, None), TrayGlyph::Mark);
+        assert_eq!(
+            tray_glyph(MenuBarIcon::Output, output),
+            TrayGlyph::Kind(DeviceKind::Earbuds)
+        );
+        assert_eq!(tray_label(output), "Device Switcher — AirPods Pro");
+        assert_eq!(tray_label(None), "Device Switcher");
+    }
+
+    #[test]
     fn device_icon_is_an_inset_template() {
         let rgba = TrayGlyph::Kind(DeviceKind::Headphones).pixels(44);
         assert_eq!(rgba.len(), 44 * 44 * 4);
-        assert!(rgba.chunks_exact(4).any(|p| p[3] == 255));
-        for (i, pixel) in rgba.chunks_exact(4).enumerate() {
+        let (pixels, _) = rgba.as_chunks::<4>();
+        assert!(pixels.iter().any(|p| p[3] == 255));
+        for (i, pixel) in pixels.iter().enumerate() {
             assert_eq!(&pixel[..3], &[0, 0, 0]);
             if !(6..38).contains(&(i % 44)) || !(6..38).contains(&(i / 44)) {
                 assert_eq!(pixel[3], 0);
@@ -78,7 +108,9 @@ mod tests {
             assert!(
                 TrayGlyph::Kind(kind)
                     .pixels(44)
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .any(|p| p[3] != 0),
                 "{kind:?}"
             );

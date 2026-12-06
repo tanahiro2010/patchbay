@@ -54,12 +54,21 @@ impl PriorityFile {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MenuBarIcon {
+    #[default]
+    Output,
+    Fixed,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Priorities {
     pub automatic: bool,
     pub compact_rows: bool,
     pub larger_text: bool,
+    pub menu_bar_icon: MenuBarIcon,
     #[serde(alias = "dim_closed_lid_mic")]
     pub skip_closed_lid_mic: bool,
     #[serde(default = "default_notify_input")]
@@ -84,6 +93,7 @@ impl Default for Priorities {
             automatic: false,
             compact_rows: false,
             larger_text: false,
+            menu_bar_icon: MenuBarIcon::default(),
             skip_closed_lid_mic: false,
             notify_input: true,
             notify_output: false,
@@ -411,7 +421,7 @@ fn remember_connected_order(priorities: &mut Vec<String>, connected_order: Vec<S
 
 #[cfg(test)]
 mod tests {
-    use super::Priorities;
+    use super::{MenuBarIcon, Priorities};
     use crate::audio::{BluetoothDevice, Device, Direction};
 
     #[test]
@@ -435,6 +445,33 @@ mod tests {
                 assert_eq!(restored.audio_open, audio_open);
                 assert_eq!(restored.displays_open, displays_open);
             }
+        }
+    }
+
+    #[test]
+    fn old_priorities_default_menu_bar_icon_to_output() {
+        let priorities: Priorities = serde_json::from_str(r#"{"automatic":true}"#).unwrap();
+        assert_eq!(priorities.menu_bar_icon, MenuBarIcon::Output);
+    }
+
+    #[test]
+    fn menu_bar_icon_round_trips() {
+        for (mode, label) in [
+            (MenuBarIcon::Fixed, "fixed"),
+            (MenuBarIcon::Output, "output"),
+        ] {
+            let priorities = Priorities {
+                menu_bar_icon: mode,
+                ..Priorities::default()
+            };
+            let json = serde_json::to_value(priorities).unwrap();
+            assert_eq!(json["menu_bar_icon"], label);
+            assert_eq!(
+                serde_json::from_value::<Priorities>(json)
+                    .unwrap()
+                    .menu_bar_icon,
+                mode
+            );
         }
     }
 

@@ -15,7 +15,8 @@ use crate::bluetooth::{Action, Connections, Request, Status};
 use crate::displays::{self, DisplayPanel};
 use crate::media_keys::policy::{Gate, Latch, MediaKey, Phase, Verdict};
 use crate::media_keys::{self, KeyAccess, Outcome, policy};
-use crate::priorities::{Priorities, PriorityFile, priorities_path, priority_uid};
+use crate::priorities::{MenuBarIcon, Priorities, PriorityFile, priorities_path, priority_uid};
+use crate::tray_icon::{TrayGlyph, tray_glyph, tray_label};
 
 pub const WIDTH: f32 = 360.0;
 pub const DEVICE_LIST: &str = "audio-devices";
@@ -225,6 +226,7 @@ pub struct Picker {
     handle: Option<AppHandle<Self>>,
     live_audio: bool,
     tray: Weak<Tray>,
+    tray_shown: Option<(TrayGlyph, String)>,
     devices: Vec<Device>,
     pub selected: usize,
     pub drop_target: Option<(String, bool)>,
@@ -284,6 +286,7 @@ impl Picker {
             handle: None,
             live_audio: false,
             tray: Weak::new(),
+            tray_shown: None,
             devices: Vec::new(),
             selected: 0,
             drop_target: None,
@@ -540,6 +543,7 @@ impl Picker {
         let previous = std::mem::replace(&mut self.devices, devices);
         self.apply_priorities();
         self.reselect(selected.as_deref());
+        self.sync_tray();
         self.devices != previous
             || status_changed
             || self.problem != previous_problem
@@ -850,6 +854,9 @@ impl Picker {
         {
             device.active = device.available && device.id == id;
         }
+        if direction == Direction::Output {
+            self.sync_tray();
+        }
     }
 
     pub fn toggle_settings(&mut self, tx: &mut Tx) {
@@ -862,6 +869,14 @@ impl Picker {
         let mut priorities = self.priorities.clone();
         priorities.compact_rows = !priorities.compact_rows;
         self.save(priorities);
+    }
+
+    pub fn set_menu_bar_icon(&mut self, mode: MenuBarIcon) {
+        let mut priorities = self.priorities.clone();
+        priorities.menu_bar_icon = mode;
+        if self.save(priorities) {
+            self.sync_tray();
+        }
     }
 
     pub fn set_larger_text(&mut self, large: bool) {
@@ -1041,6 +1056,28 @@ impl Picker {
 
     pub fn connect_tray(&mut self, tray: Weak<Tray>) {
         self.tray = tray;
+        self.tray_shown = None;
+        self.sync_tray();
+    }
+
+    fn sync_tray(&mut self) {
+        let Some(tray) = self.tray.upgrade() else {
+            return;
+        };
+        let output = self.controlled_device(Direction::Output);
+        let glyph = tray_glyph(self.priorities.menu_bar_icon, output);
+        let label = tray_label(output);
+        let shown = self.tray_shown.as_ref();
+        if shown.is_none_or(|(previous, _)| *previous != glyph)
+            && let Err(error) = tray.set_icon(glyph.render())
+        {
+            self.problem = Some(format!("Could not update the menu bar icon: {error}"));
+            return;
+        }
+        if shown.is_none_or(|(_, previous)| *previous != label) {
+            tray.set_tooltip(&label);
+        }
+        self.tray_shown = Some((glyph, label));
     }
 
     pub fn toggle_input_alert(&mut self) {
@@ -1797,6 +1834,32 @@ mod tests {
         picker.toggle_audio(&mut Tx::default());
         assert!(!picker.priorities.audio_open);
         assert!(picker.problem.is_some());
+    }
+
+    #[test]
+    fn tray_follows_the_active_output_and_saved_mode() {
+        use crate::device_kind::DeviceKind;
+        let mut picker = Picker::preview();
+        let glyph = |p: &Picker| {
+            tray_glyph(
+                p.priorities.menu_bar_icon,
+                p.controlled_device(Direction::Output),
+            )
+        };
+        assert_eq!(glyph(&picker), TrayGlyph::Kind(DeviceKind::Earbuds));
+        let speakers = picker
+            .devices
+            .iter()
+            .find(|d| d.name == "MacBook Pro Speakers")
+            .unwrap()
+            .id;
+        picker.mark_active(speakers, Direction::Output);
+        assert_eq!(glyph(&picker), TrayGlyph::Kind(DeviceKind::BuiltIn));
+        picker.set_menu_bar_icon(MenuBarIcon::Fixed);
+        assert_eq!(glyph(&picker), TrayGlyph::Mark);
+        picker.sync_tray();
+        assert!(picker.tray_shown.is_none());
+        assert!(picker.problem.is_none());
     }
 
     #[test]

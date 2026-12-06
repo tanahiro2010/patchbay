@@ -11,6 +11,7 @@ use crate::device_kind::DeviceKind;
 use crate::displays;
 use crate::media_keys::KeyAccess;
 use crate::picker::{AUDIO_HEADER, DEVICE_LIST, Picker, RowState, device_key};
+use crate::priorities::MenuBarIcon;
 
 const ROW_HEIGHT: f32 = 28.0;
 const COMPACT_ROW_HEIGHT: f32 = 24.0;
@@ -440,7 +441,33 @@ fn settings(picker: &Picker, palette: &Palette) -> El {
     let mut body = col()
         .key("settings-options")
         .w_full()
-        .child(segmented(picker, palette))
+        .child(segmented(
+            "device-text",
+            "Device text size",
+            [
+                (false, "11", "11", "11 point device text"),
+                (true, "14", "14", "14 point device text"),
+            ],
+            picker.priorities.larger_text,
+            Picker::set_larger_text,
+            palette,
+        ))
+        .child(segmented(
+            "settings-menu-bar-icon",
+            "Menu bar icon",
+            [
+                (
+                    MenuBarIcon::Output,
+                    "output",
+                    "Output device",
+                    "Output device",
+                ),
+                (MenuBarIcon::Fixed, "fixed", "Fixed", "Fixed"),
+            ],
+            picker.priorities.menu_bar_icon,
+            Picker::set_menu_bar_icon,
+            palette,
+        ))
         .children(
             options
                 .into_iter()
@@ -520,36 +547,46 @@ fn hardware_keys_permission(picker: &Picker, palette: &Palette) -> Option<El> {
     )
 }
 
-fn segmented(picker: &Picker, palette: &Palette) -> El {
+fn segmented<T: Copy + Eq + 'static>(
+    key: &str,
+    title: &str,
+    options: [(T, &str, &str, &str); 2],
+    current: T,
+    set: fn(&mut Picker, T),
+    palette: &Palette,
+) -> El {
     row()
         .w_full()
         .h(28.0)
         .px(8.0)
         .center_y()
-        .child(label("Device text size", 13.0, 400.0, palette.label))
+        .child(label(title, 13.0, 400.0, palette.label))
         .child(spacer())
         .child(
             row()
+                .key(key)
                 .role("radiogroup")
-                .label("Device text size")
+                .label(title)
                 .h(24.0)
                 .padding(2.0)
                 .radius(7.0)
                 .fill(palette.well)
-                .children([(false, "11"), (true, "14")].map(|(large, size)| {
-                    let selected = picker.priorities.larger_text == large;
+                .children(options.map(|(value, suffix, caption, accessible_label)| {
+                    let selected = current == value;
                     let segment = el()
-                        .key(format!("device-text-{size}"))
+                        .key(format!("{key}-{suffix}"))
                         .role("radio")
-                        .label(format!("{size} point device text"))
+                        .label(accessible_label)
                         .checked(selected)
                         .focusable(true)
-                        .on_press(move |picker: &mut Picker| picker.set_larger_text(large))
-                        .size(28.0, 20.0)
+                        .on_press(move |picker: &mut Picker| set(picker, value))
+                        .min_w(28.0)
+                        .px(6.0)
+                        .h(20.0)
                         .center()
                         .radius(5.0)
                         .child(label(
-                            size,
+                            caption,
                             12.0,
                             500.0,
                             if selected {
