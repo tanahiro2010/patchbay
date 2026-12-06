@@ -2,6 +2,8 @@
 
 Requires an Apple silicon Mac running macOS 26 or later and Nix. The local app has an ad-hoc signature.
 
+Each ad-hoc rebuild loses its Accessibility grant. Run `tccutil reset Accessibility com.ryoppippi.audio-switcher`, then grant access again in System Settings. The hardware key tap runs only in live mode. E2E and tooling use the fixture picker.
+
 ```nu
 nix build .#app
 ^open (realpath result)
@@ -43,6 +45,8 @@ nix shell --inputs-from . llm-agents#agent-desktop nixpkgs#ffmpeg nixpkgs#coreut
 Add native scenarios in `scripts/e2e` and call them from `scripts/e2e.nu`. Match accessible properties for assertions and use a clickable reference only when sending an action.
 
 The audio fixture uses F8 to deliver a simulated external default-route change and F9 to toggle the lid state. F10 toggles a simulated Command press, because agent-desktop sends only F1 to F12 and F11 is reserved for Show Desktop. The headless shortcut fixture checks the reveal delay and release with both Rune modifier events and the simulated keys.
+
+F3 and F4 simulate brightness down and up. F5 and F6 simulate volume down and up. F7 simulates mute. The **Allow in System Settings** button simulates the Accessibility grant in the fixture picker.
 
 ## Packaging and licences
 

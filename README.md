@@ -27,9 +27,9 @@ Click the menu bar icon to open the picker beneath it. The **Audio** section gro
 | ⌘, | Expand or collapse Settings |
 | Esc | Close Settings or dismiss the picker |
 
-The input and output sliders follow the current macOS defaults and show which devices they control. Volume and mute are available when the device provides writable controls. The output slider reflects changes the Mac’s volume keys make through CoreAudio. For a monitor with DDC/CI volume and mute, Device Switcher can use those controls directly. It can also use [BetterDisplay](https://betterdisplay.pro/) if it is running. Apps with their own device selection can continue to use a different device.
+The input and output sliders follow the current macOS defaults and show which devices they control. Volume and mute are available when the device provides writable controls. The output slider reflects changes the Mac’s volume keys make through CoreAudio and follows compatible DDC outputs when **Hardware keys control the display** is on. For a monitor with DDC/CI volume and mute, Device Switcher can use those controls directly. It can also use BetterDisplay for the slider if it is running. Apps with their own device selection can continue to use a different device.
 
-For a DDC monitor, enable **Listen to native audio keys** in BetterDisplay and target the display matching the current audio output. [BetterDisplay volume key setup](https://betterdisplay.pro/guide/tutorials/volume-keys-follow-audio-output/)
+In **Settings**, turn on **Hardware keys control the display**, then choose **Allow in System Settings** and grant Accessibility access to Device Switcher. F10–F12 control mute and volume for a compatible DDC output that macOS cannot control. F1 and F2 adjust the compatible external DDC display under the pointer. macOS handles other outputs and displays, as well as presses with Command, Control or Option alone. Hold Option and Shift together for finer steps. BetterDisplay handles its own keys while it is running. Use one app for hardware key handling if you also use MonitorControl. [BetterDisplay](https://betterdisplay.pro/)
 
 Click a row to select it, or drag it up or down to change its priority within its list. A filled device icon and semibold name mark the route in use. Hold ⌘ to reveal shortcut hints in place, or open **Settings → Keyboard Shortcuts** for the reference list.
 
@@ -39,7 +39,7 @@ Paired Bluetooth audio devices appear in the relevant priority lists when macOS 
 
 ### Displays
 
-Expand **Displays** to adjust the active MacBook screen and compatible external monitors individually. Tab to a slider and use the arrow keys, or use ⌘[ and ⌘] for the selected display. On external monitors the app uses DDC/CI directly on compatible connections.
+Expand **Displays** to adjust the active MacBook screen and compatible external monitors individually. Tab to a slider and use the arrow keys, or use ⌘[ and ⌘] for the selected display. On external monitors the app uses DDC/CI directly on compatible connections. With **Hardware keys control the display** on, F1 and F2 adjust brightness on the external DDC monitor under the pointer when macOS cannot dim it.
 
 ![Displays expanded with separate brightness sliders](docs/images/displays-dark.png)
 
@@ -48,6 +48,8 @@ Expand **Displays** to adjust the active MacBook screen and compatible external 
 Expand **Settings** below the device lists. **Compact rows** reduces row spacing, and **Device text size** has 11- and 14-point options. Turn **Auto-switch by priority** on to keep the first visible, available device as the macOS default for its list. With automatic switching off, press Return to switch manually. Priority is saved by device identity, so unplugging a device preserves its place. Use **Settings → Visible devices** to hide an input or output and restore it at the same priority. A hidden device remains listed while it is in use.
 
 **Dim built-in mic when lid is closed** dims the built-in input and skips it when choosing a default microphone.
+
+**Hardware keys control the display** lets the Mac’s media keys adjust a compatible DDC monitor and requires Accessibility access.
 
 ![Settings expanded with device activity toggles and the keyboard shortcut reference](docs/images/settings-dark.png)
 

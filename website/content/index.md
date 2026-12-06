@@ -29,7 +29,7 @@ features:
       alt: A popup reading “Microphone in use, USB Audio Interface”.
   - id: sliders
     title: Separate input and output sliders
-    details: Each slider follows the current macOS default and names the device it controls. The output slider keeps up with the Mac’s volume keys.
+    details: Each slider follows the current macOS default and names the device it controls. Enable hardware key control and grant Accessibility access to adjust volume, mute and brightness on compatible DDC monitors with the Mac’s media keys.
     crops:
       - image: picker
         y: 336
