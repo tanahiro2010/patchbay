@@ -266,10 +266,18 @@ pub fn muted(display: &Display) -> Option<bool> {
     }
     let mut levels = AUDIO_LEVELS.lock().ok()?;
     let display = resolve_display(display).ok()?;
-    let value = run(&["display", &display.uuid, "get", "mute"])
-        .ok()
-        .and_then(|output| parse_mute(&output));
-    levels.level(&display.uuid, value, |levels| &mut levels.muted)
+    read_mute(&display, &mut levels, run)
+}
+
+fn read_mute(
+    display: &Display,
+    levels: &mut RememberedAudio,
+    command: impl FnOnce(&[&str]) -> Result<String, String>,
+) -> Option<bool> {
+    let output = command(&["display", &display.uuid, "get", "mute"]).ok()?;
+    levels.level(&display.uuid, parse_mute(&output), |levels| {
+        &mut levels.muted
+    })
 }
 
 pub fn set_muted(display: &Display, muted: bool) -> Result<(), String> {
@@ -1458,6 +1466,25 @@ mod tests {
             }),
             Control::Unavailable
         );
+    }
+
+    #[test]
+    fn mute_falls_back_to_the_last_reading_only_after_a_successful_command() {
+        let display = Display {
+            uuid: DELL_UUID.into(),
+            name: "Dell".into(),
+        };
+        let mut levels = RememberedAudio::default();
+        let mut read = |result| {
+            read_mute(&display, &mut levels, |args| {
+                assert_eq!(args, ["display", DELL_UUID, "get", "mute"]);
+                result
+            })
+        };
+        assert_eq!(read(Ok("1".into())), Some(true));
+        assert_eq!(read(Err("Display is asleep".into())), None);
+        assert_eq!(read(Ok("-128".into())), Some(true));
+        assert_eq!(read(Ok("2".into())), Some(false));
     }
 
     #[test]
