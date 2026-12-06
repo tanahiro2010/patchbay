@@ -456,7 +456,7 @@ pub fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
                         .center_y()
                         .child(hint("↑↓ ←→", "Select", &palette))
                         .child(hint("↵", "Switch", &palette))
-                        .child(hint("⌘↑↓", "Reorder", &palette)),
+                        .child(hint("⌘J/K", "Reorder", &palette)),
                 )
                 .child(
                     row()

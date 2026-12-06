@@ -13,7 +13,7 @@ Click the menu bar icon to open the picker beneath it. Speakers, headphones and 
 | ↑ / ↓ | Move through the results |
 | ← / → | Jump to outputs or inputs when the search is empty |
 | Return | Set the selected device as the macOS default for its direction |
-| ⌘↑ / ⌘↓ | Change the selected device's priority |
+| ⌘K / ⌘J or ⌘↑ / ⌘↓ | Move the selected device up or down in its priority list |
 | ⌘− / ⌘= | Lower or raise its level by 5% |
 | ⌘M | Toggle its hardware mute |
 | ⌘, | Expand or collapse Settings |

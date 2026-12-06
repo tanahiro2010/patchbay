@@ -413,8 +413,12 @@ impl Picker {
                 self.select_direction(direction);
                 self.reveal_selected(tx);
             }
-            Key::Up | Key::Down => {
-                let delta = if event.key == Key::Up { -1 } else { 1 };
+            Key::Up | Key::Down | Key::Command('j' | 'k') => {
+                let delta = if matches!(event.key, Key::Up | Key::Command('k')) {
+                    -1
+                } else {
+                    1
+                };
                 if event.mods.cmd {
                     self.reorder(delta);
                 } else {
@@ -427,7 +431,6 @@ impl Picker {
             Key::Command('=') => self.adjust_volume(0.05),
             Key::Command('i') if !tx.key_repeat() => self.toggle_input_alert(),
             Key::Command('o') if !tx.key_repeat() => self.toggle_output_alert(),
-            Key::Command('k') if !tx.key_repeat() => self.toggle_camera_alert(),
             Key::Enter if !tx.key_repeat() && self.query.focused => self.choose(self.selected),
             Key::Enter if !self.query.focused => return false,
             Key::Enter => {}
