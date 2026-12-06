@@ -17,7 +17,7 @@ brew install --cask x-ryoppippi/device-switcher/device-switcher
 
 ## Switch and adjust
 
-Click the menu bar icon to open the picker beneath it. Available microphones are listed above speakers, headphones and other outputs.
+Click the menu bar icon to open the picker beneath it. The **Audio** section groups microphones with input gain, and speakers and headphones with output volume. Collapse **Audio** when you only need display controls.
 
 | Keys | Action |
 | --- | --- |
@@ -30,11 +30,21 @@ Click the menu bar icon to open the picker beneath it. Available microphones are
 | ⌘, | Expand or collapse Settings |
 | Esc | Close Settings or dismiss the picker |
 
-The input and output sliders follow the current macOS defaults and show which devices they control. Volume and mute are available when the device provides writable controls. The output slider reflects changes from the Mac’s volume keys. If macOS does not expose a monitor’s output volume, the slider can use DDC through [BetterDisplay](https://betterdisplay.pro/) while it is running. Apps with their own device selection can continue to use a different device.
+The input and output sliders follow the current macOS defaults and show which devices they control. Volume and mute are available when the device provides writable controls. The output slider reflects changes from the Mac’s volume keys. If macOS does not expose a monitor’s controls, the app can use DDC directly or through [BetterDisplay](https://betterdisplay.pro/) if it is running. Apps with their own device selection can continue to use a different device.
 
 For a DDC monitor, enable **Listen to native audio keys** in BetterDisplay and target the display matching the current audio output. [BetterDisplay volume key setup](https://betterdisplay.pro/guide/tutorials/volume-keys-follow-audio-output/)
 
 Click a row to select it, or drag it up or down to change its priority within its list.
+
+### Bluetooth audio
+
+Paired Bluetooth devices that the app has previously seen as an input or output stay in that priority list when disconnected. Double-click a dimmed row, or select it and press Return, to reconnect. Enable **Bluetooth disconnection** in **Settings** to add **Disconnect** to the right-click menu on connected rows.
+
+### Displays
+
+Expand **Displays** to adjust the hardware brightness of each compatible external monitor. Tab to a slider and use the arrow keys, or use ⌘[ and ⌘] for the selected monitor. The app uses DDC/CI directly on compatible connections.
+
+![Displays expanded with separate brightness sliders](docs/images/displays.png)
 
 ## Settings and activity
 
@@ -56,6 +66,7 @@ The feature is off by default and uses the private Bluetooth audio selector docu
 
 - [AudioPriorityBar](https://github.com/tobi/AudioPriorityBar) inspired device priorities and automatic switching.
 - [Airband](https://tangled.org/kaeden.codes/airband) inspired the AirPods Stereo HFP feature.
+- [m1ddc](https://github.com/waydabber/m1ddc) provides direct DDC/CI control for external displays.
 
 ## Licence
 
