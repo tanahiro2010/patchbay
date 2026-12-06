@@ -260,12 +260,16 @@ pub fn set_volume(display: &Display, value: f32) -> Result<(), String> {
     Ok(())
 }
 
-pub fn muted(display: &Display) -> Option<bool> {
+pub fn muted(display: &Display) -> Control<bool> {
     if builtin_id(display).is_some() {
-        return None;
+        return Control::Unavailable;
     }
-    let mut levels = AUDIO_LEVELS.lock().ok()?;
-    let display = resolve_display(display).ok()?;
+    let Ok(mut levels) = AUDIO_LEVELS.lock() else {
+        return Control::Unavailable;
+    };
+    let Ok(display) = resolve_display(display) else {
+        return Control::Unavailable;
+    };
     read_mute(&display, &mut levels, run)
 }
 
@@ -273,11 +277,14 @@ fn read_mute(
     display: &Display,
     levels: &mut RememberedAudio,
     command: impl FnOnce(&[&str]) -> Result<String, String>,
-) -> Option<bool> {
-    let output = command(&["display", &display.uuid, "get", "mute"]).ok()?;
-    levels.level(&display.uuid, parse_mute(&output), |levels| {
-        &mut levels.muted
-    })
+) -> Control<bool> {
+    let Ok(output) = command(&["display", &display.uuid, "get", "mute"]) else {
+        return Control::Unavailable;
+    };
+    if let Some(muted) = parse_mute(&output) {
+        levels.record_mute_reading(&display.uuid, muted);
+    }
+    levels.mute(&display.uuid)
 }
 
 pub fn set_muted(display: &Display, muted: bool) -> Result<(), String> {
@@ -286,16 +293,25 @@ pub fn set_muted(display: &Display, muted: bool) -> Result<(), String> {
     }
     let mut levels = AUDIO_LEVELS.lock().map_err(|_| unavailable())?;
     let display = resolve_display(display)?;
-    record_write(
-        run(&[
-            "display",
-            &display.uuid,
-            "set",
-            "mute",
-            if muted { "on" } else { "off" },
-        ])
-        .map(|_| ()),
-    )?;
+    record_write(write_mute(&display, &mut levels, muted, run))
+}
+
+fn write_mute(
+    display: &Display,
+    levels: &mut RememberedAudio,
+    muted: bool,
+    command: impl FnOnce(&[&str]) -> Result<String, String>,
+) -> Result<(), String> {
+    if !levels.mute(&display.uuid).is_available() {
+        return Err("Display mute support has not been confirmed".to_owned());
+    }
+    command(&[
+        "display",
+        &display.uuid,
+        "set",
+        "mute",
+        if muted { "on" } else { "off" },
+    ])?;
     levels.level(&display.uuid, Some(muted), |levels| &mut levels.muted);
     Ok(())
 }
@@ -1481,10 +1497,36 @@ mod tests {
                 result
             })
         };
-        assert_eq!(read(Ok("1".into())), Some(true));
-        assert_eq!(read(Err("Display is asleep".into())), None);
-        assert_eq!(read(Ok("-128".into())), Some(true));
-        assert_eq!(read(Ok("2".into())), Some(false));
+        assert_eq!(read(Ok("-128".into())), Control::Unavailable);
+        assert_eq!(read(Ok("1".into())), Control::Known(true));
+        assert_eq!(read(Err("Display is asleep".into())), Control::Unavailable);
+        assert_eq!(read(Ok("-128".into())), Control::Known(true));
+        assert_eq!(read(Ok("2".into())), Control::Known(false));
+    }
+
+    #[test]
+    fn mute_writes_require_a_readable_mute_control() {
+        let display = Display {
+            uuid: DELL_UUID.into(),
+            name: "Dell".into(),
+        };
+        let mut levels = RememberedAudio::default();
+        assert!(
+            write_mute(&display, &mut levels, true, |_| panic!(
+                "unexpected mute write"
+            ))
+            .is_err()
+        );
+        read_mute(&display, &mut levels, |_| Ok("2".into()));
+        write_mute(&display, &mut levels, true, |args| {
+            assert_eq!(args, ["display", DELL_UUID, "set", "mute", "on"]);
+            Ok(String::new())
+        })
+        .unwrap();
+        assert_eq!(
+            read_mute(&display, &mut levels, |_| Ok("-128".into())),
+            Control::Known(true)
+        );
     }
 
     #[test]

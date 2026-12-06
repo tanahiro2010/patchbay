@@ -515,7 +515,7 @@ impl Worker {
     }
 
     fn apply_audio(
-        &self,
+        &mut self,
         revision: u64,
         route: &mut Route,
         steps: AudioSteps,
@@ -527,7 +527,15 @@ impl Worker {
             route.level = read_volume(route.level.display.clone())
                 .ok_or_else(|| "Display volume control is unavailable".to_owned())?;
             if route.muted.is_available() {
-                route.muted = Control::available(display::muted(&route.level.display));
+                route.muted = display::muted(&route.level.display);
+                if !route.muted.is_available() {
+                    if let Ok(mut state) = self.shared.gate.write()
+                        && let Some(state) = state.as_mut()
+                    {
+                        state.gate.mute = false;
+                    }
+                    self.schedule_refresh(RETRY_DELAY);
+                }
             }
         }
         if self.revision() != Some(revision) {
@@ -643,7 +651,7 @@ fn active_route() -> Option<Route> {
     let muted = if audio::macos_controls_mute(&device) {
         Control::Unavailable
     } else {
-        Control::available(display::muted(&level.display))
+        display::muted(&level.display)
     };
     Some(Route {
         device,

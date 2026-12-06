@@ -624,11 +624,6 @@ pub fn external_controls(device: &Device) -> Option<Controls> {
     let display = monitor_for_audio(device).ok()?;
     let volume = device_switcher_display::volume(&display);
     let muted = device_switcher_display::muted(&display);
-    let muted = if volume.is_available() {
-        Control::available(muted)
-    } else {
-        muted.map_or(Control::Unavailable, Control::Known)
-    };
     (volume.is_available() || muted.is_available()).then_some(Controls { volume, muted })
 }
 
