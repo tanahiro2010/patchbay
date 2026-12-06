@@ -147,8 +147,15 @@ def secondary-click [
     role: string
     name: string
 ] {
-    let found = poll $context.out $'($step)-target' {|reply| $reply.ok and $reply.data?.match?.bounds? != null } find --app $context.bundle_id --role $role --name $name --exact --first
-    let bounds = $found.data.match.bounds
+    let ref = target $context $'($step)-target' $role $name
+    let reply = ad $context.out $'($step)-bounds' get $ref --property bounds
+    let data = $reply.data?
+    let bounds = [$data?.bounds? $data?.value? $data] | compact | where {|candidate|
+        ($candidate | describe | str starts-with record) and ([x y width height] | all {|field| $field in ($candidate | columns) })
+    } | get --optional 0
+    if not $reply.ok or $bounds == null {
+        error make {msg: $'Could not read bounds for ($step): ($reply | to json --raw)'}
+    }
     let x = $bounds.x + $bounds.width / 2 | math round
     let y = $bounds.y + $bounds.height / 2 | math round
     (action
