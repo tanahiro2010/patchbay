@@ -16,8 +16,12 @@
 // DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-use std::ffi::{c_char, c_void};
-use std::ptr;
+use objc2_core_audio::{
+    kAudioDevicePropertyDeviceIsRunningSomewhere as DEVICE_RUNNING,
+    kAudioDevicePropertyNominalSampleRate as NOMINAL_SAMPLE_RATE,
+    kAudioDevicePropertyRelatedDevices as RELATED_DEVICES,
+};
+use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -36,19 +40,10 @@ use super::{
     set_property_value as set_property, watch_properties,
 };
 
-type CfIndex = isize;
-type CfStringRef = *const c_void;
-const UTF8_ENCODING: u32 = 0x0800_0100;
-type CfNumberRef = *const c_void;
-type CfDictionaryRef = *const c_void;
-
-const CF_NUMBER_SINT32: CfIndex = 3;
-
-const TRANSPORT_TYPE: Selector = fourcc(*b"tran");
-const RELATED_DEVICES: Selector = fourcc(*b"akin");
-const DEVICE_ALIVE: Selector = fourcc(*b"livn");
-const DEVICE_RUNNING: Selector = fourcc(*b"gone");
-const NOMINAL_SAMPLE_RATE: Selector = fourcc(*b"nsrt");
+use super::{
+    PROPERTY_IS_ALIVE as DEVICE_ALIVE, PROPERTY_TRANSPORT as TRANSPORT_TYPE,
+    TRANSPORT_BLUETOOTH as BLUETOOTH_TRANSPORT, TRANSPORT_BLUETOOTH_LE as BLUETOOTH_LE_TRANSPORT,
+};
 
 const STEREO_HFP_SUPPORTED: Selector = fourcc(*b"shsp");
 const STEREO_HFP_ALLOWED: Selector = fourcc(*b"shal");
@@ -56,64 +51,11 @@ const BLUETOOTH_FORMAT: Selector = fourcc(*b"btfo");
 const CURRENT_PROFILE: Selector = fourcc(*b"avcp");
 const A2DP_PROFILE: u32 = fourcc(*b"tacl");
 const STEREO_HFP_PROFILE: u32 = fourcc(*b"tsco");
-const BLUETOOTH_TRANSPORT: u32 = fourcc(*b"blue");
-const BLUETOOTH_LE_TRANSPORT: u32 = fourcc(*b"blea");
-const FORMAT_DICTIONARY_KEY: &[u8] = b"kBluetoothAudioDevicePropertyFormat\0";
+const FORMAT_DICTIONARY_KEY: &str = "kBluetoothAudioDevicePropertyFormat";
 
 const VOLUME_SETTLE: Duration = Duration::from_millis(1_200);
 const ROUTE_SETTLE_TIMEOUT: Duration = Duration::from_millis(1_500);
 const ROUTE_POLL_INTERVAL: Duration = Duration::from_millis(20);
-
-type DictionaryRetain = Option<unsafe extern "C" fn(*const c_void, *const c_void) -> *const c_void>;
-type DictionaryRelease = Option<unsafe extern "C" fn(*const c_void, *const c_void)>;
-type DictionaryDescription = Option<unsafe extern "C" fn(*const c_void) -> CfStringRef>;
-type DictionaryEqual = Option<unsafe extern "C" fn(*const c_void, *const c_void) -> u8>;
-type DictionaryHash = Option<unsafe extern "C" fn(*const c_void) -> usize>;
-
-#[repr(C)]
-struct DictionaryKeyCallbacks {
-    version: CfIndex,
-    retain: DictionaryRetain,
-    release: DictionaryRelease,
-    copy_description: DictionaryDescription,
-    equal: DictionaryEqual,
-    hash: DictionaryHash,
-}
-
-#[repr(C)]
-struct DictionaryValueCallbacks {
-    version: CfIndex,
-    retain: DictionaryRetain,
-    release: DictionaryRelease,
-    copy_description: DictionaryDescription,
-    equal: DictionaryEqual,
-}
-
-#[link(name = "CoreFoundation", kind = "framework")]
-unsafe extern "C" {
-    fn CFRelease(value: *const c_void);
-    fn CFStringCreateWithCString(
-        allocator: *const c_void,
-        string: *const c_char,
-        encoding: u32,
-    ) -> CfStringRef;
-    fn CFNumberCreate(
-        allocator: *const c_void,
-        number_type: CfIndex,
-        value: *const c_void,
-    ) -> CfNumberRef;
-    fn CFDictionaryCreate(
-        allocator: *const c_void,
-        keys: *const *const c_void,
-        values: *const *const c_void,
-        count: CfIndex,
-        key_callbacks: *const DictionaryKeyCallbacks,
-        value_callbacks: *const DictionaryValueCallbacks,
-    ) -> CfDictionaryRef;
-
-    static kCFTypeDictionaryKeyCallBacks: DictionaryKeyCallbacks;
-    static kCFTypeDictionaryValueCallBacks: DictionaryValueCallbacks;
-}
 
 use device_switcher_types::airpods::Status;
 
@@ -650,55 +592,20 @@ fn get_property_at<T: Copy>(
     read_property(object_id, &address(selector, scope, element)).map_err(|error| error.message())
 }
 
-fn set_bluetooth_format(device_id: AudioObjectId, format: u32) -> Result<(), String> {
-    let key = unsafe {
-        CFStringCreateWithCString(
-            ptr::null(),
-            FORMAT_DICTIONARY_KEY.as_ptr().cast(),
-            UTF8_ENCODING,
-        )
-    };
-    if key.is_null() {
-        return Err("Could not create the Bluetooth format property key".to_owned());
-    }
-    let number = unsafe {
-        CFNumberCreate(
-            ptr::null(),
-            CF_NUMBER_SINT32,
-            &format as *const u32 as *const c_void,
-        )
-    };
-    if number.is_null() {
-        unsafe { CFRelease(key) };
-        return Err("Could not create the Bluetooth format value".to_owned());
-    }
-    let keys = [key];
-    let values = [number];
-    let dictionary = unsafe {
-        CFDictionaryCreate(
-            ptr::null(),
-            keys.as_ptr().cast(),
-            values.as_ptr().cast(),
-            1,
-            &kCFTypeDictionaryKeyCallBacks,
-            &kCFTypeDictionaryValueCallBacks,
-        )
-    };
-    unsafe {
-        CFRelease(key);
-        CFRelease(number);
-    }
-    if dictionary.is_null() {
-        return Err("Could not create the Bluetooth format request".to_owned());
-    }
+fn bluetooth_format_dictionary(format: u32) -> CFRetained<CFDictionary<CFString, CFNumber>> {
+    let key = CFString::from_str(FORMAT_DICTIONARY_KEY);
+    let value = CFNumber::new_i32(format as i32);
+    CFDictionary::from_slices(&[&key], &[&value])
+}
 
-    let result = set_property(
+fn set_bluetooth_format(device_id: AudioObjectId, format: u32) -> Result<(), String> {
+    let dictionary = bluetooth_format_dictionary(format);
+    set_property(
         device_id,
         &address(BLUETOOTH_FORMAT, GLOBAL, MAIN),
-        &dictionary,
-    );
-    unsafe { CFRelease(dictionary) };
-    result.map_err(|error| format!("Could not set the Bluetooth audio format: {error}"))
+        &CFRetained::as_ptr(&dictionary).as_ptr(),
+    )
+    .map_err(|error| format!("Could not set the Bluetooth audio format: {error}"))
 }
 
 fn address(selector: Selector, scope: Scope, element: Element) -> AudioObjectPropertyAddress {
@@ -716,6 +623,20 @@ const fn fourcc(bytes: [u8; 4]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bluetooth_format_dictionary_preserves_the_requested_format() {
+        for format in [A2DP_PROFILE, STEREO_HFP_PROFILE] {
+            let dictionary = bluetooth_format_dictionary(format);
+            assert_eq!(
+                dictionary
+                    .get(&CFString::from_str(FORMAT_DICTIONARY_KEY))
+                    .unwrap()
+                    .as_i32(),
+                Some(format as i32)
+            );
+        }
+    }
 
     #[test]
     fn disabled_needs_no_audio_device() {
