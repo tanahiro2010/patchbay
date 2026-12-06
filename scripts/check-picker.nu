@@ -220,8 +220,44 @@ def check-redesign [picker: list<string>, dir: path] {
         graphite
     )
     assert (state-is $settings 'Microphone activity' checked)
+    assert (state-is $settings 'Hardware keys control the display' unchecked)
+    assert (not (has-key $settings hardware-keys-permission))
     let on_track = $settings.elements | where path =~ '/mic-popups/switch-track$' | first
     assert equal $on_track.fill '#888c94ff'
+
+    let muted = (render
+        $picker
+        $dir
+        hardware-keys
+        --at
+        2.00
+        --tree-at
+        '0.70,1.00,1.80'
+        --size
+        360x900
+    )
+    let permission = frame $dir hardware-keys 0
+    assert (state-is $permission 'Hardware keys control the display' checked)
+    assert (has-key $permission hardware-keys-permission)
+    assert (text-is $permission 'Needs Accessibility access')
+    let allow = a11y-element $permission hardware-keys-allow
+    assert equal $allow.role button
+    assert equal $allow.name 'Allow Device Switcher in Accessibility settings'
+    let untrusted = frame $dir hardware-keys 1
+    assert (current $untrusted $STUDIO)
+    assert equal (a11y-element $untrusted volume-slider-Output).value '65%'
+    let trusted = frame $dir hardware-keys 2
+    assert (not (has-key $trusted hardware-keys-permission))
+    assert equal (a11y-element $trusted volume-slider-Output).value '69%'
+    assert (state-is $muted 'Mute Output' checked)
+
+    let native = render $picker $dir hardware-keys-native --at 1.80 --size 360x900
+    assert (current $native $AIRPODS)
+    assert (not (has-key $native hardware-keys-permission))
+    assert equal (a11y-element $native volume-slider-Output).value '65%'
+
+    let brightened = render $picker $dir hardware-keys-brightness --at 1.70 --size 360x900
+    assert equal (a11y-element $brightened brightness-studio).value '69%'
 
     let full = render $picker $dir full --scene full --size 360x900
     assert ((element $full audio-panel).rect.3 <= 720)

@@ -416,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn hardware_key_preference_survives_serialisation() {
+    fn hardware_key_preference_round_trips() {
         let priorities = Priorities {
             hardware_keys: true,
             ..Priorities::default()

@@ -92,6 +92,15 @@ export def shortcuts [context: record] {
 export def settings [context: record] {
     click $context open-settings button Settings
     target $context automatic-switch-option switch 'Auto-switch by priority' | ignore
+    (click
+        $context
+        enable-hardware-keys
+        switch
+        'Hardware keys control the display'
+    )
+    let allow = 'Allow Device Switcher in Accessibility settings'
+    click $context allow-hardware-keys button $allow
+    poll $context.out hardware-keys-allowed {|reply| $reply.ok and (not (has-match $reply)) } find --app $context.bundle_id --role button --name $allow --exact --first | ignore
     present $context version-label $context.version_label
     click $context open-shortcut-reference button 'Keyboard Shortcuts'
     present $context reorder-reference '⌘J ⌘K'
