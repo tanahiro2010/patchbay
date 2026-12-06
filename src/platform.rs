@@ -11,9 +11,13 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
+mod audio_worker;
+use audio_worker::AudioControls;
+
 pub struct Desktop {
     #[cfg(test)]
     pub performed: Vec<&'static str>,
+    audio: AudioControls,
     pub live: bool,
     defaults: [Option<u32>; 2],
     pub handle: Option<AppHandle<Picker>>,
@@ -28,6 +32,7 @@ impl Desktop {
         Self {
             #[cfg(test)]
             performed: Vec::new(),
+            audio: AudioControls::default(),
             live: false,
             defaults: [None; 2],
             handle: None,
@@ -122,6 +127,9 @@ impl Desktop {
 }
 
 impl Probe for Desktop {
+    fn native_controls(&self, device: &Device) -> device_switcher_types::Controls {
+        audio::native_controls(device)
+    }
     fn devices(&self) -> Result<Vec<Device>, String> {
         audio::devices()
     }

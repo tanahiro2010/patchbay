@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use crate::audio::{self, Device, Direction};
 use crate::bluetooth::{Action, Request};
+use crate::effects::{AudioReport, ExternalWrite};
 use crate::messages::{Report, ReportSink};
-use crate::picker::{ExternalWrite, Picker};
+use crate::picker::Picker;
 
 pub fn bluetooth(handle: AppHandle<Picker>, address: String, request: Request) {
     let connect = matches!(request.action, Action::Connect(_));
@@ -55,24 +56,24 @@ pub fn poll_external_controls(
             let external = audio::external_controls(&device);
             let unavailable = external.is_none();
             let controls = external.unwrap_or_default();
-            handle.report(Report::ExternalControls {
+            handle.report(Report::Audio(AudioReport::ExternalControls {
                 identity: identity.clone(),
                 native,
                 controls,
                 cancelled: cancelled.clone(),
                 volume_revision: volume_revision_snapshot,
                 mute_revision: mute_revision_snapshot,
-            });
+            }));
             if unavailable {
                 break;
             }
             thread::sleep(Duration::from_secs(1));
         }
 
-        handle.report(Report::PollStopped {
+        handle.report(Report::Audio(AudioReport::PollStopped {
             identity,
             cancelled,
-        });
+        }));
     });
 }
 
@@ -100,11 +101,11 @@ pub fn start_external_writer(
             } else {
                 Err("The active output changed before its control update".to_owned())
             };
-            handle.report(Report::ControlWritten {
+            handle.report(Report::Audio(AudioReport::ControlWritten {
                 identity: identity.clone(),
                 request,
                 result,
-            });
+            }));
         }
     });
     sender

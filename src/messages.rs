@@ -3,14 +3,12 @@ use device_switcher_core::{
     media_keys::{KeyAccess, Outcome},
 };
 use device_switcher_types::{
-    Controls,
     display::{Display, Screen},
     modes::{ModeList, ModeTarget},
 };
 use rune::AppHandle;
-use std::sync::{Arc, atomic::AtomicBool};
 
-use crate::picker::{ExternalWrite, Picker};
+use crate::picker::Picker;
 
 pub enum Msg {
     Report(Report),
@@ -63,23 +61,7 @@ pub enum Report {
         request: Request,
         error: Option<String>,
     },
-    ExternalControls {
-        identity: (u32, String),
-        native: Controls,
-        controls: Controls,
-        cancelled: Arc<AtomicBool>,
-        volume_revision: u64,
-        mute_revision: u64,
-    },
-    PollStopped {
-        identity: (u32, String),
-        cancelled: Arc<AtomicBool>,
-    },
-    ControlWritten {
-        identity: (u32, String),
-        request: ExternalWrite,
-        result: Result<(), String>,
-    },
+    Audio(crate::effects::AudioReport),
 }
 
 pub trait ReportSink {

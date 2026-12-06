@@ -1,13 +1,9 @@
-use crate::audio_worker::{poll_external_controls, start_external_writer};
+use crate::effects::{AudioEffect, VolumeGesture};
 use crate::effects::{Effect, Probe, Window};
-use crate::messages::{Msg, Report, ReportSink};
+use crate::messages::{Msg, Report};
 use crate::platform::Desktop;
 use std::path::PathBuf;
-use std::sync::{
-    Arc, Weak,
-    atomic::{AtomicBool, AtomicU8, Ordering},
-    mpsc::Sender,
-};
+use std::sync::{Arc, Weak, atomic::AtomicU8};
 
 use crate::frame::{Frame, Key, KeyInput, Mods, Motion, Step, UiEffect};
 use rune::{AppHandle, Tray};
@@ -40,36 +36,6 @@ pub enum RowState<'a> {
     LidClosed,
 }
 
-#[derive(Default)]
-struct ControlSlot {
-    device: Option<(u32, String)>,
-    controls: audio::Controls,
-    watcher: Option<audio::Watcher>,
-    external_volume: Control<f32>,
-    external_muted: Control<bool>,
-    external_attempted: bool,
-    external_cancelled: Option<Arc<AtomicBool>>,
-    external_writer: Option<Sender<ExternalWrite>>,
-    volume_revision: Arc<std::sync::atomic::AtomicU64>,
-    volume_previewing: bool,
-    volume_writes_pending: usize,
-    requested_volume: Option<f32>,
-    mute_revision: Arc<std::sync::atomic::AtomicU64>,
-    mute_writes_pending: usize,
-}
-
-#[derive(Clone, Copy)]
-pub enum ExternalWrite {
-    Volume {
-        value: f32,
-        original: Control<f32>,
-    },
-    Mute {
-        muted: bool,
-        original: Control<bool>,
-    },
-}
-
 fn control_index(direction: Direction) -> usize {
     usize::from(direction == Direction::Output)
 }
@@ -90,7 +56,7 @@ pub struct Picker {
     fixture_trust_deadline: Option<f64>,
     fixture_trusted: bool,
     pub airpods_status: Option<(u32, String)>,
-    controls: [ControlSlot; 2],
+    controls: [audio::Controls; 2],
     shown: bool,
     pub max_height: Option<f32>,
     pub lid_closed: bool,
@@ -150,7 +116,7 @@ impl Picker {
             fixture_trust_deadline: None,
             fixture_trusted: false,
             airpods_status: None,
-            controls: [ControlSlot::default(), ControlSlot::default()],
+            controls: [audio::Controls::default(); 2],
             shown: false,
             max_height: None,
             lid_closed: false,
@@ -290,10 +256,13 @@ impl Picker {
 
     pub fn preview_unknown_ddc_volume(&mut self) {
         self.fixture_external_default();
-        self.controls[control_index(Direction::Output)].controls = audio::Controls {
-            volume: Control::Unknown,
-            muted: Control::Known(true),
-        };
+        self.audio(AudioEffect::FixtureControls(
+            Direction::Output,
+            audio::Controls {
+                volume: Control::Unknown,
+                muted: Control::Known(true),
+            },
+        ));
     }
 
     pub fn preview_states(&mut self) {
@@ -344,9 +313,9 @@ impl Picker {
         self.displays.screens.truncate(1);
         self.preview_graphite();
         self.update_controls();
-        self.controls[control_index(Direction::Output)]
-            .controls
-            .muted = Control::Known(true);
+        let mut controls = self.controls(Direction::Output);
+        controls.muted = Control::Known(true);
+        self.audio(AudioEffect::FixtureControls(Direction::Output, controls));
     }
 
     pub fn devices(&self) -> &[Device] {
@@ -398,7 +367,7 @@ impl Picker {
     fn update_devices(&mut self, mut devices: Vec<Device>) -> bool {
         let selected = self.selected_key();
         let previous_problem = self.problem.clone();
-        let controls = self.controls.each_ref().map(|slot| slot.controls);
+        let controls = self.controls;
         let status_changed = self.bluetooth.observe(&devices);
         let mut priorities = self.priorities.clone();
         if priorities.remember_bluetooth(&devices) {
@@ -426,7 +395,7 @@ impl Picker {
         self.devices != previous
             || status_changed
             || self.problem != previous_problem
-            || self.controls.each_ref().map(|slot| slot.controls) != controls
+            || self.controls != controls
     }
 
     pub fn dispatch(&mut self, msg: Msg, frame: Frame<'_>) -> (bool, Vec<UiEffect>) {
@@ -513,108 +482,7 @@ impl Picker {
                 let changed = self.audio_changed(tx);
                 error.is_some_and(|error| self.bluetooth.fail(&address, request, error)) || changed
             }
-            Report::ExternalControls {
-                identity,
-                native,
-                controls,
-                cancelled,
-                volume_revision: volume_revision_snapshot,
-                mute_revision: mute_revision_snapshot,
-            } => {
-                if !self.shown || cancelled.load(Ordering::Relaxed) {
-                    return false;
-                }
-                let slot = &mut self.controls[control_index(Direction::Output)];
-                if slot.device.as_ref() != Some(&identity) {
-                    return false;
-                }
-                let mut changed = false;
-                if !native.volume.is_available()
-                    && !slot.volume_previewing
-                    && slot.volume_writes_pending == 0
-                    && slot.volume_revision.load(Ordering::Relaxed) == volume_revision_snapshot
-                {
-                    let volume = controls.volume;
-                    changed |= slot.controls.volume != volume || slot.external_volume != volume;
-                    slot.external_volume = volume;
-                    slot.controls.volume = volume;
-                }
-                if !native.muted.is_available()
-                    && slot.mute_writes_pending == 0
-                    && slot.mute_revision.load(Ordering::Relaxed) == mute_revision_snapshot
-                {
-                    let muted = controls.muted;
-                    changed |= slot.controls.muted != muted || slot.external_muted != muted;
-                    slot.external_muted = muted;
-                    slot.controls.muted = muted;
-                }
-                changed
-            }
-            Report::PollStopped {
-                identity,
-                cancelled,
-            } => {
-                let slot = &mut self.controls[control_index(Direction::Output)];
-                if slot.device.as_ref() == Some(&identity)
-                    && slot
-                        .external_cancelled
-                        .as_ref()
-                        .is_some_and(|current| Arc::ptr_eq(current, &cancelled))
-                {
-                    slot.external_cancelled = None;
-                    true
-                } else {
-                    false
-                }
-            }
-            Report::ControlWritten {
-                identity,
-                request,
-                result,
-            } => {
-                if !self
-                    .controlled_device(Direction::Output)
-                    .is_some_and(|current| current.id == identity.0 && current.uid == identity.1)
-                {
-                    return true;
-                }
-                let slot = &mut self.controls[control_index(Direction::Output)];
-                match request {
-                    ExternalWrite::Volume { value, original } => {
-                        slot.volume_revision.fetch_add(1, Ordering::Relaxed);
-                        slot.volume_writes_pending = slot.volume_writes_pending.saturating_sub(1);
-                        if result.is_ok() {
-                            slot.external_volume = Control::Known(value);
-                        } else if !slot.external_volume.is_available() {
-                            slot.external_volume = original;
-                        }
-                        if let Some(next) = slot.requested_volume.take() {
-                            let previous = slot.external_volume;
-                            self.commit_volume(Direction::Output, next, previous);
-                        } else {
-                            if result.is_err() {
-                                slot.controls.volume = slot.external_volume;
-                            }
-                            self.problem = result.err();
-                        }
-                    }
-                    ExternalWrite::Mute { muted, original } => {
-                        slot.mute_revision.fetch_add(1, Ordering::Relaxed);
-                        slot.mute_writes_pending = slot.mute_writes_pending.saturating_sub(1);
-                        if result.is_ok() {
-                            slot.external_muted = Control::Known(muted);
-                        } else if !slot.external_muted.is_available() {
-                            slot.external_muted = original;
-                        }
-                        if slot.mute_writes_pending == 0 {
-                            slot.controls.muted = slot.external_muted;
-                            self.problem = result.err();
-                        }
-                    }
-                }
-                self.update_controls();
-                true
-            }
+            Report::Audio(report) => self.audio(AudioEffect::Report(report)),
         }
     }
 
@@ -655,17 +523,7 @@ impl Picker {
     pub fn open_at(&mut self, tx: &mut Step<'_>, click: Option<device_switcher_types::ClickPoint>) {
         self.problem = None;
         self.shown = true;
-        for slot in &mut self.controls {
-            if let Some(cancelled) = slot.external_cancelled.take() {
-                cancelled.store(true, Ordering::Relaxed);
-            }
-            slot.external_volume = Control::Unavailable;
-            slot.external_muted = Control::Unavailable;
-            slot.external_attempted = false;
-            slot.volume_previewing = false;
-            slot.volume_revision.fetch_add(1, Ordering::Relaxed);
-            slot.mute_revision.fetch_add(1, Ordering::Relaxed);
-        }
+        self.audio(AudioEffect::Open);
         if self.desktop.live {
             if self.priorities.hardware_keys
                 && let Some(keys) = &self.media_keys
@@ -705,12 +563,7 @@ impl Picker {
     pub fn dismiss(&mut self) {
         self.shown = false;
         self.displays.stop();
-        for slot in &mut self.controls {
-            slot.watcher = None;
-            if let Some(cancelled) = slot.external_cancelled.take() {
-                cancelled.store(true, Ordering::Relaxed);
-            }
-        }
+        self.audio(AudioEffect::Close);
         self.settings_open = false;
         self.visibility_open = false;
         self.shortcuts_open = false;
@@ -1063,30 +916,12 @@ impl Picker {
                 uid,
                 volume,
                 muted,
-            } => {
-                let slot = &mut self.controls[control_index(Direction::Output)];
-                if !self.shown
-                    || !slot
-                        .device
-                        .as_ref()
-                        .is_some_and(|(id, current)| *id == device && *current == uid)
-                    || slot.volume_previewing
-                    || slot.volume_writes_pending != 0
-                    || slot.mute_writes_pending != 0
-                    || slot.requested_volume.is_some()
-                {
-                    return false;
-                }
-                slot.volume_revision.fetch_add(1, Ordering::Relaxed);
-                slot.controls.volume = Control::available(volume);
-                slot.external_volume = slot.controls.volume;
-                if let Some(muted) = muted {
-                    slot.mute_revision.fetch_add(1, Ordering::Relaxed);
-                    slot.controls.muted = Control::Known(muted);
-                    slot.external_muted = slot.controls.muted;
-                }
-                true
-            }
+            } => self.audio(AudioEffect::HardwareVolume {
+                device,
+                uid,
+                volume,
+                muted,
+            }),
             Outcome::Brightness { uuid, level } => self.displays.key_applied(&uuid, level),
             Outcome::Failed {
                 brightness,
@@ -1413,95 +1248,25 @@ impl Picker {
     }
 
     pub fn controls(&self, direction: Direction) -> audio::Controls {
-        self.controls[control_index(direction)].controls
+        self.controls[control_index(direction)]
+    }
+
+    fn audio(&mut self, effect: AudioEffect) -> bool {
+        let reply = self.desktop.audio_effect(effect);
+        self.controls = reply.controls;
+        if let Some(problem) = reply.problem {
+            self.problem = problem;
+        }
+        reply.changed
     }
 
     fn update_controls(&mut self) {
-        for direction in [Direction::Input, Direction::Output] {
-            let device = self.controlled_device(direction).cloned();
-            let identity = device
-                .as_ref()
-                .map(|device| (device.id, device.uid.clone()));
-            let slot = &mut self.controls[control_index(direction)];
-            if slot.device != identity {
-                if let Some(cancelled) = slot.external_cancelled.take() {
-                    cancelled.store(true, Ordering::Relaxed);
-                }
-                slot.device = identity.clone();
-                slot.watcher = None;
-                slot.external_volume = Control::Unavailable;
-                slot.external_muted = Control::Unavailable;
-                slot.external_attempted = false;
-                slot.external_writer = None;
-                slot.volume_previewing = false;
-                slot.volume_writes_pending = 0;
-                slot.requested_volume = None;
-                slot.mute_writes_pending = 0;
-                slot.volume_revision.fetch_add(1, Ordering::Relaxed);
-                slot.mute_revision.fetch_add(1, Ordering::Relaxed);
-                slot.controls = if !self.desktop.live && device.is_some() {
-                    audio::Controls {
-                        volume: Control::Known(0.65),
-                        muted: Control::Known(false),
-                    }
-                } else {
-                    audio::Controls::default()
-                };
-            }
-            if self.desktop.live
-                && let Some(device) = device.as_ref()
-            {
-                let native = audio::native_controls(device);
-                let local_volume = (slot.volume_previewing || slot.volume_writes_pending > 0)
-                    .then_some(slot.controls.volume);
-                let local_muted = (slot.mute_writes_pending > 0).then_some(slot.controls.muted);
-                slot.controls = native;
-                if let Some(local_volume) = local_volume {
-                    slot.controls.volume = local_volume;
-                } else if native.volume.is_available() {
-                    slot.external_volume = Control::Unavailable;
-                } else if direction == Direction::Output {
-                    slot.controls.volume = slot.external_volume;
-                }
-                if let Some(local_muted) = local_muted {
-                    slot.controls.muted = local_muted;
-                } else if native.muted.is_available() {
-                    slot.external_muted = Control::Unavailable;
-                } else if direction == Direction::Output {
-                    slot.controls.muted = slot.external_muted;
-                }
-                if self.shown
-                    && slot.watcher.is_none()
-                    && (native.volume.is_available() || native.muted.is_available())
-                    && let Some(handle) = self.desktop.handle.clone()
-                {
-                    slot.watcher = audio::watch_controls(device, native, move || {
-                        handle.report(Report::ControlsChanged);
-                    })
-                    .ok();
-                }
-                if self.shown
-                    && direction == Direction::Output
-                    && (!native.volume.is_available() || !native.muted.is_available())
-                    && !slot.external_attempted
-                    && let Some(handle) = self.desktop.handle.clone()
-                {
-                    slot.external_attempted = true;
-                    let cancelled = Arc::new(AtomicBool::new(false));
-                    slot.external_cancelled = Some(cancelled.clone());
-                    if let Some(identity) = identity.clone() {
-                        poll_external_controls(
-                            handle,
-                            device.clone(),
-                            identity,
-                            cancelled,
-                            slot.volume_revision.clone(),
-                            slot.mute_revision.clone(),
-                        );
-                    }
-                }
-            }
-        }
+        let devices =
+            [Direction::Input, Direction::Output].map(|d| self.controlled_device(d).cloned());
+        self.audio(AudioEffect::Watch {
+            devices,
+            shown: self.shown,
+        });
     }
 
     pub fn adjust_volume(&mut self, direction: Direction, delta: f32) {
@@ -1514,119 +1279,27 @@ impl Picker {
     }
 
     pub fn set_volume(&mut self, direction: Direction, value: f32) {
-        let value = value.clamp(0.0, 1.0);
-        let current = self.controls(direction).volume;
-        if !current.is_available() || !value.is_finite() || current == Control::Known(value) {
-            return;
-        }
-        let slot = &mut self.controls[control_index(direction)];
-        slot.volume_revision.fetch_add(1, Ordering::Relaxed);
-        slot.controls.volume = Control::Known(value);
-        self.commit_volume(direction, value, current);
+        self.audio(AudioEffect::SetVolume(direction, value, VolumeGesture::Set));
     }
 
     pub fn drag_volume(&mut self, direction: Direction, value: f32) {
-        self.controls[control_index(direction)].volume_previewing = true;
-        self.set_volume(direction, value);
+        self.audio(AudioEffect::SetVolume(
+            direction,
+            value,
+            VolumeGesture::Drag,
+        ));
     }
 
     pub fn finish_drag_volume(&mut self, direction: Direction, value: f32) {
-        let slot = &mut self.controls[control_index(direction)];
-        slot.volume_previewing = false;
-        slot.volume_revision.fetch_add(1, Ordering::Relaxed);
-        self.set_volume(direction, value);
-    }
-
-    fn commit_volume(&mut self, direction: Direction, value: f32, original: Control<f32>) {
-        if !self.desktop.live {
-            return;
-        }
-        let Some(device) = self.controlled_device(direction).cloned() else {
-            return;
-        };
-        let uses_external = direction == Direction::Output
-            && !audio::native_controls(&device).volume.is_available();
-        if uses_external {
-            let Some(handle) = self.desktop.handle.clone() else {
-                self.controls[control_index(direction)].controls.volume = original;
-                return;
-            };
-            let identity = (device.id, device.uid.clone());
-            let slot = &mut self.controls[control_index(direction)];
-            if slot.volume_writes_pending > 0 {
-                slot.requested_volume = Some(value);
-                return;
-            }
-            let writer = slot
-                .external_writer
-                .get_or_insert_with(|| start_external_writer(handle, device, identity));
-            if writer
-                .send(ExternalWrite::Volume { value, original })
-                .is_err()
-            {
-                slot.external_writer = None;
-                slot.controls.volume = if slot.external_volume.is_available() {
-                    slot.external_volume
-                } else {
-                    original
-                };
-                self.problem = Some("Output volume control stopped responding".to_owned());
-            } else {
-                slot.volume_writes_pending = slot.volume_writes_pending.saturating_add(1);
-            }
-        } else {
-            self.problem = audio::set_volume(&device, value).err();
-            if self.problem.is_some() {
-                self.controls[control_index(direction)].controls.volume = original;
-            }
-            self.update_controls();
-        }
+        self.audio(AudioEffect::SetVolume(
+            direction,
+            value,
+            VolumeGesture::Finish,
+        ));
     }
 
     pub fn toggle_mute(&mut self, direction: Direction) {
-        let muted = self.controls(direction).muted;
-        if !muted.is_available() {
-            return;
-        }
-        let next = !muted.value().unwrap_or(false);
-        if !self.desktop.live {
-            self.controls[control_index(direction)].controls.muted = Control::Known(next);
-        } else if let Some(device) = self.controlled_device(direction).cloned() {
-            if direction == Direction::Output
-                && !audio::native_controls(&device).muted.is_available()
-            {
-                let Some(handle) = self.desktop.handle.clone() else {
-                    return;
-                };
-                let identity = (device.id, device.uid.clone());
-                let slot = &mut self.controls[control_index(direction)];
-                slot.mute_revision.fetch_add(1, Ordering::Relaxed);
-                slot.controls.muted = Control::Known(next);
-                let writer = slot
-                    .external_writer
-                    .get_or_insert_with(|| start_external_writer(handle, device, identity));
-                if writer
-                    .send(ExternalWrite::Mute {
-                        muted: next,
-                        original: muted,
-                    })
-                    .is_err()
-                {
-                    slot.external_writer = None;
-                    slot.controls.muted = if slot.external_muted.is_available() {
-                        slot.external_muted
-                    } else {
-                        muted
-                    };
-                    self.problem = Some("External control writer stopped unexpectedly".to_owned());
-                } else {
-                    slot.mute_writes_pending = slot.mute_writes_pending.saturating_add(1);
-                }
-            } else {
-                self.problem = audio::set_muted(&device, next).err();
-            }
-            self.update_controls();
-        }
+        self.audio(AudioEffect::ToggleMute(direction));
     }
 
     pub fn device_list_key(&mut self, event: &KeyInput, tx: &mut Step<'_>) -> bool {
@@ -1874,7 +1547,17 @@ mod tests {
         picker.dismiss();
         assert_eq!(
             picker.desktop.performed,
-            ["open", "place", "save", "alerts", "tray", "hide"]
+            [
+                "start controls",
+                "watch",
+                "open",
+                "place",
+                "save",
+                "alerts",
+                "tray",
+                "stop controls",
+                "hide"
+            ]
         );
     }
 
@@ -1894,6 +1577,20 @@ mod tests {
         );
         assert_eq!(picker.desktop.performed.last(), Some(&"bluetooth"));
         assert_eq!(step.ui, [UiEffect::WakeAt(0.45)]);
+    }
+
+    #[test]
+    fn volume_gestures_emit_writes_before_mute() {
+        let mut picker = Picker::preview();
+        picker.desktop.performed.clear();
+        picker.set_volume(Direction::Output, 0.7);
+        picker.drag_volume(Direction::Output, 0.4);
+        picker.finish_drag_volume(Direction::Output, 0.3);
+        picker.toggle_mute(Direction::Output);
+        assert_eq!(
+            picker.desktop.performed,
+            ["volume", "volume", "volume", "mute"]
+        );
     }
 
     #[test]
@@ -1989,17 +1686,9 @@ mod tests {
             volume: Some(0.75),
             muted: None,
         };
-        let output = control_index(Direction::Output);
-        picker.controls[output].volume_previewing = true;
+        picker.drag_volume(Direction::Output, 0.65);
         assert!(!picker.media_key_applied(outcome()));
-        picker.controls[output].volume_previewing = false;
-        picker.controls[output].requested_volume = Some(0.7);
-        assert!(!picker.media_key_applied(outcome()));
-        assert_eq!(
-            picker.controls(Direction::Output).volume,
-            Control::Known(0.65)
-        );
-        picker.controls[output].requested_volume = None;
+        picker.finish_drag_volume(Direction::Output, 0.65);
         assert!(picker.media_key_applied(outcome()));
         assert_eq!(
             picker.controls(Direction::Output).volume,
