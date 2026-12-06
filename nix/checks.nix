@@ -7,7 +7,7 @@
       ...
     }:
     let
-      inherit (config.packages.device-switcher)
+      inherit (config.packages.patchbay)
         commonArgs
         clippySrc
         dependencyArtifacts
@@ -29,7 +29,7 @@
         craneLib.mkCargoDerivation (
           commonArgs
           // {
-            pname = "device-switcher-${name}";
+            pname = "patchbay-${name}";
             cargoArtifacts = null;
             doInstallCargoArtifacts = false;
             installPhaseCommand = "touch $out";
@@ -48,18 +48,18 @@
       checks = {
         inherit (config.packages) app app-stable changelogithub;
         stable-identity =
-          pkgs.runCommand "device-switcher-stable-identity" { nativeBuildInputs = [ pkgs.nushell ]; }
+          pkgs.runCommand "patchbay-stable-identity" { nativeBuildInputs = [ pkgs.nushell ]; }
             ''
               nu --no-config-file -c '
                 use std/assert
                 let plist = ^/usr/bin/plutil -convert json -o - ${config.packages.app-stable}/Contents/Info.plist | from json
-                assert ("DeviceSwitcherNightlyRevision" not-in ($plist | columns))
+                assert ("PatchbayNightlyRevision" not-in ($plist | columns))
               '
               touch "$out"
             '';
-        inherit (config.packages.device-switcher) licences;
+        inherit (config.packages.patchbay) licences;
         picker =
-          pkgs.runCommandCC "device-switcher-picker-fixtures"
+          pkgs.runCommandCC "patchbay-picker-fixtures"
             {
               nativeBuildInputs = [
                 pkgs.nushell
@@ -68,7 +68,7 @@
             }
             ''
               "$CC" -dynamiclib ${../scripts/tests/status-item-guard.m} -framework AppKit -o status-item-guard.dylib
-              nu --no-config-file ${pickerSources}/check-picker.nu ${pkgs.lib.getExe config.packages.device-switcher-fixtures} --release ${pkgs.lib.getExe config.packages.device-switcher} --status-item-guard "$PWD/status-item-guard.dylib"
+              nu --no-config-file ${pickerSources}/check-picker.nu ${pkgs.lib.getExe config.packages.patchbay-fixtures} --release ${pkgs.lib.getExe config.packages.patchbay} --status-item-guard "$PWD/status-item-guard.dylib"
               touch "$out"
             '';
         layer-boundaries = workspaceCheck "layer-boundaries" {
@@ -79,7 +79,7 @@
           buildPhaseCargoCommand = "nu --no-config-file ${../scripts/layer-boundaries.nu}";
         };
         core-portable = workspaceCheck "core-portable" {
-          buildPhaseCargoCommand = "cargo check --offline --locked --tests -p device-switcher-core -p device-switcher-types --target x86_64-unknown-linux-gnu";
+          buildPhaseCargoCommand = "cargo check --offline --locked --tests -p patchbay-core -p patchbay-types --target x86_64-unknown-linux-gnu";
         };
         tests = withStableLayers craneLib.cargoTest {
           doCheck = true;

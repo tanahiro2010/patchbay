@@ -11,4 +11,4 @@ pub mod picker;
 pub mod priorities;
 pub mod tray;
 
-pub const TITLE: &str = "Device Switcher";
+pub const TITLE: &str = "Patchbay";

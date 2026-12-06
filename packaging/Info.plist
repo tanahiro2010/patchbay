@@ -3,15 +3,15 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Device Switcher</string>
+	<string>Patchbay</string>
 	<key>CFBundleExecutable</key>
-	<string>device-switcher</string>
+	<string>patchbay</string>
 	<key>CFBundleIconFile</key>
-	<string>device-switcher</string>
+	<string>patchbay</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.ryoppippi.audio-switcher</string>
+	<string>com.ryoppippi.patchbay</string>
 	<key>CFBundleName</key>
-	<string>Device Switcher</string>
+	<string>Patchbay</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -25,6 +25,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Device Switcher lists paired audio devices and changes their connections when you request it.</string>
+	<string>Patchbay lists paired audio devices and changes their connections when you request it.</string>
 </dict>
 </plist>

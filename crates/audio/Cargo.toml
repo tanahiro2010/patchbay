@@ -1,5 +1,5 @@
 [package]
-name = "device-switcher-audio"
+name = "patchbay-audio"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
@@ -10,8 +10,8 @@ license = "MIT"
 workspace = true
 
 [dependencies]
-device-switcher-types = { path = "../types" }
-device-switcher-callback = { path = "../callback" }
+patchbay-types = { path = "../types" }
+patchbay-callback = { path = "../callback" }
 objc2-audio-toolbox = { workspace = true, features = ["objc2-core-audio"] }
 objc2-core-audio = { workspace = true, features = ["AudioHardware"] }
 objc2-core-foundation = { workspace = true, features = ["CFString", "CFNumber", "CFDictionary"] }

@@ -20,7 +20,7 @@ serde_json = "1"
 [workspace.lints.rust]
 
 [package]
-name = "device-switcher"
+name = "patchbay"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
@@ -31,25 +31,23 @@ license = "MIT"
 workspace = true
 
 [dependencies]
-device-switcher-types = { path = "crates/types" }
-device-switcher-ui = { path = "crates/ui" }
-device-switcher-core = { path = "crates/core" }
-device-switcher-audio = { path = "crates/audio" }
-device-switcher-display = { path = "crates/display" }
+patchbay-types = { path = "crates/types" }
+patchbay-ui = { path = "crates/ui" }
+patchbay-core = { path = "crates/core" }
+patchbay-audio = { path = "crates/audio" }
+patchbay-display = { path = "crates/display" }
 libc = "0.2"
 objc2-foundation.workspace = true
 rune.workspace = true
+tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-device-switcher-callback = { path = "crates/callback" }
+patchbay-callback = { path = "crates/callback" }
 objc2-application-services = { workspace = true, features = ["HIServices", "AXUIElement"] }
 objc2-core-foundation = { workspace = true, features = ["CFMachPort", "CFRunLoop", "CFNotificationCenter", "CFDictionary", "CFNumber", "CFString"] }
 objc2.workspace = true
 objc2-app-kit.workspace = true
 objc2-core-graphics = { workspace = true, features = ["CGEvent", "CGDirectDisplay", "CGError"] }
-
-[dev-dependencies]
-tempfile = "3"
 
 [patch.crates-io]
 winit = { git = "https://github.com/anomalyco/rune", rev = "9d01cca8194c3d052bb04d4c7ef629382870223d" }

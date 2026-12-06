@@ -1,4 +1,4 @@
-const MARKER = '<!-- device-switcher-e2e -->'
+const MARKER = '<!-- patchbay-e2e -->'
 
 def main [] {
     let repo = $env.GITHUB_REPOSITORY

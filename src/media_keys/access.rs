@@ -1,4 +1,3 @@
-use device_switcher_callback::{self as callback, Unregister};
 use objc2_application_services::{
     AXIsProcessTrusted, AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt,
 };
@@ -6,6 +5,7 @@ use objc2_core_foundation::{
     CFDictionary, CFNotificationCenter, CFNotificationName, CFNotificationSuspensionBehavior,
     CFRetained, CFString, kCFBooleanTrue,
 };
+use patchbay_callback::{self as callback, Unregister};
 use std::ffi::c_void;
 use std::process::Command;
 use std::ptr;

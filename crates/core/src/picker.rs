@@ -13,7 +13,7 @@ use crate::priorities::{MenuBarIcon, PanelOpacity, Priorities, PriorityFile, pri
 #[cfg(test)]
 use crate::tray::TrayGlyph;
 use crate::tray::{tray_glyph, tray_label};
-use device_switcher_types::{self as types, Control, Device, Direction};
+use patchbay_types::{self as types, Control, Device, Direction};
 
 pub const WIDTH: f32 = 360.0;
 pub const DEVICE_LIST: &str = "audio-devices";
@@ -711,7 +711,7 @@ impl Model {
         &mut self,
         platform: &mut dyn Platform,
         tx: &mut Step<'_>,
-        click: Option<device_switcher_types::ClickPoint>,
+        click: Option<patchbay_types::ClickPoint>,
     ) {
         self.problem = None;
         self.shown = true;

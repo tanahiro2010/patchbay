@@ -8,15 +8,15 @@ use std::thread;
 use std::time::Duration;
 
 use crate::audio::{external_controls, set_muted, set_volume};
-use device_switcher_audio as audio;
-use device_switcher_core::{
+use patchbay_audio as audio;
+use patchbay_core::{
     bluetooth::{Action, Request},
     effects::{AudioReport, ExternalWrite},
     messages::Report,
     picker::Root,
 };
-use device_switcher_types::{Device, Direction};
-use device_switcher_ui::ReportSink;
+use patchbay_types::{Device, Direction};
+use patchbay_ui::ReportSink;
 
 pub fn bluetooth(handle: AppHandle<Root>, address: String, request: Request) {
     let connect = matches!(request.action, Action::Connect(_));

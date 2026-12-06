@@ -1,6 +1,6 @@
 use crate::bluetooth::Request;
 use crate::{priorities::Priorities, tray::TrayGlyph};
-use device_switcher_types::{BluetoothDevice, ClickPoint, Device, Direction};
+use patchbay_types::{BluetoothDevice, ClickPoint, Device, Direction};
 
 pub(crate) enum Effect {
     System(SystemEffect<'static>),
@@ -39,14 +39,14 @@ pub struct Receipt {
 }
 
 pub trait Probe {
-    fn native_controls(&self, device: &Device) -> device_switcher_types::Controls;
+    fn native_controls(&self, device: &Device) -> patchbay_types::Controls;
     fn devices(&self) -> Option<Result<Vec<Device>, String>>;
     fn paired_devices(&self) -> Option<Vec<BluetoothDevice>>;
     fn lid_is_closed(&self) -> Option<bool>;
     fn default_device_id(&self, direction: Direction) -> Option<u32>;
 }
 
-use device_switcher_types::{Control, Controls};
+use patchbay_types::{Control, Controls};
 use std::sync::{Arc, atomic::AtomicBool};
 
 #[derive(Clone, Copy)]

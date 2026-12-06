@@ -181,7 +181,7 @@ def check-redesign [picker: list<string>, dir: path] {
         assert equal $radios.position (seq 1 ($radios | length))
     }
     for obsolete in [
-        'Device Switcher'
+        'Patchbay'
         Current
         '↩'
         '↑↓ ←→'
@@ -273,7 +273,7 @@ def check-redesign [picker: list<string>, dir: path] {
     assert (text-is $permission 'Needs Accessibility access')
     let allow = a11y-element $permission hardware-keys-allow
     assert equal $allow.role button
-    assert equal $allow.name 'Allow Device Switcher in Accessibility settings'
+    assert equal $allow.name 'Allow Patchbay in Accessibility settings'
     let untrusted = frame $dir hardware-keys 1
     assert (current $untrusted $STUDIO)
     assert equal (a11y-element $untrusted volume-slider-Output).value '65%'

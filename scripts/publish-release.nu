@@ -1,7 +1,7 @@
 def main [channel: string, ref: string, repo: string] {
     let assets = [
-        dist/Device-Switcher-macos-arm64.zip
-        dist/Device-Switcher-macos-arm64.dmg
+        dist/Patchbay-macos-arm64.zip
+        dist/Patchbay-macos-arm64.dmg
     ]
     match $channel {
         stable => {
@@ -21,6 +21,11 @@ def main [channel: string, ref: string, repo: string] {
                 ^gh release create nightly --repo $repo --draft --prerelease --title Nightly --notes ''
             }
             ^gh release upload nightly ...$assets --clobber --repo $repo
+            let current_names = $assets | path basename
+            let published = ^gh release view nightly --repo $repo --json assets | from json
+            for asset in ($published.assets | where name not-in $current_names) {
+                ^gh release delete-asset nightly --repo $repo --yes -- $asset.name
+            }
             if $release == null or $release.isDraft {
                 ^gh release edit nightly --repo $repo --draft=false --target $ref
             } else {

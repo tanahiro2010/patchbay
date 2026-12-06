@@ -9,7 +9,7 @@ function run(args) {
         window => window.kCGWindowOwnerPID === pid && window.kCGWindowBounds.Height >= 100,
     );
     if (pickers.length !== 1) {
-        throw new Error('Expected one on-screen Device Switcher picker');
+        throw new Error('Expected one on-screen Patchbay picker');
     }
     return String(pickers[0].kCGWindowNumber);
 }

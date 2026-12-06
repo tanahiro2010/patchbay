@@ -13,11 +13,11 @@ def main [] {
             | select(any(.dep_kinds[]; .kind == null)) | .pkg]}) | from_entries) as $edges
         | .workspace_members[] as $id
         | $packages[$id].name as $layer
-        | select($layer == "device-switcher-types" or $layer == "device-switcher-core" or $layer == "device-switcher-ui")
-        | (if $layer == "device-switcher-ui" then $edges[$id][] else $id | reachable($edges) end) as $dep
+        | select($layer == "patchbay-types" or $layer == "patchbay-core" or $layer == "patchbay-ui")
+        | (if $layer == "patchbay-ui" then $edges[$id][] else $id | reachable($edges) end) as $dep
         | $packages[$dep].name
-        | select(startswith("objc2") or . == "device-switcher-audio" or . == "device-switcher-display" or . == "device-switcher-callback"
-            or (if $layer == "device-switcher-ui" then . == "libc" else . == "rune" or startswith("rune-") end))
+        | select(startswith("objc2") or . == "patchbay-audio" or . == "patchbay-display" or . == "patchbay-callback"
+            or (if $layer == "patchbay-ui" then . == "libc" else . == "rune" or startswith("rune-") end))
         | "\($layer) depends on \(.)"
     '
     if ($violations | is-not-empty) {

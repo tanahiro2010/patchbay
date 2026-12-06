@@ -1,4 +1,4 @@
-use device_switcher_types::modes::{Resolution, refresh_label};
+use patchbay_types::modes::{Resolution, refresh_label};
 use rune::{
     Align, Color, Curve, Cx, Easing, El, HasPopup, HelpKey, Icon, Key, LoopSpec, Phase, Pick,
     PopupAnchor, PopupItem, PopupMenu, ScrollSpec, SystemMaterial, TextStyle, Transition, Tx, col,
@@ -7,15 +7,15 @@ use rune::{
 
 use crate::icons::{DISPLAY, LAPTOP, audio_glyph, kind_glyph};
 use crate::{input, send};
-use device_switcher_core::bluetooth::Action;
-use device_switcher_core::device_kind::DeviceKind;
-use device_switcher_core::displays;
-use device_switcher_core::effects::VolumeGesture;
-use device_switcher_core::media_keys::KeyAccess;
-use device_switcher_core::messages::{DisplayMsg, Msg, Setting};
-use device_switcher_core::picker::{AUDIO_HEADER, DEVICE_LIST, Root, RowState, device_key};
-use device_switcher_core::priorities::{MenuBarIcon, PanelOpacity};
-use device_switcher_types::{Device, Direction, address_from_audio_uid};
+use patchbay_core::bluetooth::Action;
+use patchbay_core::device_kind::DeviceKind;
+use patchbay_core::displays;
+use patchbay_core::effects::VolumeGesture;
+use patchbay_core::media_keys::KeyAccess;
+use patchbay_core::messages::{DisplayMsg, Msg, Setting};
+use patchbay_core::picker::{AUDIO_HEADER, DEVICE_LIST, Root, RowState, device_key};
+use patchbay_core::priorities::{MenuBarIcon, PanelOpacity};
+use patchbay_types::{Device, Direction, address_from_audio_uid};
 
 const ROW_HEIGHT: f32 = 28.0;
 const COMPACT_ROW_HEIGHT: f32 = 24.0;
@@ -535,12 +535,12 @@ fn hardware_keys_permission(picker: &Root, palette: &Palette) -> Option<El> {
     let (status, button) = match &picker.key_access {
         KeyAccess::Needed => (
             label("Needs Accessibility access", 11.0, 600.0, palette.warning)
-                .help("If Device Switcher is already listed in Accessibility, remove it and add it again. Rebuilt copies lose access."),
+                .help("If Patchbay is already listed in Accessibility, remove it and add it again. Rebuilt copies lose access."),
             Some(
                 row()
                     .key("hardware-keys-allow")
                     .role("button")
-                    .label("Allow Device Switcher in Accessibility settings")
+                    .label("Allow Patchbay in Accessibility settings")
                     .focusable(true)
                     .on_press_tx(|picker: &mut Root, tx| {send(picker, tx, Msg::AllowHardwareKeys);})
                     .h(22.0)
@@ -1836,7 +1836,7 @@ pub fn activity_disc(direction: Direction, palette: &Palette) -> El {
 #[cfg(test)]
 mod display_tests {
     use super::*;
-    use device_switcher_core::{frame::Frame, messages::Report};
+    use patchbay_core::{frame::Frame, messages::Report};
     #[test]
     fn screen_without_brightness_listed() {
         let mut picker = Root::preview();

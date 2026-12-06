@@ -57,7 +57,7 @@ const VOLUME_SETTLE: Duration = Duration::from_millis(1_200);
 const ROUTE_SETTLE_TIMEOUT: Duration = Duration::from_millis(1_500);
 const ROUTE_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
-use device_switcher_types::airpods::Status;
+use patchbay_types::airpods::Status;
 
 #[derive(Clone, Debug)]
 struct Headset {

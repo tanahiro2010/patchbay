@@ -15,7 +15,7 @@ use crate::{
     },
     priorities::PriorityFile,
 };
-use device_switcher_types::{BluetoothDevice, Control, Controls, Device, Direction};
+use patchbay_types::{BluetoothDevice, Control, Controls, Device, Direction};
 const FIXTURE_DDC_OUTPUT: &str = "Studio Display";
 const FIXTURE_DISPLAYS: [(u32, &str); 2] = [(1001, "studio"), (1002, "desk")];
 
@@ -155,8 +155,7 @@ impl FakePlatform {
         let connected = matches!(request.action, Action::Connect(_));
         let mut devices = routes.to_vec();
         for route in &mut devices {
-            if device_switcher_types::address_from_audio_uid(&route.uid).as_deref() == Some(address)
-            {
+            if patchbay_types::address_from_audio_uid(&route.uid).as_deref() == Some(address) {
                 route.available = connected;
                 route.can_be_default = connected;
                 route.active &= connected;

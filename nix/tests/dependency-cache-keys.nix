@@ -48,4 +48,4 @@ assert dependencyArtifacts.drvPath == coreChange.dependencyArtifacts.drvPath;
 assert layerArtifacts.hardware.drvPath == coreChange.layerArtifacts.hardware.drvPath;
 assert layerArtifacts.core.drvPath != coreChange.layerArtifacts.core.drvPath;
 assert layerArtifacts.ui.drvPath != coreChange.layerArtifacts.ui.drvPath;
-pkgs.runCommand "device-switcher-dependency-cache-keys" { } "touch $out"
+pkgs.runCommand "patchbay-dependency-cache-keys" { } "touch $out"

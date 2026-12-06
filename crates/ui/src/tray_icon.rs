@@ -1,8 +1,8 @@
 use rune::{Icon, TrayIcon};
 
 use crate::icons::{TRAY_MARK, kind_glyph};
-use device_switcher_core::tray::TrayGlyph;
-use device_switcher_types::Direction;
+use patchbay_core::tray::TrayGlyph;
+use patchbay_types::Direction;
 
 // Rune reports the tray rectangle in physical pixels, without its backing scale.
 const CANVAS: u32 = 44;
@@ -34,13 +34,13 @@ fn template_rgba(icon: &Icon, size: u32, canvas: u32) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use device_switcher_core::device_kind::DeviceKind;
-    use device_switcher_core::priorities::MenuBarIcon;
-    use device_switcher_core::tray::{tray_glyph, tray_label};
+    use patchbay_core::device_kind::DeviceKind;
+    use patchbay_core::priorities::MenuBarIcon;
+    use patchbay_core::tray::{tray_glyph, tray_label};
 
     #[test]
     fn chooses_the_glyph_and_names_the_current_output() {
-        let picker = device_switcher_core::picker::Root::preview();
+        let picker = patchbay_core::picker::Root::preview();
         let output = picker.controlled_device(Direction::Output);
         assert_eq!(tray_glyph(MenuBarIcon::Fixed, output), TrayGlyph::Mark);
         assert_eq!(tray_glyph(MenuBarIcon::Output, None), TrayGlyph::Mark);
@@ -48,8 +48,8 @@ mod tests {
             tray_glyph(MenuBarIcon::Output, output),
             TrayGlyph::Kind(DeviceKind::Earbuds)
         );
-        assert_eq!(tray_label(output), "Device Switcher — AirPods Pro");
-        assert_eq!(tray_label(None), "Device Switcher");
+        assert_eq!(tray_label(output), "Patchbay — AirPods Pro");
+        assert_eq!(tray_label(None), "Patchbay");
     }
 
     #[test]

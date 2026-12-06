@@ -25,7 +25,7 @@ def main [
         $app | path expand
     }
     let plist = ^/usr/bin/plutil -convert json -o - ($built | path join Contents Info.plist) | from json
-    let revision = $plist.DeviceSwitcherNightlyRevision? | default ''
+    let revision = $plist.PatchbayNightlyRevision? | default ''
     if ($channel == nightly) != ($revision != '') {
         error make {msg: $'The app bundle does not match the ($channel) channel'}
     }
@@ -38,9 +38,9 @@ def main [
     let out = $out | path expand
     mkdir $out
     let scratch = mktemp --directory
-    let bundle = $scratch | path join 'Device Switcher.app'
-    let zip = $scratch | path join Device-Switcher-macos-arm64.zip
-    let dmg = $scratch | path join Device-Switcher-macos-arm64.dmg
+    let bundle = $scratch | path join 'Patchbay.app'
+    let zip = $scratch | path join Patchbay-macos-arm64.zip
+    let dmg = $scratch | path join Patchbay-macos-arm64.dmg
     let failure = try {
         copy-bundle $built $bundle
         stamp-version ($bundle | path join Contents Info.plist) $version $build $revision
@@ -56,7 +56,7 @@ def main [
             rm $zip
         }
         ^/usr/bin/ditto -c -k --sequesterRsrc --keepParent $bundle $zip
-        ^nix shell --inputs-from . nixpkgs#python3Packages.dmgbuild --command dmgbuild -s $SETTINGS -D $'app=($bundle)' 'Device Switcher' $dmg
+        ^nix shell --inputs-from . nixpkgs#python3Packages.dmgbuild --command dmgbuild -s $SETTINGS -D $'app=($bundle)' 'Patchbay' $dmg
         let timestamp = if $identity == '-' { [] } else { [--timestamp] }
         ^/usr/bin/codesign --force ...$timestamp --sign $identity $dmg
         ^/usr/bin/codesign --verify --strict $dmg

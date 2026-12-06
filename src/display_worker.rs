@@ -1,11 +1,11 @@
-use device_switcher_display as display;
+use patchbay_display as display;
 use rune::AppHandle;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Duration;
 
-use device_switcher_core::{displays::Write, messages::Report, picker::Root};
-use device_switcher_ui::ReportSink;
+use patchbay_core::{displays::Write, messages::Report, picker::Root};
+use patchbay_ui::ReportSink;
 
 pub fn start(handle: AppHandle<Root>, session: u64) -> Sender<Write> {
     let (sender, receiver) = mpsc::channel();

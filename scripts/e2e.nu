@@ -6,7 +6,7 @@ use ./e2e/driver.nu ad
 use ./e2e/picker.nu
 use ./e2e-recording.nu record
 
-const BUNDLE_ID = 'com.ryoppippi.audio-switcher'
+const BUNDLE_ID = 'com.ryoppippi.patchbay'
 
 def main [] { help main }
 
@@ -17,7 +17,7 @@ def 'main run' [app: path, --out: path = 'target/e2e', --record] {
         out: $out
         bundle_id: (plist-value $app CFBundleIdentifier)
         executable: (plist-value $app CFBundleExecutable)
-        version_label: $'Nightly (plist-value $app DeviceSwitcherNightlyRevision)'
+        version_label: $'Nightly (plist-value $app PatchbayNightlyRevision)'
     }
     if $context.bundle_id != $BUNDLE_ID {
         error make {msg: $'Expected bundle ID ($BUNDLE_ID), got ($context.bundle_id)'}
@@ -27,7 +27,7 @@ def 'main run' [app: path, --out: path = 'target/e2e', --record] {
     }
     if (running $context.executable) {
         error make {
-            msg: 'Device Switcher is already running. Close it before running native E2E.'
+            msg: 'Patchbay is already running. Close it before running native E2E.'
         }
     }
 
@@ -49,7 +49,7 @@ def 'main run' [app: path, --out: path = 'target/e2e', --record] {
 
 def run-picker [app: path, context: record] {
     if (running $context.executable) {
-        error make {msg: 'Device Switcher started before the fixture could launch'}
+        error make {msg: 'Patchbay started before the fixture could launch'}
     }
     ^open -na $app --args --e2e-window
     let failure = try {
@@ -89,7 +89,7 @@ def running [executable: string]: nothing -> bool {
         1 => false
         _ => {
             error make {
-                msg: $'Could not inspect running Device Switcher instances: ($result.stderr)'
+                msg: $'Could not inspect running Patchbay instances: ($result.stderr)'
             }
         }
     }

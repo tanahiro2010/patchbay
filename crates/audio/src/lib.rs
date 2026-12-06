@@ -1,5 +1,5 @@
-use device_switcher_callback::{self as callback, Unregister};
 use objc2_core_foundation::{CFRetained, CFString};
+use patchbay_callback::{self as callback, Unregister};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::size_of;
@@ -9,9 +9,7 @@ pub mod airpods;
 mod bluetooth;
 
 pub use bluetooth::{disconnect, paired_devices, reconnect};
-use device_switcher_types::{
-    ActiveRoute, Control, Controls, Device, Direction, address_from_audio_uid,
-};
+use patchbay_types::{ActiveRoute, Control, Controls, Device, Direction, address_from_audio_uid};
 
 use objc2_audio_toolbox::kAudioHardwareServiceDeviceProperty_VirtualMainVolume as PROPERTY_VIRTUAL_MAIN_VOLUME;
 use objc2_core_audio::{

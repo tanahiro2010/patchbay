@@ -45,13 +45,13 @@ let
     ];
   };
   commonArgs = {
-    pname = "device-switcher";
+    pname = "patchbay";
     inherit src version;
     cargoVendorDir = import ./nix/cargo-vendor.nix { inherit craneLib lib runeSource; };
     strictDeps = true;
     doCheck = false;
   };
-  noticeTexts = linkFarm "device-switcher-notice-texts" {
+  noticeTexts = linkFarm "patchbay-notice-texts" {
     "Inter-LICENSE.txt" = "${runeSource}/crates/rune/assets/Inter-LICENSE.txt";
     "dpi-LIBM-MIT.txt" = ./packaging/licences/dpi-LIBM-MIT.txt;
     "m1ddc-LICENSE" = "${m1ddc.src}/LICENSE";
@@ -66,7 +66,7 @@ let
       ;
   };
   metadata = {
-    description = "Keyboard-first macOS device switcher";
+    description = "Patchbay keyboard-first audio and display controls for macOS";
     license = lib.licenses.mit;
     maintainers = [ lib.maintainers.ryoppippi ];
     platforms = [ "aarch64-darwin" ];
@@ -80,12 +80,12 @@ let
         inherit commonArgs licences;
       };
       meta = metadata // {
-        mainProgram = "device-switcher";
+        mainProgram = "patchbay";
       };
     }
   );
   licences =
-    runCommand "device-switcher-licences"
+    runCommand "patchbay-licences"
       {
         nativeBuildInputs = [
           rustToolchain
@@ -99,7 +99,7 @@ let
           ${commonArgs.cargoVendorDir}/config.toml ${./deny.toml} ${./packaging/third-party.toml} ${noticeTexts}
       '';
   plist = stdenvNoCC.mkDerivation {
-    name = "device-switcher-Info.plist";
+    name = "patchbay-Info.plist";
     nativeBuildInputs = [ nushell ];
     dontUnpack = true;
     installPhase = ''
@@ -112,7 +112,7 @@ let
       '
     ''
     + lib.optionalString (nightlyRev != null) ''
-      /usr/bin/plutil -insert DeviceSwitcherNightlyRevision -string "${nightlyRev}" "$out"
+      /usr/bin/plutil -insert PatchbayNightlyRevision -string "${nightlyRev}" "$out"
     '';
   };
   iconSources = lib.fileset.toSource {
@@ -124,7 +124,7 @@ let
   };
   iconSvg = if nightlyRev == null then ./packaging/icon.svg else "${iconSources}/nightly-icon.svg";
   appIcon =
-    runCommand "device-switcher.icns"
+    runCommand "patchbay.icns"
       {
         nativeBuildInputs = [
           nushell
@@ -138,8 +138,8 @@ let
       '';
 in
 stdenvNoCC.mkDerivation {
-  pname = "device-switcher-app";
-  name = "Device-Switcher.app";
+  pname = "patchbay-app";
+  name = "Patchbay.app";
   inherit version;
   dontUnpack = true;
   dontFixup = true;
@@ -147,7 +147,7 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     runHook preInstall
     ${lib.getExe nushell} --no-config-file ${./scripts/install-app.nu} \
-      ${binary}/bin/device-switcher ${m1ddc}/bin/m1ddc ${m1ddc.src}/LICENSE \
+      ${binary}/bin/patchbay ${m1ddc}/bin/m1ddc ${m1ddc.src}/LICENSE \
       ${licences} ${plist} "$out" ${appIcon}
     runHook postInstall
   '';

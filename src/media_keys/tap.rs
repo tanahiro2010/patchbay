@@ -5,7 +5,6 @@ use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 use std::thread::{self, JoinHandle};
 
-use device_switcher_callback::{self as callback, Missed, Unregister};
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSEvent, NSEventType};
 use objc2_core_foundation::{
@@ -16,9 +15,10 @@ use objc2_core_graphics::{
     CGError, CGEvent, CGEventMask, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement,
     CGEventTapProxy, CGEventType, CGGetDisplaysWithPoint,
 };
+use patchbay_callback::{self as callback, Missed, Unregister};
 
 use super::{QueuedAction, Shared, access};
-use device_switcher_core::media_keys::policy::{self, Latch, Phase, Verdict};
+use patchbay_core::media_keys::policy::{self, Latch, Phase, Verdict};
 
 const SYSTEM_DEFINED: CGEventType = CGEventType(NSEventType::SystemDefined.0 as u32);
 

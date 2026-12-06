@@ -9,13 +9,14 @@
 - [Settings](#settings)
 - [Activity alerts](#activity-alerts)
 - [AirPods Stereo HFP](#airpods-stereo-hfp)
+- [Upgrading from Device Switcher](#upgrading-from-device-switcher)
 - [Credits](#credits)
 
 ## The picker
 
 Click the menu bar icon to open the picker beneath it. The **Audio** section groups microphones with input gain, and speakers and headphones with output volume. Collapse **Audio** when you only need display controls. **Audio** and **Displays** stay open or closed the way you last left them.
 
-![Device Switcher with input gain under the input list and output volume under the output list](images/picker-dark.png)
+![Patchbay with input gain under the input list and output volume under the output list](images/picker-dark.png)
 
 Click a row to select it, or drag it up or down to change its priority within its list. A filled device icon and semibold name mark the route in use. Hold ⌘ to reveal shortcut hints in place, or open **Settings → Keyboard Shortcuts** for the reference list.
 
@@ -36,18 +37,18 @@ The menu bar icon shows the current output, such as earbuds, headphones, a displ
 | ⌘T | Turn **Auto-switch by priority** on or off |
 | ⌘I | Turn **Microphone activity** alerts on or off |
 | ⌘O | Turn **Audio output activity** alerts on or off |
-| ⌘Q | Quit Device Switcher |
+| ⌘Q | Quit Patchbay |
 | Esc | Close Settings or dismiss the picker |
 
 ## Volume and mute
 
 The input and output sliders follow the current macOS defaults and show which devices they control. Volume and mute are available when the device provides writable controls. The output slider reflects changes the Mac’s volume keys make through CoreAudio, and follows compatible DDC outputs when **Hardware keys control the display** is on. Apps with their own device selection can continue to use a different device.
 
-For a monitor with DDC/CI volume and mute, Device Switcher can use those controls directly. When the monitor does not report its volume, Device Switcher uses the last level it read or set for that display. With no saved level, the slider shows “—” until you set a level. Relative adjustments with the arrow keys or hardware keys start from 0% to avoid a loud first step.
+For a monitor with DDC/CI volume and mute, Patchbay can use those controls directly. When the monitor does not report its volume, Patchbay uses the last level it read or set for that display. With no saved level, the slider shows “—” until you set a level. Relative adjustments with the arrow keys or hardware keys start from 0% to avoid a loud first step.
 
 ## Hardware keys
 
-In **Settings**, turn on **Hardware keys control the display**, then choose **Allow in System Settings** and grant Accessibility access to Device Switcher.
+In **Settings**, turn on **Hardware keys control the display**, then choose **Allow in System Settings** and grant Accessibility access to Patchbay.
 
 - F10–F12 control mute and volume for a compatible DDC output that macOS cannot control.
 - F1 and F2 adjust brightness on the compatible external DDC display under the pointer when macOS cannot dim it.
@@ -57,7 +58,7 @@ macOS handles other outputs and displays, as well as presses with Command, Contr
 
 ## Bluetooth audio
 
-Paired Bluetooth audio devices appear in the relevant priority lists when macOS reports their audio capabilities or Device Switcher has seen their routes. Double-click a disconnected row, press Return with it selected, or choose **Connect** from its right-click menu. If the connection fails, hover over **Couldn't connect** to see the error. Enable **Bluetooth disconnection** in **Settings** to add **Disconnect** to the right-click menu on connected rows.
+Paired Bluetooth audio devices appear in the relevant priority lists when macOS reports their audio capabilities or Patchbay has seen their routes. Double-click a disconnected row, press Return with it selected, or choose **Connect** from its right-click menu. If the connection fails, hover over **Couldn't connect** to see the error. Enable **Bluetooth disconnection** in **Settings** to add **Disconnect** to the right-click menu on connected rows.
 
 ## Displays
 
@@ -93,6 +94,21 @@ Expand **Settings** below the device lists.
 Set compatible AirPods as your output to see the experimental **Stereo HFP** toggle under that row. Enable the toggle and let playback pause before starting a call. The app lets the call app open the microphone.
 
 The feature is off by default and uses the private Bluetooth audio selector documented by [Airband](https://github.com/kaedendev/airband). Availability depends on the model, firmware and macOS Bluetooth state.
+
+## Upgrading from Device Switcher
+
+Patchbay was previously called Device Switcher. It is a separate app to macOS, so set it up once:
+
+1. Quit Device Switcher and remove it. Two copies running at once each add a menu bar item and both react to the hardware keys. If you installed it with Homebrew, switch casks:
+
+   ```sh
+   brew uninstall --cask device-switcher@nightly
+   brew install --cask x-ryoppippi/tap/patchbay@nightly
+   ```
+
+   Otherwise, move Device Switcher from Applications to the Bin.
+2. Open Patchbay. On first launch, it copies your device priorities and remembered display audio levels from Device Switcher. The originals stay in place, so an older version still finds them. If your priorities cannot be copied, Patchbay shows the error and saves nothing until you change a setting, then tries again at the next launch.
+3. If you use **Hardware keys control the display**, choose **Allow in System Settings** and grant Accessibility access to Patchbay. You can remove Device Switcher from **Privacy & Security → Accessibility**.
 
 ## Credits
 

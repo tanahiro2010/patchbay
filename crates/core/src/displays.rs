@@ -1,5 +1,5 @@
-use device_switcher_types::display::{Display, Screen};
-use device_switcher_types::modes::{ModeList, ModeTarget, Resolution, fixtures};
+use patchbay_types::display::{Display, Screen};
+use patchbay_types::modes::{ModeList, ModeTarget, Resolution, fixtures};
 
 pub const HEADER: &str = "displays-header";
 pub const RESOLUTION_PREFIX: &str = "resolution-";

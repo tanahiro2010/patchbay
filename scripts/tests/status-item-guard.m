@@ -4,7 +4,7 @@
 #include <stdlib.h>
 
 static NSStatusItem *unexpectedStatusItem(id bar, SEL selector, CGFloat length) {
-    fputs("Headless Device Switcher requested a menu bar item\n", stderr);
+    fputs("Headless Patchbay requested a menu bar item\n", stderr);
     _Exit(1);
 }
 

@@ -12,14 +12,14 @@ let
   dummySrc = craneLib.mkDummySrc { inherit (commonArgs) src; };
   baseDeps = craneLib.buildDepsOnly (artifactArgs // { inherit dummySrc; });
   cargoExtraArgs =
-    "--locked --package device-switcher" + lib.optionalString tooling " --features rune/tooling";
+    "--locked --package patchbay" + lib.optionalString tooling " --features rune/tooling";
   appBuild = "cargoWithProfile build ${cargoExtraArgs}";
   dependencyArtifacts =
     if tooling then
       craneLib.mkCargoDerivation (
         artifactArgs
         // {
-          pname = "device-switcher-tooling-deps";
+          pname = "patchbay-tooling-deps";
           src = dummySrc;
           cargoArtifacts = baseDeps;
           buildPhaseCargoCommand = appBuild;
@@ -74,7 +74,7 @@ let
     let
       crates = previous.crates ++ layer.crates;
       args = artifactArgs // {
-        pname = "device-switcher-${layer.name}";
+        pname = "patchbay-${layer.name}";
         src = sourceFor crates [ ];
         cargoArtifacts = previous.cargoArtifacts;
         doInstallCargoArtifacts = true;

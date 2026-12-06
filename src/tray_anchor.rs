@@ -1,7 +1,7 @@
 use objc2_core_graphics::CGEvent;
 use rune::{Align, AppHandle, Display, DisplayTarget, OverlayPlacement, ScreenEdge, Tray};
 
-use device_switcher_types::ClickPoint;
+use patchbay_types::ClickPoint;
 
 pub fn click_point() -> Option<ClickPoint> {
     let event = CGEvent::new(None)?;

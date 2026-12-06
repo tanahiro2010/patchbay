@@ -8,8 +8,8 @@ def main [out: path, --app: path = 'result'] {
     mkdir ($out | path dirname)
     let scratch = mktemp --directory
     let failure = try {
-        copy-bundle $app ($scratch | path join 'Device Switcher.app')
-        ^tar -czf $out -C $scratch 'Device Switcher.app'
+        copy-bundle $app ($scratch | path join 'Patchbay.app')
+        ^tar -czf $out -C $scratch 'Patchbay.app'
         null
     } catch {|err| $err }
     rm --recursive $scratch

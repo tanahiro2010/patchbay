@@ -1,6 +1,6 @@
 # Releasing
 
-Device Switcher has Developer ID signing and notarisation configured. The rolling nightly prerelease is the download channel until the owner merges tagpr's `0.1.0` release PR.
+Patchbay has Developer ID signing and notarisation configured. The rolling nightly prerelease is the download channel until the owner merges tagpr's `1.0.0` release PR.
 
 ## Nightly channel
 
@@ -8,7 +8,7 @@ Device Switcher has Developer ID signing and notarisation configured. The rollin
 
 ## Stable channel
 
-tagpr runs on main through the release GitHub App. `VERSION` starts at the unreleased baseline `0.0.0`. Its post-version hook makes the first release PR propose `0.1.0`, and subsequent PRs use tagpr's usual increment rules. Once CI passes and the owner merges the release PR, tagpr creates the corresponding `v` tag and the same workflow packages the stable app. Settings shows the version from `VERSION`.
+tagpr runs on main through the release GitHub App. `VERSION` starts at the unreleased baseline `0.0.0`. Its post-version hook makes the first release PR propose `1.0.0`, and subsequent PRs use tagpr's usual increment rules. Once CI passes and the owner merges the release PR, tagpr creates the corresponding `v` tag and the same workflow packages the stable app. Settings shows the version from `VERSION`.
 
 For local packaging, `just package-release nightly` creates ad-hoc-signed ZIP and DMG files under `dist`. `just package-release stable` selects the stable build. CI adds Developer ID signing and notarisation.
 
@@ -25,4 +25,4 @@ The repository has `DEVELOPER_ID_P12` (base64-encoded Developer ID Application c
 
 ## Distribution
 
-Download the signed and notarised ZIP and DMG from the [nightly prerelease](https://github.com/x-ryoppippi/device-switcher/releases/tag/nightly). Stable downloads will appear on the Releases page after the first versioned release. The previous Homebrew cask depended on a deleted Git tag. A future cask can use the first stable release's signed artefact.
+Download the signed and notarised ZIP and DMG from the [nightly prerelease](https://github.com/x-ryoppippi/patchbay/releases/tag/nightly). Stable downloads will appear on the Releases page after the first versioned release. The previous Homebrew cask depended on a deleted Git tag. A future cask can use the first stable release's signed artefact.

@@ -23,8 +23,8 @@
         inherit app;
         default = app;
         app-stable = mkApp { inherit build; };
-        device-switcher = app.binary;
-        device-switcher-fixtures = (mkApp { tooling = true; }).binary;
+        patchbay = app.binary;
+        patchbay-fixtures = (mkApp { tooling = true; }).binary;
         changelogithub = pkgs.callPackage ./changelogithub { };
         rust-toolchain = rustToolchain;
       };

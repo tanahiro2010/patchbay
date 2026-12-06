@@ -1,15 +1,15 @@
-use device_switcher_audio::device_is_current;
-use device_switcher_display as display;
-use device_switcher_types::{Controls, Device, Direction, display::Display};
+use patchbay_audio::device_is_current;
+use patchbay_display as display;
+use patchbay_types::{Controls, Device, Direction, display::Display};
 
 pub fn set_volume(device: &Device, value: f32) -> Result<(), String> {
-    device_switcher_audio::set_volume(device, value, || {
+    patchbay_audio::set_volume(device, value, || {
         display::set_volume(&monitor_for_audio(device)?, value)
     })
 }
 
 pub fn set_muted(device: &Device, muted: bool) -> Result<(), String> {
-    device_switcher_audio::set_muted(device, muted, || {
+    patchbay_audio::set_muted(device, muted, || {
         display::set_muted(&monitor_for_audio(device)?, muted)
     })
 }

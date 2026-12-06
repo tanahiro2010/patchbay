@@ -1,19 +1,19 @@
 <div align="center">
-    <img src="./packaging/icon.svg" alt="Device Switcher icon" width="112" height="112">
-    <h1>Device Switcher</h1>
+    <img src="./packaging/icon.svg" alt="Patchbay icon" width="112" height="112">
+    <h1>Patchbay</h1>
     <p><strong>The right microphone, speakers and display controls, one click from the menu bar.</strong></p>
     <p>
         <a href="./docs/guide.md">Guide</a> ·
-        <a href="https://github.com/x-ryoppippi/device-switcher/releases/tag/nightly">Download</a> ·
+        <a href="https://github.com/x-ryoppippi/patchbay/releases/tag/nightly">Download</a> ·
         <a href="./docs/development.md">Development</a>
     </p>
     <picture>
         <source media="(prefers-color-scheme: dark)" srcset="./docs/images/picker-dark.png">
-        <img src="./docs/images/picker-light.png" alt="Device Switcher with input gain under the input list and output volume under the output list" width="360">
+        <img src="./docs/images/picker-light.png" alt="Patchbay with input gain under the input list and output volume under the output list" width="360">
     </picture>
 </div>
 
-## Why Device Switcher
+## Why Patchbay
 
 - **Always the right device.** Switch inputs and outputs yourself, or let your priority order choose.
 - **Bluetooth without the detour.** Connect paired headphones and speakers with a double-click.
@@ -24,10 +24,12 @@
 ## Install
 
 ```sh
-brew install --cask x-ryoppippi/tap/device-switcher@nightly
+brew install --cask x-ryoppippi/tap/patchbay@nightly
 ```
 
-Requires an Apple silicon Mac running macOS 26 or later. You can also download the signed and notarised DMG or ZIP from the [nightly prerelease](https://github.com/x-ryoppippi/device-switcher/releases/tag/nightly) and move the app to Applications, or [build it from source](./docs/development.md).
+Requires an Apple silicon Mac running macOS 26 or later. You can also download the signed and notarised DMG or ZIP from the [nightly prerelease](https://github.com/x-ryoppippi/patchbay/releases/tag/nightly) and move the app to Applications, or [build it from source](./docs/development.md).
+
+Upgrading from Device Switcher? See [Upgrading from Device Switcher](./docs/guide.md#upgrading-from-device-switcher).
 
 Everything else is in the [user guide](./docs/guide.md). The [responsiveness design](./docs/performance.md) and [release process](./docs/releasing.md) are documented alongside it.
 

@@ -1,0 +1,22 @@
+#!/usr/bin/env -S nu --no-config-file
+
+def --wrapped main [...args: string] {
+    let assets = open $env.TEST_ASSETS
+    match ($args | first 2) {
+        [release view] => {
+            {isDraft: false, assets: ($assets | wrap name)} | to json
+        }
+        [release upload] => {
+            if $env.FAIL_UPLOAD == 'yes' { exit 1 }
+            let uploaded = $args | skip 3 | take until {|arg| $arg == '--clobber' } | path basename
+            $assets | append $uploaded | uniq | save --force $env.TEST_ASSETS
+        }
+        [release delete-asset] => {
+            let name = $args | last
+            $assets | where {|asset| $asset != $name } | save --force $env.TEST_ASSETS
+        }
+        [release edit] => {}
+        [api --method] => {}
+        _ => { error make {msg: $'Unexpected gh arguments: ($args)'} }
+    }
+}

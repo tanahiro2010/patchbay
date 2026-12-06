@@ -6,8 +6,8 @@ const OUTPUT = path self ../docs/images
 
 def main [binary?: path] {
     let app = if $binary == null {
-        let package = ^nix build --no-link --print-out-paths .#device-switcher-fixtures | str trim
-        $package | path join bin device-switcher
+        let package = ^nix build --no-link --print-out-paths .#patchbay-fixtures | str trim
+        $package | path join bin patchbay
     } else {
         $binary | path expand
     }

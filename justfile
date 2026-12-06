@@ -15,6 +15,7 @@ ci-check:
     nix shell --inputs-from . nixpkgs#zizmor --command zizmor --offline .github
     nix shell --inputs-from . nixpkgs#typos --command typos
     nu --no-config-file scripts/tests/e2e-state.nu
+    nu --no-config-file scripts/tests/publish-release.nu
     nu --no-config-file scripts/tests/parse.nu
     nix build --no-link {{ check_prefix }}dependency-cache-keys {{ check_prefix }}layer-boundaries {{ check_prefix }}core-portable
 
@@ -24,7 +25,7 @@ ci-build:
     nix build .#app
 
 [script("nu", "--no-config-file")]
-bundle-archive out="target/Device-Switcher.app.tar.gz": build
+bundle-archive out="target/Patchbay.app.tar.gz": build
     def main [out: path] { ^nu --no-config-file scripts/bundle-archive.nu $out }
 
 [script("nu", "--no-config-file")]

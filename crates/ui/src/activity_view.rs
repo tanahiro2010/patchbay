@@ -1,5 +1,5 @@
-use device_switcher_core::activity::Popup;
-use device_switcher_types::Direction;
+use patchbay_core::activity::Popup;
+use patchbay_types::Direction;
 use rune::{Cx, El, Transition, col, el};
 
 use crate::view::{Palette, activity_disc, glass, label};
@@ -53,7 +53,7 @@ pub fn view(popup: &Popup, cx: &mut Cx<Popup>) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use device_switcher_core::priorities::PanelOpacity;
+    use patchbay_core::priorities::PanelOpacity;
 
     #[test]
     fn activity_frost_follows_the_setting_and_accessibility_preferences() {

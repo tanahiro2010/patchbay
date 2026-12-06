@@ -1,4 +1,4 @@
-use device_switcher_types::{ActiveRoute, Direction};
+use patchbay_types::{ActiveRoute, Direction};
 
 pub const MIC_ALERT: u8 = 1;
 pub const OUTPUT_ALERT: u8 = 2;

@@ -6,9 +6,9 @@ mod view;
 pub use tray_icon::render as tray_icon;
 pub use view::view;
 
-use device_switcher_core::frame::{Frame, Key, KeyInput, Mods, Motion, UiEffect};
-use device_switcher_core::messages::{Msg, Report};
-use device_switcher_core::picker::Root;
+use patchbay_core::frame::{Frame, Key, KeyInput, Mods, Motion, UiEffect};
+use patchbay_core::messages::{Msg, Report};
+use patchbay_core::picker::Root;
 use rune::{Curve, Easing, Tx};
 
 pub fn modifiers(mods: rune::Mods) -> Mods {

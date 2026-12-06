@@ -1,5 +1,5 @@
-use device_switcher_core::device_kind::DeviceKind;
-use device_switcher_types::Direction;
+use patchbay_core::device_kind::DeviceKind;
+use patchbay_types::Direction;
 use rune::Icon;
 
 const MICROPHONE: Icon = Icon {

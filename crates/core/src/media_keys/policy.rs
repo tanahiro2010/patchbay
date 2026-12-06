@@ -1,4 +1,4 @@
-use device_switcher_types::Control;
+use patchbay_types::Control;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MediaKey {

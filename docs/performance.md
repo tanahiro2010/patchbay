@@ -1,9 +1,9 @@
 # Keeping the picker responsive
 
-Device Switcher puts display control, Bluetooth connection changes and hardware-key
+Patchbay puts display control, Bluetooth connection changes and hardware-key
 actions on workers so they can finish independently of input and rendering. Some
 audio discovery and native controls still run on the UI thread.
-This comparison follows the source paths in Device Switcher and AudioPriorityBar's
+This comparison follows the source paths in Patchbay and AudioPriorityBar's
 [reviewed main revision](https://github.com/tobi/AudioPriorityBar/tree/ffb762a82f7f7e1b294dc9b18a8454149dec890a).
 A latency comparison would require profiling both apps on the same hardware.
 
@@ -48,7 +48,7 @@ change a default device and CoreAudio delivers a notification.
 [settings handlers](https://github.com/tobi/AudioPriorityBar/blob/ffb762a82f7f7e1b294dc9b18a8454149dec890a/AudioPriorityBar/AudioPriorityBarApp.swift#L247-L325),
 [reordering and route writes](https://github.com/tobi/AudioPriorityBar/blob/ffb762a82f7f7e1b294dc9b18a8454149dec890a/AudioPriorityBar/AudioPriorityBarApp.swift#L353-L410).
 
-## Device Switcher's UI and workers
+## Patchbay's UI and workers
 
 The picker view builds Rune elements from picker state. Rune lays out and paints
 on the UI thread, uses retained state to advance animations without rerunning the

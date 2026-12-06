@@ -4,19 +4,19 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use device_switcher_types::display::{Display, Screen};
-use device_switcher_types::modes;
+use patchbay_types::display::{Display, Screen};
+use patchbay_types::modes;
 mod remembered_audio;
 
 use remembered_audio::RememberedAudio;
 
-use device_switcher_types::display::BUILTIN_PREFIX;
+use patchbay_types::display::BUILTIN_PREFIX;
 static DDC_COMMAND: Mutex<()> = Mutex::new(());
 static MAXIMA: LazyLock<Mutex<Maxima>> = LazyLock::new(|| Mutex::new(Maxima::default()));
 static AUDIO_LEVELS: LazyLock<Mutex<RememberedAudio>> = LazyLock::new(Mutex::default);
 static WRITE_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-use device_switcher_types::Control;
+use patchbay_types::Control;
 
 pub fn load_audio_levels(path: PathBuf) {
     if let Ok(mut levels) = AUDIO_LEVELS.lock() {
@@ -526,7 +526,7 @@ fn run(args: &[&str]) -> Result<String, String> {
 
 fn executable() -> Option<PathBuf> {
     #[cfg(debug_assertions)]
-    if let Some(path) = option_env!("DEVICE_SWITCHER_M1DDC") {
+    if let Some(path) = option_env!("PATCHBAY_M1DDC") {
         let path = PathBuf::from(path);
         if path.is_file() {
             return Some(path);
@@ -551,7 +551,6 @@ mod builtin {
         kIODisplayOnlyPreferredName, kIOPMMessageClamshellStateChange,
     };
 
-    use device_switcher_callback::{self as callback, Unregister};
     use objc2_core_foundation::{CFArray, CFDictionary, CFRetained, CFUUID, kCFBooleanTrue};
     use objc2_core_graphics::{
         CGBeginDisplayConfiguration, CGCancelDisplayConfiguration, CGCompleteDisplayConfiguration,
@@ -562,6 +561,7 @@ mod builtin {
         CGDisplayRemoveReconfigurationCallback, CGError, CGGetOnlineDisplayList, CGMainDisplayID,
         kCGDisplayShowDuplicateLowResolutionModes,
     };
+    use patchbay_callback::{self as callback, Unregister};
     use std::ffi::{c_char, c_void};
     use std::ptr::{self, NonNull};
     use std::sync::OnceLock;

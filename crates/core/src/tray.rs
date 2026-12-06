@@ -1,5 +1,5 @@
 use crate::{TITLE, device_kind::DeviceKind, priorities::MenuBarIcon};
-use device_switcher_types::Device;
+use patchbay_types::Device;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayGlyph {

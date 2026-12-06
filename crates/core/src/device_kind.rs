@@ -1,4 +1,4 @@
-use device_switcher_types::Device;
+use patchbay_types::Device;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeviceKind {
@@ -41,7 +41,7 @@ impl DeviceKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use device_switcher_types::Direction;
+    use patchbay_types::Direction;
 
     #[test]
     fn classifies_device_metadata() {

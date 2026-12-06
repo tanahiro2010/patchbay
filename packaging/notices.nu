@@ -55,7 +55,7 @@ def main [
         [$entry.name (open --raw ($texts | path join $entry.file) | str trim)] | str join "\n\n"
     }
     [
-        'Third-party notices for Device Switcher'
+        'Third-party notices for Patchbay'
         ...$notices
         ...$materials
     ] | str join "\n\n" | $in + "\n" | save --force $output

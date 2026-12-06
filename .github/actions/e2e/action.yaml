@@ -1,8 +1,8 @@
 name: E2E
-description: Drive a built Device Switcher.app with agent-desktop and upload evidence
+description: Drive a built Patchbay.app with agent-desktop and upload evidence
 inputs:
   artifact:
-    description: Name of the artifact holding Device-Switcher.app.tar.gz
+    description: Name of the artifact holding Patchbay.app.tar.gz
     required: true
 runs:
   using: composite
@@ -24,8 +24,8 @@ runs:
       shell: nu {0}
       run: |
         let directory = $env.RUNNER_TEMP | path join e2e-app
-        ^tar -xzf ($directory | path join Device-Switcher.app.tar.gz) -C $directory
-        ^just e2e ($directory | path join 'Device Switcher.app') --record
+        ^tar -xzf ($directory | path join Patchbay.app.tar.gz) -C $directory
+        ^just e2e ($directory | path join 'Patchbay.app') --record
 
     - if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -1,4 +1,4 @@
-use device_switcher_core::{
+use patchbay_core::{
     TITLE,
     activity::Popup,
     messages::{Msg, Report},
@@ -6,7 +6,7 @@ use device_switcher_core::{
     priorities,
     tray::TrayGlyph,
 };
-use device_switcher_ui::{self as ui, activity_view, send};
+use patchbay_ui::{self as ui, activity_view, send};
 mod activity_monitor;
 mod audio;
 mod audio_worker;
@@ -15,6 +15,7 @@ mod instance;
 mod launch;
 mod media_keys;
 mod platform;
+mod settings;
 mod tray_anchor;
 
 use std::{
@@ -32,13 +33,13 @@ use rune::{
 };
 
 const VERSION: &str = include_str!("../VERSION");
-const ID: &str = "com.ryoppippi.audio-switcher";
+const ID: &str = "com.ryoppippi.patchbay";
 
 fn version_label() -> String {
     use objc2_foundation::{NSBundle, NSString};
 
     let revision = NSBundle::mainBundle()
-        .objectForInfoDictionaryKey(&NSString::from_str("DeviceSwitcherNightlyRevision"))
+        .objectForInfoDictionaryKey(&NSString::from_str("PatchbayNightlyRevision"))
         .and_then(|value| value.downcast::<NSString>().ok())
         .map(|value| value.to_string())
         .filter(|value| !value.is_empty());
@@ -176,12 +177,13 @@ fn main() {
         Ok(instance::Launch::Forwarded) => return,
         Ok(instance::Launch::Primary) => {}
         Err(error) => {
-            eprintln!("Could not establish the running Device Switcher instance: {error}");
+            eprintln!("Could not establish the running Patchbay instance: {error}");
             std::process::exit(1);
         }
     }
-    if let Ok(path) = priorities::priorities_path() {
-        device_switcher_display::load_audio_levels(path.with_file_name("ddc-audio.json"));
+    let settings = settings::locate();
+    if let Ok(settings) = &settings {
+        patchbay_display::load_audio_levels(settings.directory.join(settings::DDC_AUDIO));
     }
     let alerts = Arc::new(AtomicU8::new(0));
     let services = Arc::new(platform::Services::default());
@@ -191,7 +193,10 @@ fn main() {
         let alerts = alerts.clone();
         let services = services.clone();
         move || {
-            let (file, priorities) = priorities::PriorityFile::load(priorities::priorities_path());
+            let (file, priorities) = match settings {
+                Ok(settings) => settings.load_priorities(),
+                Err(error) => priorities::PriorityFile::load(Err(error)),
+            };
             let mut platform = platform::MacPlatform::new(handle, popup, services, alerts, file);
             let model = Model::live(priorities, &mut platform);
             configure(Root::new(model, Box::new(platform)))
@@ -240,10 +245,10 @@ fn main() {
                     });
                 }
             };
-            let watcher = device_switcher_audio::watch(refresh.clone())
+            let watcher = patchbay_audio::watch(refresh.clone())
                 .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))
                 .ok();
-            let lid_watcher = device_switcher_display::LidWatcher::new(refresh.clone())
+            let lid_watcher = patchbay_display::LidWatcher::new(refresh.clone())
                 .inspect_err(|error| eprintln!("Lid updates unavailable: {error}"))
                 .ok();
             refresh();
@@ -265,9 +270,9 @@ fn install_tray(handle: rune::AppHandle<Root>) -> Result<Tray, rune::TrayError> 
     let spec = TraySpec::new(ID, TITLE, ui::tray_icon(TrayGlyph::Mark))
         .tooltip(TITLE)
         .menu(vec![
-            TrayItem::action("open", "Open Device Switcher"),
+            TrayItem::action("open", "Open Patchbay"),
             TrayItem::Separator,
-            TrayItem::action("quit", "Quit Device Switcher"),
+            TrayItem::action("quit", "Quit Patchbay"),
         ]);
     Tray::new(spec, move |event| match event {
         TrayEvent::Activate { .. } => {

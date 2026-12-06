@@ -2,14 +2,14 @@
 
 Building requires an Apple silicon Mac running macOS 26 or later and Nix. The local app has an ad-hoc signature.
 
-Each ad-hoc rebuild loses its Accessibility grant. Run `tccutil reset Accessibility com.ryoppippi.audio-switcher`, then grant access again in System Settings. The hardware key tap runs only in live mode. E2E and tooling use the fixture picker.
+Each ad-hoc rebuild loses its Accessibility grant. Run `tccutil reset Accessibility com.ryoppippi.patchbay`, then grant access again in System Settings. The hardware key tap runs only in live mode. E2E and tooling use the fixture picker.
 
 ```nu
 nix build .#app
 ^open (realpath result)
 ```
 
-To skip building, download the unsigned **Device-Switcher-macos-arm64** artefact from a successful main-branch [CI run](https://github.com/x-ryoppippi/device-switcher/actions/workflows/ci.yml). Like a local build, it needs Accessibility access granted again after each update.
+To skip building, download the unsigned **Patchbay-macos-arm64** artefact from a successful main-branch [CI run](https://github.com/x-ryoppippi/patchbay/actions/workflows/ci.yml). Like a local build, it needs Accessibility access granted again after each update.
 
 Enter `nix develop` to load the pinned Rust toolchain and install the Git hooks. If you use direnv, run `direnv allow` once. The hooks run formatting and Gitleaks and check Conventional Commit titles. The PR title check uses the same validator.
 
@@ -34,7 +34,7 @@ Hawk uses the matching Rust driver. Blacksmith also runs Hestia cache GC daily w
 
 To add a picker action, define its `Msg` in core and send it from the Rune handler in ui. The UI builds a `Frame` from the current transaction and calls `Root::dispatch`. The root owns the `Model` and its `Platform`. Core can probe the platform synchronously, for example to read the selected route after a write. It applies platform effects in order and returns UI effects for the same handler to apply to Rune’s `Tx`, including focus, animation and wake deadlines.
 
-Native framework calls use the objc2 framework crates. Pass a native callback a token from `device_switcher_callback::register` rather than a raw pointer, and run its body through `dispatch`, so a late delivery finds no context and a panic stays out of the native caller. For a new hardware operation, implement the effect on `MacPlatform` and model the fixture response in `FakePlatform`. Workers queue results through `AppHandle<Root>` as `Msg::Report`. Dispatch tells Rune whether the report needs a view update. Keep platform preferences live where input depends on them. For example, the app supplies the function that reads the current double-click interval for a frame.
+Native framework calls use the objc2 framework crates. Pass a native callback a token from `patchbay_callback::register` rather than a raw pointer, and run its body through `dispatch`, so a late delivery finds no context and a panic stays out of the native caller. For a new hardware operation, implement the effect on `MacPlatform` and model the fixture response in `FakePlatform`. Workers queue results through `AppHandle<Root>` as `Msg::Report`. Dispatch tells Rune whether the report needs a view update. Keep platform preferences live where input depends on them. For example, the app supplies the function that reads the current double-click interval for a frame.
 
 `just ci-check` verifies that the normal dependency graphs of types and core exclude Rune, objc2 and the hardware crates. The ui check inspects direct dependencies for objc2, its framework crates, libc, audio, display and callback. Rune brings its own native dependencies. The portability check compiles types, core and their tests for Linux.
 
@@ -44,7 +44,7 @@ Crane builds external dependencies, then hardware (types, callback, audio and di
 
 A normal launch from Finder, a nightly or stable bundle, or `cargo run` shares one menu bar item per user. A second process sends an open-picker request to the first and exits. The socket lives under the bundle ID in macOS’s per-user runtime directory, so the executable path, home directory length and shell’s temporary directory do not affect handover.
 
-A directory lock lets one process at a time create or recover the socket. macOS releases the lock when setup finishes and closes the socket when the owner exits, even after a crash. The next launch can then replace the stale socket. When upgrading from a build that predates this protocol, quit the old copy once.
+A directory lock lets one process at a time create or recover the socket. macOS releases the lock when setup finishes and closes the socket when the owner exits, even after a crash. The next launch can then replace the stale socket. Builds with another bundle ID, such as Device Switcher, never hand over, so quit them. When upgrading from a build that predates this protocol, quit the old copy once.
 
 ## Menu bar icon
 
@@ -62,9 +62,9 @@ nix build --no-link .#checks.aarch64-darwin.picker
 
 This check builds a separate executable with Rune's offscreen tooling enabled. For iteration from the development shell, run `nu scripts/check-picker.nu` against the debug build. With tooling enabled, `--fixture-audio` writes the picker tree to standard output. Use `--window picker --tree FILE` to save it. The packaged release reports a tooling error for offscreen commands.
 
-Run `just docs-images` to regenerate the 2× light and dark screenshots from the fixture manifest. Pass `target/debug/device-switcher` to use an existing debug build. Rune's headless renderer paints a composited frost colour. macOS draws the live Liquid Glass blur, wallpaper refraction and window shadow when the app runs.
+Run `just docs-images` to regenerate the 2× light and dark screenshots from the fixture manifest. Pass `target/debug/patchbay` to use an existing debug build. Rune's headless renderer paints a composited frost colour. macOS draws the live Liquid Glass blur, wallpaper refraction and window shadow when the app runs.
 
-Native E2E drives the packaged nightly bundle with `agent-desktop` and `--e2e-window`. This mode opens one fixture picker with no menu bar item or hardware watchers and stays open until the driver closes it. Grant Accessibility and Screen Recording access on the test Mac. Close any running Device Switcher copy before running the native test. CI uses a separate Blacksmith job and links the screenshots, recording and accessibility logs from the pull request.
+Native E2E drives the packaged nightly bundle with `agent-desktop` and `--e2e-window`. This mode opens one fixture picker with no menu bar item or hardware watchers and stays open until the driver closes it. Grant Accessibility and Screen Recording access on the test Mac. Close any running Patchbay copy before running the native test. CI uses a separate Blacksmith job and links the screenshots, recording and accessibility logs from the pull request.
 
 ```nu
 nix shell --inputs-from . llm-agents#agent-desktop nixpkgs#ffmpeg nixpkgs#coreutils --command just e2e result --record

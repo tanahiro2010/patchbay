@@ -46,11 +46,11 @@ jobs:
 
       - name: Archive the app for E2E
         shell: nu {0}
-        run: just bundle-archive ($env.RUNNER_TEMP | path join Device-Switcher.app.tar.gz)
+        run: just bundle-archive ($env.RUNNER_TEMP | path join Patchbay.app.tar.gz)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Device-Switcher.app
-          path: ${{ runner.temp }}/Device-Switcher.app.tar.gz
+          name: Patchbay.app
+          path: ${{ runner.temp }}/Patchbay.app.tar.gz
           if-no-files-found: error
           overwrite: true
 
@@ -59,8 +59,8 @@ jobs:
         run: nu --no-config-file scripts/ci-bundle.nu result $env.RUNNER_TEMP
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Device-Switcher-macos-arm64
-          path: ${{ runner.temp }}/Device-Switcher-macos-arm64.zip
+          name: Patchbay-macos-arm64
+          path: ${{ runner.temp }}/Patchbay-macos-arm64.zip
           if-no-files-found: error
           overwrite: true
 
@@ -78,4 +78,4 @@ jobs:
           save: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/e2e
         with:
-          artifact: Device-Switcher.app
+          artifact: Patchbay.app

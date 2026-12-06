@@ -1,5 +1,5 @@
 {
-  description = "Keyboard-first macOS device switcher";
+  description = "Patchbay keyboard-first audio and display controls for macOS";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";

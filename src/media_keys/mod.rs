@@ -1,5 +1,5 @@
 mod access;
-use device_switcher_core::media_keys::{
+use patchbay_core::media_keys::{
     AudioSteps, KeyAccess, Outcome, Steps, TAP_ERROR, fold,
     policy::{Action, Gate},
     stepped, stepped_volume,
@@ -13,14 +13,14 @@ use std::sync::{Arc, OnceLock, RwLock};
 use std::thread::{self, JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
-use device_switcher_display::{self as display, DisplayWatcher};
+use patchbay_display::{self as display, DisplayWatcher};
 use rune::AppHandle;
 
 use crate::audio::monitor_for_audio;
-use device_switcher_audio as audio;
-use device_switcher_core::{messages::Report, picker::Root};
-use device_switcher_types::{Control, Device, Direction, display::Display};
-use device_switcher_ui::ReportSink;
+use patchbay_audio as audio;
+use patchbay_core::{messages::Report, picker::Root};
+use patchbay_types::{Control, Device, Direction, display::Display};
+use patchbay_ui::ReportSink;
 
 use self::access::TrustWatcher;
 use self::tap::{Tap, TapError};

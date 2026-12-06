@@ -2,7 +2,7 @@ use crate::{
     bluetooth::Request,
     media_keys::{KeyAccess, Outcome},
 };
-use device_switcher_types::{
+use patchbay_types::{
     display::{Display, Screen},
     modes::{ModeList, ModeTarget},
 };
@@ -17,17 +17,17 @@ pub enum Msg {
     CancelPendingSelection,
     CancelClick(String),
     CancelDrop,
-    Mute(device_switcher_types::Direction),
+    Mute(patchbay_types::Direction),
     Volume(
-        device_switcher_types::Direction,
+        patchbay_types::Direction,
         f32,
         crate::effects::VolumeGesture,
     ),
-    AdjustVolume(device_switcher_types::Direction, f32),
+    AdjustVolume(patchbay_types::Direction, f32),
     Display(DisplayMsg),
     TrayReady,
     MediaKeysReady,
-    Open(Option<device_switcher_types::ClickPoint>),
+    Open(Option<patchbay_types::ClickPoint>),
     Key(crate::frame::KeyInput),
     ListKey(crate::frame::KeyInput),
     KeyUp(crate::frame::KeyInput),
@@ -89,7 +89,7 @@ pub enum DisplayMsg {
         original: f32,
         cancelled: bool,
     },
-    Choose(String, device_switcher_types::modes::Resolution),
+    Choose(String, patchbay_types::modes::Resolution),
 }
 
 #[derive(Clone, Copy)]

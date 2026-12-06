@@ -3,13 +3,13 @@ use crate::{
     audio::{set_muted, set_volume},
     audio_worker::{poll_external_controls, start_external_writer},
 };
-use device_switcher_audio as audio;
-use device_switcher_core::{
+use patchbay_audio as audio;
+use patchbay_core::{
     effects::{AudioEffect, AudioReply, AudioReport, ExternalWrite, Probe, VolumeGesture},
     messages::Report,
 };
-use device_switcher_types::{Control, Controls, Device, Direction};
-use device_switcher_ui::ReportSink;
+use patchbay_types::{Control, Controls, Device, Direction};
+use patchbay_ui::ReportSink;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},

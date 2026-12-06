@@ -33,9 +33,7 @@ pub fn start(open_picker: impl Fn() + Send + 'static) -> io::Result<Launch> {
                     Ok(_) => open_picker(),
                     Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                     Err(error) => {
-                        eprintln!(
-                            "Device Switcher could no longer receive picker requests: {error}"
-                        );
+                        eprintln!("Patchbay could no longer receive picker requests: {error}");
                         std::process::exit(1);
                     }
                 }

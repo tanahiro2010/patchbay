@@ -1,10 +1,10 @@
-use device_switcher_types::{BluetoothDevice, canonical_address};
 use objc2::{
     rc::{Retained, autoreleasepool},
     runtime::AnyClass,
 };
 use objc2_foundation::NSArray;
 use objc2_io_bluetooth::{IOBluetoothDevice, IOBluetoothSDPServiceRecord};
+use patchbay_types::{BluetoothDevice, canonical_address};
 
 const DEVICE_CLASS_AUDIO: u32 = 0x04;
 const MINOR_AUDIO_HEADSET: u32 = 0x01;

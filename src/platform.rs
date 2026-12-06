@@ -1,14 +1,14 @@
-use device_switcher_audio as audio;
-use device_switcher_core::activity::Popup;
-use device_switcher_core::displays::{DisplayEffect, Write};
-use device_switcher_core::effects::{AudioEffect, AudioReply, MediaKeys, Platform, Probe};
-use device_switcher_core::media_keys::{KeyAccess, TAP_ERROR};
-use device_switcher_core::{
+use patchbay_audio as audio;
+use patchbay_core::activity::Popup;
+use patchbay_core::displays::{DisplayEffect, Write};
+use patchbay_core::effects::{AudioEffect, AudioReply, MediaKeys, Platform, Probe};
+use patchbay_core::media_keys::{KeyAccess, TAP_ERROR};
+use patchbay_core::{
     effects::{Receipt, SystemEffect, Window},
     picker::{Root, WIDTH},
 };
-use device_switcher_core::{priorities::PriorityFile, tray::TrayGlyph};
-use device_switcher_types::{BluetoothDevice, Device, Direction};
+use patchbay_core::{priorities::PriorityFile, tray::TrayGlyph};
+use patchbay_types::{BluetoothDevice, Device, Direction};
 use rune::{AppHandle, Tray};
 use std::sync::{
     Arc, Weak,
@@ -132,7 +132,7 @@ impl Platform for MacPlatform {
                 if let Some(tray) = self.services.tray.get().and_then(Weak::upgrade) {
                     let shown = self.shown.as_ref();
                     if shown.is_none_or(|(previous, _)| *previous != glyph) {
-                        tray.set_icon(device_switcher_ui::tray_icon(glyph))
+                        tray.set_icon(patchbay_ui::tray_icon(glyph))
                             .map_err(|e| format!("Could not update the menu bar icon: {e}"))?;
                     }
                     if shown.is_none_or(|(_, previous)| *previous != tooltip) {
@@ -153,7 +153,7 @@ impl Platform for MacPlatform {
 }
 
 impl Probe for MacPlatform {
-    fn native_controls(&self, device: &Device) -> device_switcher_types::Controls {
+    fn native_controls(&self, device: &Device) -> patchbay_types::Controls {
         audio::native_controls(device)
     }
     fn devices(&self) -> Option<Result<Vec<Device>, String>> {
@@ -163,7 +163,7 @@ impl Probe for MacPlatform {
         audio::paired_devices().ok()
     }
     fn lid_is_closed(&self) -> Option<bool> {
-        Some(device_switcher_display::lid_is_closed())
+        Some(patchbay_display::lid_is_closed())
     }
     fn default_device_id(&self, direction: Direction) -> Option<u32> {
         audio::default_device_id(direction).ok()
