@@ -1719,7 +1719,8 @@ fn audio_section(picker: &Root, palette: &Palette) -> El {
 }
 
 pub fn view(picker: &Root, cx: &mut Cx<Root>) -> El {
-    let palette = Palette::new(cx, picker.preview_accent);
+    let model = picker.model();
+    let palette = Palette::new(cx, model.preview_accent);
     let separator = || el().h(1.0).mx(8.0).fill(palette.separator).a11y_hidden();
     let panel = glass(
         col()
@@ -1736,7 +1737,7 @@ pub fn view(picker: &Root, cx: &mut Cx<Root>) -> El {
     .child(display_controls(picker, &palette))
     .child(separator())
     .child(settings(picker, &palette));
-    if let Some(height) = picker.max_height {
+    if let Some(height) = model.max_height {
         col()
             .key("picker-scroll")
             .w_full()

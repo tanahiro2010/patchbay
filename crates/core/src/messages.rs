@@ -1,4 +1,4 @@
-use device_switcher_core::{
+use crate::{
     bluetooth::Request,
     media_keys::{KeyAccess, Outcome},
 };
@@ -103,5 +103,5 @@ pub enum Setting {
     StereoHfp,
     Shortcuts,
     LargerText(bool),
-    MenuBarIcon(device_switcher_core::priorities::MenuBarIcon),
+    MenuBarIcon(crate::priorities::MenuBarIcon),
 }

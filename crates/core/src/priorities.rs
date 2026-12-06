@@ -29,14 +29,14 @@ impl PriorityFile {
         }
     }
 
-    pub fn load_error(&self) -> Option<&str> {
+    pub(crate) fn load_error(&self) -> Option<&str> {
         match self {
             Self::LoadFailed { error, .. } | Self::Unavailable(error) => Some(error),
             _ => None,
         }
     }
 
-    pub fn allows_automatic_save(&self) -> bool {
+    pub(crate) fn allows_automatic_save(&self) -> bool {
         matches!(self, Self::Ready(_) | Self::InMemory)
     }
 
@@ -113,7 +113,7 @@ impl Default for Priorities {
 }
 
 impl Priorities {
-    pub fn load(path: &Path) -> Result<Self, String> {
+    pub(crate) fn load(path: &Path) -> Result<Self, String> {
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -161,7 +161,7 @@ impl Priorities {
         result
     }
 
-    pub fn sort(&self, devices: &mut [Device]) {
+    pub(crate) fn sort(&self, devices: &mut [Device]) {
         let output_ranks = ranks(&self.output);
         let input_ranks = ranks(&self.input);
 
@@ -184,7 +184,7 @@ impl Priorities {
         });
     }
 
-    pub fn is_hidden(&self, device: &Device) -> bool {
+    pub(crate) fn is_hidden(&self, device: &Device) -> bool {
         let uid = priority_uid(&device.uid);
         match device.direction {
             Direction::Input => &self.hidden_input,
@@ -194,7 +194,7 @@ impl Priorities {
         .any(|hidden| priority_uid(hidden) == uid)
     }
 
-    pub fn remember_bluetooth(&mut self, devices: &[Device]) -> bool {
+    pub(crate) fn remember_bluetooth(&mut self, devices: &[Device]) -> bool {
         let mut changed = false;
         for device in devices
             .iter()
@@ -213,7 +213,7 @@ impl Priorities {
         changed
     }
 
-    pub fn disconnected_bluetooth(
+    pub(crate) fn disconnected_bluetooth(
         &self,
         devices: &[Device],
         paired: &[BluetoothDevice],
@@ -241,7 +241,7 @@ impl Priorities {
         offline
     }
 
-    pub fn toggle_hidden(&mut self, device: &Device) {
+    pub(crate) fn toggle_hidden(&mut self, device: &Device) {
         let hidden = match device.direction {
             Direction::Input => &mut self.hidden_input,
             Direction::Output => &mut self.hidden_output,
@@ -254,7 +254,7 @@ impl Priorities {
         }
     }
 
-    pub fn move_group<'a>(
+    pub(crate) fn move_group<'a>(
         &mut self,
         devices: &[Device],
         direction: Direction,
@@ -349,7 +349,7 @@ fn create_temporary_file(path: &Path) -> Result<(File, PathBuf), String> {
     Err("Could not allocate a temporary audio priorities file".to_owned())
 }
 
-pub fn priority_uid(uid: &str) -> String {
+pub(crate) fn priority_uid(uid: &str) -> String {
     device_switcher_types::address_from_audio_uid(uid)
         .map_or_else(|| uid.to_owned(), |address| format!("Bluetooth:{address}"))
 }

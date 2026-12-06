@@ -1,14 +1,10 @@
+use device_switcher_core::{displays, effects, frame, messages, picker};
 mod activity_monitor;
 mod activity_view;
 mod audio;
 mod audio_worker;
 mod display_worker;
-mod displays;
-mod effects;
-mod fake;
 mod ffi;
-mod frame;
-mod messages;
 mod platform;
 mod ui;
 use messages::Msg;
@@ -17,7 +13,6 @@ mod icons;
 mod instance;
 mod launch;
 mod media_keys;
-mod picker;
 mod tray_anchor;
 mod tray_icon;
 mod view;
@@ -32,7 +27,7 @@ use std::{
 };
 
 use device_switcher_core::{TITLE, activity::Popup, bluetooth, device_kind, priorities};
-use picker::Root;
+use picker::{Model, Root};
 use rune::{
     AnyWindowSpec, App, AppSpec, MacWindowOptions, RunOptions, Tray, TrayEvent, TrayItem, TraySpec,
     WindowOptions, WindowSpec,
@@ -197,10 +192,9 @@ fn main() {
         let services = services.clone();
         move || {
             let (file, priorities) = priorities::PriorityFile::load(priorities::priorities_path());
-            configure(Root::live(
-                priorities,
-                Box::new(platform::MacPlatform::new(handle, services, alerts, file)),
-            ))
+            let mut platform = platform::MacPlatform::new(handle, services, alerts, file);
+            let model = Model::live(priorities, &mut platform);
+            configure(Root::new(model, Box::new(platform)))
         }
     });
     let resources = Rc::new(RefCell::new(None));

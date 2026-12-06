@@ -702,7 +702,6 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "rune",
- "serde_json",
  "tempfile",
 ]
 
@@ -720,6 +719,7 @@ dependencies = [
  "device-switcher-types",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

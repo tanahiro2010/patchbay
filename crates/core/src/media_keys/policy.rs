@@ -156,7 +156,7 @@ pub fn decide(
     held.map_or(Verdict::Pass, Verdict::Act)
 }
 
-pub fn next_level(level: f32, up: bool, step: Step) -> f32 {
+pub(crate) fn next_level(level: f32, up: bool, step: Step) -> f32 {
     let next = match (step, up) {
         (Step::Coarse, true) => ((level * 16.0 + 0.25).floor() + 1.0) / 16.0,
         (Step::Coarse, false) => ((level * 16.0 - 0.25).ceil() - 1.0) / 16.0,

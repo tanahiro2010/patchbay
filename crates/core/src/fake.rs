@@ -6,7 +6,7 @@ use crate::effects::{
 };
 use crate::frame::{Key, KeyInput, Mods};
 use crate::picker::Model;
-use device_switcher_core::{
+use crate::{
     bluetooth::Action,
     bluetooth::Request,
     media_keys::{
@@ -20,7 +20,7 @@ const FIXTURE_DDC_OUTPUT: &str = "Studio Display";
 const FIXTURE_DISPLAYS: [(u32, &str); 2] = [(1001, "studio"), (1002, "desk")];
 
 pub type FixtureWindow = Box<dyn FnMut(Window) -> Option<f32>>;
-pub struct FakePlatform {
+pub(crate) struct FakePlatform {
     file: PriorityFile,
     window: Option<FixtureWindow>,
     controls: [Controls; 2],
@@ -34,7 +34,7 @@ pub struct FakePlatform {
     connections: Vec<(String, Request, f64)>,
 }
 impl FakePlatform {
-    pub fn new(file: PriorityFile, window: Option<FixtureWindow>) -> Self {
+    pub(crate) fn new(file: PriorityFile, window: Option<FixtureWindow>) -> Self {
         Self {
             file,
             window,

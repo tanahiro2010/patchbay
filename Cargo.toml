@@ -39,7 +39,6 @@ objc2-app-kit.workspace = true
 objc2-core-graphics.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 tempfile = "3"
 
 [patch.crates-io]

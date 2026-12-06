@@ -1,18 +1,18 @@
+use crate::activity::{MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
+use crate::bluetooth::{Action, Connections, Status};
 use crate::displays::{self, DisplayPanel};
 use crate::effects::{
     AudioEffect, Effect, MediaKeys, Platform, SystemEffect, VolumeGesture, Window,
 };
 use crate::fake::FakePlatform;
 use crate::frame::{Frame, Key, KeyInput, Mods, Motion, Step, UiEffect};
+use crate::media_keys::policy::Phase;
+use crate::media_keys::{self, KeyAccess, Outcome};
 use crate::messages::{DisplayMsg, Msg, Report, Setting};
-use device_switcher_core::activity::{MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
-use device_switcher_core::bluetooth::{Action, Connections, Status};
-use device_switcher_core::media_keys::policy::Phase;
-use device_switcher_core::media_keys::{self, KeyAccess, Outcome};
-use device_switcher_core::priorities::{MenuBarIcon, Priorities, PriorityFile, priority_uid};
+use crate::priorities::{MenuBarIcon, Priorities, PriorityFile, priority_uid};
 #[cfg(test)]
-use device_switcher_core::tray::TrayGlyph;
-use device_switcher_core::tray::{tray_glyph, tray_label};
+use crate::tray::TrayGlyph;
+use crate::tray::{tray_glyph, tray_label};
 use device_switcher_types::{self as types, Control, Device, Direction};
 
 pub const WIDTH: f32 = 360.0;
@@ -49,7 +49,7 @@ pub struct Model {
     controls: [types::Controls; 2],
     shown: bool,
     pub max_height: Option<f32>,
-    pub lid_closed: bool,
+    lid_closed: bool,
     pub displays: DisplayPanel,
     paired: Vec<types::BluetoothDevice>,
     bluetooth: Connections,
@@ -63,7 +63,7 @@ pub struct Model {
 }
 
 impl Model {
-    pub fn empty() -> Self {
+    fn empty() -> Self {
         Self {
             version: String::new(),
             double_click_interval: 0.5,
@@ -90,6 +90,17 @@ impl Model {
             pending_selection: None,
             preview_accent: None,
         }
+    }
+
+    pub fn live(priorities: Priorities, platform: &mut dyn Platform) -> Self {
+        let mut model = Self {
+            priorities,
+            displays: DisplayPanel::live(),
+            ..Self::empty()
+        };
+        model.refresh(platform);
+        model.publish_alerts(platform);
+        model
     }
 
     fn preview() -> Self {
@@ -167,14 +178,14 @@ impl Model {
         }
     }
 
-    pub fn lid_blocks(&self, device: &Device) -> bool {
+    fn lid_blocks(&self, device: &Device) -> bool {
         self.priorities.skip_closed_lid_mic
             && self.lid_closed
             && device.built_in
             && device.direction == Direction::Input
     }
 
-    pub fn can_select(&self, device: &Device) -> bool {
+    fn can_select(&self, device: &Device) -> bool {
         device.available && device.can_be_default && !self.lid_blocks(device)
     }
 
@@ -228,20 +239,6 @@ impl Root {
 
     pub fn model(&self) -> &Model {
         &self.model
-    }
-
-    pub fn live(priorities: Priorities, platform: Box<dyn Platform>) -> Self {
-        let mut picker = Self::new(
-            Model {
-                priorities,
-                displays: DisplayPanel::live(),
-                ..Model::empty()
-            },
-            platform,
-        );
-        picker.model.refresh(picker.platform.as_mut());
-        picker.model.publish_alerts(picker.platform.as_mut());
-        picker
     }
 
     #[cfg(test)]
@@ -1760,7 +1757,7 @@ mod tests {
 
     #[test]
     fn tray_follows_the_active_output_and_saved_mode() {
-        use device_switcher_core::device_kind::DeviceKind;
+        use crate::device_kind::DeviceKind;
         let mut picker = Root::preview();
         let glyph = |p: &Root| {
             tray_glyph(

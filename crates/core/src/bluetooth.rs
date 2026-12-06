@@ -28,7 +28,7 @@ impl Request {
     }
 }
 
-pub enum Status<'a> {
+pub(crate) enum Status<'a> {
     Idle,
     Pending(Action),
     Failed(Action, &'a str),
@@ -40,13 +40,13 @@ struct Operation {
 }
 
 #[derive(Default)]
-pub struct Connections {
+pub(crate) struct Connections {
     next_id: u64,
     operations: HashMap<String, Operation>,
 }
 
 impl Connections {
-    pub fn start(&mut self, address: String, action: Action) -> Option<Request> {
+    pub(crate) fn start(&mut self, address: String, action: Action) -> Option<Request> {
         if self
             .operations
             .get(&address)
@@ -69,7 +69,7 @@ impl Connections {
         Some(request)
     }
 
-    pub fn fail(&mut self, address: &str, request: Request, error: String) -> bool {
+    pub(crate) fn fail(&mut self, address: &str, request: Request, error: String) -> bool {
         let Some(operation) = self
             .operations
             .get_mut(address)
@@ -81,7 +81,7 @@ impl Connections {
         true
     }
 
-    pub fn observe(&mut self, devices: &[Device]) -> bool {
+    pub(crate) fn observe(&mut self, devices: &[Device]) -> bool {
         let previous_count = self.operations.len();
         self.operations.retain(|address, operation| {
             let attached = |direction: Option<Direction>| {
@@ -99,7 +99,7 @@ impl Connections {
         self.operations.len() != previous_count
     }
 
-    pub fn status(&self, device: &Device) -> Status<'_> {
+    pub(crate) fn status(&self, device: &Device) -> Status<'_> {
         let Some(operation) =
             address_from_audio_uid(&device.uid).and_then(|address| self.operations.get(&address))
         else {
@@ -119,7 +119,7 @@ impl Connections {
         }
     }
 
-    pub fn clear_failures(&mut self) {
+    pub(crate) fn clear_failures(&mut self) {
         self.operations
             .retain(|_, operation| operation.error.is_none());
     }

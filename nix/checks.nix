@@ -80,7 +80,7 @@
           buildPhaseCargoCommand = "nu --no-config-file ${../scripts/layer-boundaries.nu}";
         };
         core-portable = workspaceCheck "core-portable" {
-          buildPhaseCargoCommand = "cargo check --offline --locked -p device-switcher-core -p device-switcher-types --target x86_64-unknown-linux-gnu";
+          buildPhaseCargoCommand = "cargo check --offline --locked --tests -p device-switcher-core -p device-switcher-types --target x86_64-unknown-linux-gnu";
         };
         tests = withStableLayers craneLib.cargoTest {
           doCheck = true;

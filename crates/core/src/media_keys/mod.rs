@@ -4,7 +4,7 @@ use policy::{Action, Step, next_level};
 use std::collections::HashMap;
 
 pub const TAP_ERROR: &str = "Couldn't watch the hardware keys";
-pub const INITIAL_VOLUME: f32 = 0.0;
+pub(crate) const INITIAL_VOLUME: f32 = 0.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum KeyAccess {

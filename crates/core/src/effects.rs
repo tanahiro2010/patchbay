@@ -1,8 +1,8 @@
-use device_switcher_core::bluetooth::Request;
-use device_switcher_core::{priorities::Priorities, tray::TrayGlyph};
+use crate::bluetooth::Request;
+use crate::{priorities::Priorities, tray::TrayGlyph};
 use device_switcher_types::{BluetoothDevice, ClickPoint, Device, Direction};
 
-pub enum Effect {
+pub(crate) enum Effect {
     System(SystemEffect<'static>),
     Audio(AudioEffect),
     Display(crate::displays::DisplayEffect),
@@ -31,8 +31,8 @@ pub enum Window {
 
 #[derive(Default)]
 pub struct Receipt {
-    pub access: Option<device_switcher_core::media_keys::KeyAccess>,
-    pub wake: Option<f64>,
+    pub access: Option<crate::media_keys::KeyAccess>,
+    pub(crate) wake: Option<f64>,
     pub height: Option<f32>,
     pub close_after_selection: bool,
 }
@@ -124,8 +124,8 @@ pub trait Platform: Probe {
         &mut self,
         effect: crate::displays::DisplayEffect,
     ) -> Result<(), crate::displays::Write>;
-    fn preferences(&self) -> &device_switcher_core::priorities::PriorityFile;
-    fn poll_access(&mut self, _now: f64) -> Option<device_switcher_core::media_keys::KeyAccess> {
+    fn preferences(&self) -> &crate::priorities::PriorityFile;
+    fn poll_access(&mut self, _now: f64) -> Option<crate::media_keys::KeyAccess> {
         None
     }
     fn poll_devices(&mut self, _now: f64, _current: &[Device]) -> Option<Vec<Device>> {
@@ -134,7 +134,7 @@ pub trait Platform: Probe {
     fn scripted_key(
         &mut self,
         _event: &crate::frame::KeyInput,
-        _phase: device_switcher_core::media_keys::policy::Phase,
+        _phase: crate::media_keys::policy::Phase,
         _model: &crate::picker::Model,
     ) -> Option<ScriptAction> {
         None
@@ -146,7 +146,7 @@ pub trait Platform: Probe {
 
 pub enum ScriptAction {
     Handled(bool),
-    Outcome(device_switcher_core::media_keys::Outcome),
+    Outcome(crate::media_keys::Outcome),
     Devices(Vec<Device>),
     ToggleLid,
     ToggleCommand,
