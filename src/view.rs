@@ -114,6 +114,7 @@ pub struct Palette {
     press: Color,
     in_use: Color,
     on_in_use: Color,
+    control_on: Color,
     warning: Color,
     frost: Color,
     edge: Color,
@@ -178,6 +179,7 @@ impl Palette {
             press: ink.alpha(if dark { 0.20 } else { 0.12 }),
             in_use,
             on_in_use,
+            control_on: accent,
             warning: hex("#FFA50A", "#B42D00"),
             frost,
             edge: ink.alpha(if dark { 0.10 } else { 0.08 }),
@@ -311,7 +313,7 @@ fn switch(
         .px(2.0)
         .center_y()
         .radius(9.0)
-        .fill(if on { palette.in_use } else { palette.well });
+        .fill(if on { palette.control_on } else { palette.well });
     let track = if on { track.justify_end() } else { track };
     row()
         .key(key)

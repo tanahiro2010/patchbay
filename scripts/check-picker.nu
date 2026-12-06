@@ -205,6 +205,21 @@ def check-redesign [picker: list<string>, dir: path] {
     assert equal (a11y-element $states $AIRPODS).value 'In use, hidden'
     assert (text-is $states Hidden)
 
+    let settings = (render
+        $picker
+        $dir
+        settings
+        --scene
+        settings
+        --theme
+        dark
+        --accent
+        graphite
+    )
+    assert (state-is $settings 'Microphone activity' checked)
+    let on_track = $settings.elements | where path =~ '/mic-popups/switch-track$' | first
+    assert equal $on_track.fill '#888c94ff'
+
     let full = render $picker $dir full --scene full --size 360x900
     assert ((element $full audio-panel).rect.3 <= 720)
     let hidden = render $picker $dir hidden-active --at 0.70 --tree-at 0.24
