@@ -36,6 +36,7 @@ let
   metadata = {
     description = "Keyboard-first macOS device switcher";
     license = lib.licenses.mit;
+    maintainers = [ lib.maintainers.ryoppippi ];
     platforms = [ "aarch64-darwin" ];
   };
   binary = craneLib.buildPackage (
