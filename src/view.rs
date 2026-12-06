@@ -1610,7 +1610,7 @@ fn audio_section(picker: &Picker, palette: &Palette) -> El {
             send(picker, tx, Msg::ToggleAudio);
         },
     ));
-    if let Some(error) = picker.priority_file.load_error() {
+    if let Some(error) = picker.priority_error() {
         section = section.child(
             el().px(8.0)
                 .child(label(error, 11.0, 600.0, palette.warning)),

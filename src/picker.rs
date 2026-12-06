@@ -1,5 +1,7 @@
 use crate::audio_worker::{poll_external_controls, start_external_writer};
+use crate::effects::{Effect, Window};
 use crate::messages::{Msg, Report, ReportSink};
+use crate::platform::Desktop;
 use std::path::PathBuf;
 use std::sync::{
     Arc, Weak,
@@ -16,7 +18,9 @@ use crate::displays::{self, DisplayPanel};
 use crate::media_keys::policy::{Gate, Latch, MediaKey, Phase, Verdict};
 use crate::media_keys::{self, KeyAccess, Outcome, policy};
 use crate::priorities::{MenuBarIcon, Priorities, PriorityFile, priorities_path, priority_uid};
-use crate::tray_icon::{TrayGlyph, tray_glyph, tray_label};
+#[cfg(test)]
+use crate::tray_icon::TrayGlyph;
+use crate::tray_icon::{tray_glyph, tray_label};
 use device_switcher_core::activity::{MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 
 pub const WIDTH: f32 = 360.0;
@@ -73,15 +77,12 @@ fn control_index(direction: Direction) -> usize {
 pub struct Picker {
     pub version: String,
     double_click_interval: f64,
-    handle: Option<AppHandle<Self>>,
+    desktop: Desktop,
     live_audio: bool,
-    tray: Weak<Tray>,
-    tray_shown: Option<(TrayGlyph, String)>,
     devices: Vec<Device>,
     pub selected: usize,
     pub drop_target: Option<(String, bool)>,
     pub priorities: Priorities,
-    pub priority_file: PriorityFile,
     pub problem: Option<String>,
     pub key_access: KeyAccess,
     media_keys: Option<media_keys::Handle>,
@@ -105,7 +106,6 @@ pub struct Picker {
     shortcut_deadline: Option<f64>,
     pending_selection: Option<(String, f64)>,
     pub preview_accent: Option<usize>,
-    alerts: Arc<AtomicU8>,
 }
 
 impl Picker {
@@ -115,11 +115,11 @@ impl Picker {
                 let handle = handle.clone();
                 move |session| crate::display_worker::start(handle.clone(), session)
             }),
-            handle: Some(handle),
             live_audio: true,
-            alerts,
             ..Self::with_priorities(priorities_path())
         };
+        picker.desktop.handle = Some(handle);
+        picker.desktop.alerts = alerts;
         picker.refresh();
         picker.publish_alerts();
         picker
@@ -129,7 +129,7 @@ impl Picker {
         let (priority_file, priorities) = PriorityFile::load(path);
         Self {
             priorities,
-            priority_file,
+            desktop: Desktop::new(priority_file),
             ..Self::empty()
         }
     }
@@ -138,15 +138,12 @@ impl Picker {
         Self {
             version: String::new(),
             double_click_interval: 0.5,
-            handle: None,
+            desktop: Desktop::new(PriorityFile::InMemory),
             live_audio: false,
-            tray: Weak::new(),
-            tray_shown: None,
             devices: Vec::new(),
             selected: 0,
             drop_target: None,
             priorities: Priorities::default(),
-            priority_file: PriorityFile::InMemory,
             problem: None,
             key_access: KeyAccess::Off,
             media_keys: None,
@@ -170,7 +167,6 @@ impl Picker {
             shortcut_deadline: None,
             pending_selection: None,
             preview_accent: None,
-            alerts: Arc::default(),
         }
     }
 
@@ -213,10 +209,8 @@ impl Picker {
     }
 
     pub fn fixture(handle: AppHandle<Self>) -> Self {
-        let mut picker = Self {
-            handle: Some(handle),
-            ..Self::preview()
-        };
+        let mut picker = Self::preview();
+        picker.desktop.handle = Some(handle);
         picker.priorities.skip_closed_lid_mic = true;
         picker.add_fixture_bluetooth(FIXTURE_SONY, "Sony Headphones");
         picker.priorities.sort(&mut picker.devices);
@@ -410,7 +404,7 @@ impl Picker {
         let status_changed = self.bluetooth.observe(&devices);
         let mut priorities = self.priorities.clone();
         if priorities.remember_bluetooth(&devices) {
-            if self.priority_file.allows_automatic_save() {
+            if self.desktop.file.allows_automatic_save() {
                 self.save(priorities);
             } else {
                 self.priorities = priorities;
@@ -693,19 +687,12 @@ impl Picker {
         if self.priorities.displays_open {
             self.displays.start();
         }
-        if let Some(handle) = &self.handle {
-            self.max_height =
-                crate::tray_anchor::place(handle, self.tray.upgrade().as_deref(), WIDTH, click);
-            handle.open();
-        }
+        self.window(Window::Open(click));
     }
 
     pub fn screens_reconfigured(&mut self) {
-        if self.shown
-            && let Some(handle) = &self.handle
-        {
-            self.max_height =
-                crate::tray_anchor::place(handle, self.tray.upgrade().as_deref(), WIDTH, None);
+        if self.shown {
+            self.window(Window::Reposition);
         }
     }
 
@@ -734,9 +721,19 @@ impl Picker {
         self.pending_selection = None;
         self.bluetooth.clear_failures();
         self.drop_target = None;
-        if let Some(handle) = &self.handle {
-            handle.hide();
+        self.window(Window::Hide);
+    }
+
+    fn window(&mut self, window: Window) {
+        match self.desktop.perform(Effect::Window(window)) {
+            Ok(receipt) if !matches!(window, Window::Hide) => self.max_height = receipt.height,
+            Err(error) => self.problem = Some(error),
+            _ => {}
         }
+    }
+
+    pub fn priority_error(&self) -> Option<&str> {
+        self.desktop.file.load_error()
     }
 
     fn focus_audio(&self, tx: &mut Step<'_>, visible: bool) {
@@ -765,8 +762,10 @@ impl Picker {
     }
 
     fn save_section_preferences(&mut self) {
-        if self.priority_file.allows_automatic_save()
-            && let Err(error) = self.priority_file.save(&self.priorities)
+        if self.desktop.file.allows_automatic_save()
+            && let Err(error) = self
+                .desktop
+                .perform(Effect::SavePriorities(&self.priorities))
         {
             self.problem = Some(error);
         }
@@ -1131,29 +1130,22 @@ impl Picker {
     }
 
     pub fn connect_tray(&mut self, tray: Weak<Tray>) {
-        self.tray = tray;
-        self.tray_shown = None;
+        self.desktop.connect_tray(tray);
         self.sync_tray();
     }
 
-    fn sync_tray(&mut self) {
-        let Some(tray) = self.tray.upgrade() else {
-            return;
-        };
+    fn tray_effect(&self) -> Effect<'static> {
         let output = self.controlled_device(Direction::Output);
-        let glyph = tray_glyph(self.priorities.menu_bar_icon, output);
-        let label = tray_label(output);
-        let shown = self.tray_shown.as_ref();
-        if shown.is_none_or(|(previous, _)| *previous != glyph)
-            && let Err(error) = tray.set_icon(crate::tray_icon::render(glyph))
-        {
-            self.problem = Some(format!("Could not update the menu bar icon: {error}"));
-            return;
+        Effect::SetTray(
+            tray_glyph(self.priorities.menu_bar_icon, output),
+            tray_label(output),
+        )
+    }
+
+    fn sync_tray(&mut self) {
+        if let Err(error) = self.desktop.perform(self.tray_effect()) {
+            self.problem = Some(error);
         }
-        if shown.is_none_or(|(_, previous)| *previous != label) {
-            tray.set_tooltip(&label);
-        }
-        self.tray_shown = Some((glyph, label));
     }
 
     pub fn toggle_input_alert(&mut self) {
@@ -1176,7 +1168,7 @@ impl Picker {
         }
     }
 
-    fn publish_alerts(&self) {
+    fn alert_effect(&self) -> Effect<'static> {
         let bits = [
             (self.priorities.notify_input, MIC_ALERT),
             (self.priorities.notify_output, OUTPUT_ALERT),
@@ -1185,7 +1177,13 @@ impl Picker {
         .into_iter()
         .filter_map(|(enabled, bit)| enabled.then_some(bit))
         .fold(0, |bits, bit| bits | bit);
-        self.alerts.store(bits, Ordering::Relaxed);
+        Effect::SetAlerts(bits)
+    }
+
+    fn publish_alerts(&mut self) {
+        if let Err(error) = self.desktop.perform(self.alert_effect()) {
+            self.problem = Some(error);
+        }
     }
 
     fn save(&mut self, priorities: Priorities) -> bool {
@@ -1198,7 +1196,7 @@ impl Picker {
     }
 
     fn save_priorities(&mut self, priorities: Priorities) -> Result<(), String> {
-        self.priority_file.save(&priorities)?;
+        self.desktop.perform(Effect::SavePriorities(&priorities))?;
         self.priorities = priorities;
         self.publish_alerts();
         Ok(())
@@ -1368,13 +1366,17 @@ impl Picker {
             return;
         };
         if !self.live_audio {
-            let delay = if self.handle.is_some() { 1.5 } else { 0.45 };
+            let delay = if self.desktop.handle.is_some() {
+                1.5
+            } else {
+                0.45
+            };
             let deadline = tx.frame.now + delay;
             self.fixture_connections.push((address, request, deadline));
             tx.ui.push(UiEffect::WakeAt(deadline));
             return;
         }
-        let Some(handle) = self.handle.clone() else {
+        let Some(handle) = self.desktop.handle.clone() else {
             return;
         };
         crate::audio_worker::bluetooth(handle, address, request);
@@ -1478,7 +1480,7 @@ impl Picker {
                 if self.shown
                     && slot.watcher.is_none()
                     && (native.volume.is_available() || native.muted.is_available())
-                    && let Some(handle) = self.handle.clone()
+                    && let Some(handle) = self.desktop.handle.clone()
                 {
                     slot.watcher = audio::watch_controls(device, native, move || {
                         handle.report(Report::ControlsChanged);
@@ -1489,7 +1491,7 @@ impl Picker {
                     && direction == Direction::Output
                     && (!native.volume.is_available() || !native.muted.is_available())
                     && !slot.external_attempted
-                    && let Some(handle) = self.handle.clone()
+                    && let Some(handle) = self.desktop.handle.clone()
                 {
                     slot.external_attempted = true;
                     let cancelled = Arc::new(AtomicBool::new(false));
@@ -1552,7 +1554,7 @@ impl Picker {
         let uses_external = direction == Direction::Output
             && !audio::native_controls(&device).volume.is_available();
         if uses_external {
-            let Some(handle) = self.handle.clone() else {
+            let Some(handle) = self.desktop.handle.clone() else {
                 self.controls[control_index(direction)].controls.volume = original;
                 return;
             };
@@ -1600,7 +1602,7 @@ impl Picker {
             if direction == Direction::Output
                 && !audio::native_controls(&device).muted.is_available()
             {
-                let Some(handle) = self.handle.clone() else {
+                let Some(handle) = self.desktop.handle.clone() else {
                     return;
                 };
                 let identity = (device.id, device.uid.clone());
@@ -1869,6 +1871,21 @@ mod tests {
     }
 
     #[test]
+    fn window_and_preference_commands_keep_their_order() {
+        let mut picker = Picker::preview();
+        picker.desktop.performed.clear();
+        picker.open(&mut Step::default());
+        picker.screens_reconfigured();
+        picker.toggle_input_alert();
+        picker.sync_tray();
+        picker.dismiss();
+        assert_eq!(
+            picker.desktop.performed,
+            ["open", "place", "save", "alerts", "tray", "hide"]
+        );
+    }
+
+    #[test]
     fn disclosure_toggles_survive_reopening_and_reloading() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("priorities.json");
@@ -1924,7 +1941,14 @@ mod tests {
         picker.set_menu_bar_icon(MenuBarIcon::Fixed);
         assert_eq!(glyph(&picker), TrayGlyph::Mark);
         picker.sync_tray();
-        assert!(picker.tray_shown.is_none());
+        assert!(matches!(
+            picker.tray_effect(),
+            Effect::SetTray(TrayGlyph::Mark, _)
+        ));
+        assert!(matches!(
+            picker.alert_effect(),
+            Effect::SetAlerts(MIC_ALERT)
+        ));
         assert!(picker.problem.is_none());
     }
 
@@ -2081,13 +2105,13 @@ mod tests {
         picker.update_devices(Picker::preview().devices);
         picker.toggle_displays(&mut Step::default());
         assert!(picker.priorities.displays_open);
-        assert!(picker.priority_file.load_error().is_some());
+        assert!(picker.priority_error().is_some());
         assert_eq!(std::fs::read(&path).unwrap(), original);
         assert_eq!(dir.path().read_dir().unwrap().count(), 2);
 
         picker.toggle_compact_rows();
         assert!(Priorities::load(&path).unwrap().compact_rows);
-        assert!(picker.priority_file.load_error().is_none());
+        assert!(picker.priority_error().is_none());
         assert_eq!(std::fs::read(&old_backup).unwrap(), b"older backup");
         assert_eq!(
             std::fs::read(dir.path().join("priorities.json.bad-2")).unwrap(),
@@ -2114,7 +2138,7 @@ mod tests {
         assert!(path.is_dir());
         assert_eq!(dir.path().read_dir().unwrap().count(), 1);
         assert!(!picker.priorities.compact_rows);
-        assert!(picker.priority_file.load_error().is_some());
+        assert!(picker.priority_error().is_some());
         assert!(picker.problem.is_some());
     }
 
