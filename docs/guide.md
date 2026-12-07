@@ -10,6 +10,7 @@
 - [Activity alerts](#activity-alerts)
 - [AirPods Stereo HFP](#airpods-stereo-hfp)
 - [Upgrading from Device Switcher](#upgrading-from-device-switcher)
+- [Why Patchbay](#why-patchbay)
 - [Credits](#credits)
 
 ## The picker
@@ -109,6 +110,12 @@ Patchbay was previously called Device Switcher. It is a separate app to macOS, s
    Otherwise, move Device Switcher from Applications to the Bin.
 2. Open Patchbay. On first launch, it copies your device priorities and remembered display audio levels from Device Switcher. The originals stay in place, so an older version still finds them. If your priorities cannot be copied, Patchbay shows the error and saves nothing until you change a setting, then tries again at the next launch.
 3. If you use **Hardware keys control the display**, choose **Allow in System Settings** and grant Accessibility access to Patchbay. You can remove Device Switcher from **Privacy & Security → Accessibility**.
+
+## Why Patchbay
+
+Patchbay started from a wish to have device priorities and automatic switching as free, open-source software that anyone can read, build and improve, signed and notarised so it opens like any other Mac app.
+
+It also brings together jobs that used to take several menu bar apps. Audio priorities, Bluetooth connections, display volume, brightness and resolution, and microphone activity alerts all live in one panel, with one set of keyboard shortcuts and one place to change settings.
 
 ## Credits
 
