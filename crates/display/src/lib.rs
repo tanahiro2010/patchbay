@@ -6,6 +6,8 @@ use std::sync::{LazyLock, Mutex};
 
 use patchbay_types::display::{Display, Screen};
 use patchbay_types::modes;
+#[cfg(target_os = "macos")]
+mod helper;
 mod remembered_audio;
 
 use remembered_audio::RememberedAudio;
@@ -510,9 +512,10 @@ fn unavailable() -> String {
 }
 
 fn run(args: &[&str]) -> Result<String, String> {
-    let executable =
-        executable().ok_or_else(|| "The packaged m1ddc helper is unavailable".to_owned())?;
     let _guard = DDC_COMMAND.lock().map_err(|_| unavailable())?;
+    let executable = executable().ok_or_else(|| {
+        "The packaged m1ddc helper is unavailable because verification failed".to_owned()
+    })?;
     let output = Command::new(executable)
         .args(args)
         .stdin(Stdio::null())
@@ -524,19 +527,19 @@ fn run(args: &[&str]) -> Result<String, String> {
     String::from_utf8(output.stdout).map_err(|_| "m1ddc returned invalid output".to_owned())
 }
 
-fn executable() -> Option<PathBuf> {
+fn executable() -> Option<&'static std::path::Path> {
     #[cfg(debug_assertions)]
     if let Some(path) = option_env!("PATCHBAY_M1DDC") {
-        let path = PathBuf::from(path);
+        let path = std::path::Path::new(path);
         if path.is_file() {
             return Some(path);
         }
     }
 
-    let executable = std::env::current_exe().ok()?;
-    let contents = executable.parent()?.parent()?;
-    let helper = contents.join("Helpers/m1ddc");
-    helper.is_file().then_some(helper)
+    #[cfg(target_os = "macos")]
+    return helper::packaged();
+    #[cfg(not(target_os = "macos"))]
+    None
 }
 
 #[cfg(target_os = "macos")]
