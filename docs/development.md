@@ -9,7 +9,7 @@ nix build .#app
 ^open (realpath result)
 ```
 
-To skip building, download the unsigned **Patchbay-macos-arm64** artefact from a successful main-branch [CI run](https://github.com/x-ryoppippi/patchbay/actions/workflows/ci.yml). Like a local build, it needs Accessibility access granted again after each update.
+To skip building, install the signed [nightly prerelease](https://github.com/x-ryoppippi/patchbay/releases/tag/nightly).
 
 Run `direnv allow` once in the repository. direnv then loads the development shell, with the pinned Rust toolchain and the Git hooks, whenever you enter the directory. Without direnv, run `nix develop` instead. The hooks run formatting and Gitleaks and check Conventional Commit titles. The PR title check uses the same validator.
 
@@ -64,9 +64,24 @@ nix build --no-link .#checks.aarch64-darwin.picker
 
 This check builds a separate executable with Rune's offscreen tooling enabled. For iteration from the development shell, run `nu scripts/check-picker.nu` against the debug build. With tooling enabled, `--fixture-audio` writes the picker tree to standard output. Use `--window picker --tree FILE` to save it. The packaged release reports a tooling error for offscreen commands.
 
-Run `just docs-images` to regenerate the 2× light and dark screenshots from the fixture manifest. Pass `target/debug/patchbay` to use an existing debug build. Rune's headless renderer paints a composited frost colour. macOS draws the live Liquid Glass blur, wallpaper refraction and window shadow when the app runs.
+### Documentation images
 
-Native E2E drives the packaged nightly bundle with `agent-desktop` and `--e2e-window`. This mode opens one fixture picker with no menu bar item or hardware watchers and stays open until the driver closes it. Grant Accessibility and Screen Recording access on the test Mac. Close any running Patchbay copy before running the native test. CI uses a separate Blacksmith job and links the screenshots, recording and accessibility logs from the pull request.
+The images in `docs/images` are rendered, never taken by hand. `scripts/docs-images.toml` lists each one; `just docs-images` renders every one in light and dark to `docs/images/<name>-<theme>.png` at 2×, compresses them losslessly with oxipng and deletes the images the list no longer has. `--only <text>` renders just the images whose name contains it. Pass `target/debug/patchbay` to use an existing debug build. Re-run it after a change to anything an image shows, and commit the result. Rune's headless renderer paints a composited frost colour. macOS draws the live Liquid Glass blur, wallpaper refraction and window shadow when the app runs.
+
+A page embeds an image as a `<picture>` whose `prefers-color-scheme: dark` source is the dark image, so GitHub shows the one matching the reader's theme:
+
+```html
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/picker-dark.png">
+    <img src="images/picker-light.png" alt="What the image shows" width="360">
+</picture>
+```
+
+Pixels differ from Mac to Mac (fonts and the GPU), so CI doesn't render the images again. `checks.docs-images` runs the `check` subcommand of `scripts/docs-images.nu` instead: every listed image exists in both themes, `docs/images` holds nothing else, a page or the README embeds each one and every image either embeds exists.
+
+### Native E2E
+
+Native E2E drives the packaged nightly bundle with `agent-desktop` and `--e2e-window`. `run-suite` in `scripts/e2e/driver.nu` prints agent-desktop's version and status, checks the Accessibility and Screen Recording grants, starts the bundle's executable directly and keeps its output in `target/e2e/patchbay.log`, then stops it when the scenarios finish. This mode opens one fixture picker with no menu bar item or hardware watchers. Grant Accessibility and Screen Recording access on the test Mac. Close any running Patchbay copy before running the native test.
 
 ```nu
 nix shell --inputs-from . llm-agents#agent-desktop nixpkgs#ffmpeg nixpkgs#coreutils --command just e2e result --record
@@ -74,11 +89,28 @@ nix shell --inputs-from . llm-agents#agent-desktop nixpkgs#ffmpeg nixpkgs#coreut
 
 Add native scenarios in `scripts/e2e` and call them from `scripts/e2e.nu`. Match accessible properties for assertions and use a clickable reference only when sending an action.
 
+`--record` captures the first 75 seconds of the real interaction with the runner's existing Screen Recording grant; it does not request or change permissions. It waits for the FFmpeg AVFoundation capture to encode its first frame before driving the picker, captures the screen without audio, and checks that the H.264 MP4 has at least 600 frames, lasts at least 40 seconds and covers the whole scenario before attaching it as `picker-flow.mp4`. `recording/metadata.json` keeps what ffprobe reported. A process deadline bounds capture failures; logs and rejected footage remain in the full artefact, including after a scenario failure. Local runs record only when explicitly given `--record`; use a disposable machine.
+
 The audio fixture uses F8 to deliver a simulated external default-route change and F9 to toggle the lid state. F10 toggles a simulated Command press, because agent-desktop sends only F1 to F12 and F11 is reserved for Show Desktop. The headless shortcut fixture checks the reveal delay and release with both Rune modifier events and the simulated keys.
 
 F3 and F4 simulate brightness down and up. F5 and F6 simulate volume down and up. F7 simulates mute. The **Allow in System Settings** button simulates the Accessibility grant in the fixture picker.
 
 Fixture resolution changes go through the picker UI, so they need no function key. Offscreen checks, native E2E and documentation screenshots use the same fixture modes.
+
+### Native E2E evidence
+
+CI collects screenshots and any MP4, MOV or WebM recordings in `e2e-media`, with logs and detailed replies in `e2e`. The E2E comment workflow (`e2e-comment.yml`) uses the same body for pull request comments and commit comments: images render inline and recordings use GitHub's video player.
+
+Automatic attachment uploads need the optional repository secret `E2E_ASSET_TOKEN`, containing an accepted GitHub OAuth or personal access token with write access to the repository. The ordinary `GITHUB_TOKEN` can post the comment but cannot upload user attachments. Without it, or if the upload fails, the comment keeps the media download and logs. Inline uploads are limited to runs whose source repository is this repository; fork pull requests keep the download link rather than publishing contributor-controlled files under the upload account.
+
+The privileged reporting job checks out only the default branch and never runs pull request code. Its uploader, `scripts/e2e-assets.nu`, accepts top-level regular media files with safe names and matching signatures, up to 50 files, 10 MB per image or 100 MB per video. Uploaded URLs must belong to GitHub's attachment service. Optional setup, download and upload operations have bounded timeouts so they leave time to post the result and fallback links. The raw upload protocol follows GitHub CLI 2.104.0 and is not a documented REST contract, so compatibility failures use the same fallback.
+
+For local inspection, the uploader defaults to a JSON manifest without network access. Explicit upload reads `GH_TOKEN` from the caller's environment:
+
+```sh
+./scripts/e2e-assets.nu x-ryoppippi/patchbay target/e2e
+./scripts/e2e-assets.nu x-ryoppippi/patchbay target/e2e --upload
+```
 
 ### Display hardware checks
 
@@ -92,6 +124,53 @@ Run these checks with the owner present and restore their starting resolution af
 - Check the list with a BetterDisplay virtual display present.
 
 Run `just social-preview` to render `packaging/social-preview.svg` with the dark overview screenshot to `packaging/social-preview.png`, then upload it under the repository’s **Settings → General → Social preview**.
+
+## App size
+
+CI's `build` job measures the `nix build .#app` bundle it already builds, the release profile (fat LTO, one codegen unit, stripped) that `scripts/package-app.nu` signs and ships, so no second build is made. `scripts/size.nu measure` records the bytes of `Contents/MacOS/patchbay`, of the whole `Patchbay.app`, of a zip made the way the release's ZIP is (`ditto -c -k --sequesterRsrc --keepParent` on a copy named `Patchbay.app`), of the `m1ddc` helper, and of the Resources: `Third-Party-Notices.txt`, the icons and everything else. CI uploads the figures from every build, on `main` and on pull requests, as the `size` artefact.
+
+On a pull request, `scripts/size.nu report` compares them with those of the CI run on the `main` commit the pull request's merge commit sits on, its merge base with `main`, or, when that run measured nothing (it was cancelled, or hasn't finished), with the latest `main` run that did, and says which (`scripts/main-build.nu`). The comparison goes to the job's summary, and the Size comment workflow (`size-comment.yml`) keeps one comment on the pull request up to date with it. Growth over 1% or 100 KiB is marked, but size is informational: nothing fails on it. The comment workflow runs on `workflow_run`, so it has a token that can comment even on a pull request from a fork; it runs only the default branch's code, and `report` reads the pull request's figures as data, refusing any that aren't whole byte counts under the names it knows. `main`'s figures are only recorded.
+
+```sh
+nix build .#app
+./scripts/size.nu measure result --out target/size.json
+./scripts/size.nu report target/size.json                              # the sizes alone
+./scripts/size.nu report target/size.json --repo x-ryoppippi/patchbay  # against main's (needs gh)
+```
+
+## Verifying before a pull request
+
+Before opening a pull request that could change the app, run the change on a [Testbox](#remote-development-with-testbox) and put a video of it working in the pull request body. Prose-only changes are exempt. Passing unit tests, clippy or CI does not replace this. The [verify-on-testbox skill](../.agents/skills/verify-on-testbox/SKILL.md) has the steps.
+
+E2E is the evidence that counts. Extend it first, and add a unit test only for what E2E can't reach or pin down, never to repeat what it already shows.
+
+## Remote development with Testbox
+
+The development shell includes Blacksmith CLI 0.7.54. The manually dispatched `testbox-dev.yml` workflow compiles native test dependencies (`just warm-tests`) on a disposable Apple silicon runner, then keeps it available for commands. It uses the same macOS runner and Nix setup as CI. CI jobs that do any real work run on the largest Blacksmith instance for their OS.
+
+After this workflow is available on the repository's default branch, start a box from the root of the worktree you want to test:
+
+```sh
+blacksmith auth status
+blacksmith --org x-ryoppippi testbox warmup .github/workflows/testbox-dev.yml \
+  --ref <pushed-branch> --job dev --idle-timeout 15
+tmux='~/.nix-profile/bin/tmux -S /tmp/testbox.sock run-shell -c $PWD'
+blacksmith --org x-ryoppippi testbox run --id <id> \
+  "$tmux 'nix develop --command cargo clippy --workspace --all-targets -- -D warnings'"
+blacksmith --org x-ryoppippi testbox run --id <id> \
+  "$tmux 'nix develop --command cargo test --workspace'"
+blacksmith --org x-ryoppippi testbox stop --id <id>
+```
+
+Commands arrive over SSH without Nix on `PATH` or the screen recording grant the runner image gives the job. `run-shell` runs them in a tmux server the job started, with the job's environment and grants, and returns their exit status.
+
+The CLI finds the repository from `origin`, which must name `x-ryoppippi/patchbay`. Each agent or worktree gets its own box and ID. Run commands from the worktree root: the CLI mirrors that directory with `rsync --delete`, including tracked and untracked files that Git does not ignore. Ignored build directories stay on the runner. Check which files will be exported before the first run; a Git-ignored file is not evidence that every other local file is safe to send.
+
+Use Cargo directly for iteration. Synced new files are present on disk but are not added to the remote Git index, so a Git flake build can omit them. Cargo reads them directly and reuses the box's ignored `target/` between runs. Push new Nix inputs before warming a ref that needs them.
+
+The box holds its own configuration and build outputs. Run `nix run --inputs-from . nixpkgs#just -- e2e result --record` through `run-shell`. The workflow installs agent-desktop and ffmpeg, and the recipe checks the grants first and stops if one is missing.
+
+Stop a box when finished; the idle timeout is a fallback and the workflow has a four-hour limit.
 
 ## Packaging and licences
 

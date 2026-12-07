@@ -16,7 +16,10 @@ To read why Patchbay exists and which projects it builds on, see [Inspiration](i
 
 Click the menu bar icon to open the picker beneath it. The **Audio** section groups microphones with input gain, and speakers and headphones with output volume. Collapse **Audio** when you only need display controls. **Audio** and **Displays** stay open or closed the way you last left them.
 
-![Patchbay with input gain under the input list and output volume under the output list](images/picker-dark.png)
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/picker-dark.png">
+    <img src="images/picker-light.png" alt="Patchbay with input gain under the input list and output volume under the output list" width="360">
+</picture>
 
 Click a row to select it, or drag it up or down to change its priority within its list. A filled device icon and semibold name mark the route in use. Hold ⌘ to reveal shortcut hints in place, or open **Settings → Keyboard Shortcuts** for the reference list.
 
@@ -59,7 +62,10 @@ Expand **Displays** to adjust the active MacBook screen and compatible external 
 
 Pick each display’s scaled (“looks like”) resolution. macOS saves the choice as it does in System Settings. See [Displays](displays.md) for how brightness, monitor volume and resolution work, and what to try when a control is missing.
 
-![Displays expanded with brightness sliders and resolution pickers](images/displays-dark.png)
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/displays-dark.png">
+    <img src="images/displays-light.png" alt="Displays expanded with brightness sliders and resolution pickers" width="360">
+</picture>
 
 ## Settings
 
@@ -85,13 +91,19 @@ The **Activity alerts** switches turn the [microphone and audio output alerts](#
 
 On a nightly build, **Settings** shows **Nightly** and the commit it was built from. To quit Patchbay, right-click the menu bar icon and choose **Quit Patchbay**.
 
-![Settings expanded with microphone and speaker switches beside each device name, above the keyboard shortcut reference](images/settings-dark.png)
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/settings-dark.png">
+    <img src="images/settings-light.png" alt="Settings expanded with microphone and speaker switches beside each device name, above the keyboard shortcut reference" width="360">
+</picture>
 
 ## Activity alerts
 
 **Microphone activity** is on by default. **Audio output activity** is optional. A brief popup appears under the menu bar icon when a device starts being used. Audio alerts use the active process routes reported by CoreAudio. The app reads activity metadata without opening capture streams.
 
-![Microphone activity popup identifying the USB Audio Interface](images/activity-dark.png)
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/activity-dark.png">
+    <img src="images/activity-light.png" alt="Microphone activity popup identifying the USB Audio Interface" width="310">
+</picture>
 
 ## AirPods Stereo HFP
 

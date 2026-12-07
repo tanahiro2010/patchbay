@@ -54,14 +54,24 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-      - name: Verify the app and create the nightly ZIP
-        run: ./scripts/ci-bundle.nu result "$RUNNER_TEMP"
+      - name: Measure the app's size
+        continue-on-error: true
+        run: nix run --inputs-from . nixpkgs#just -- size-measure --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/size/size.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
-          name: Patchbay-macos-arm64
-          path: ${{ runner.temp }}/Patchbay-macos-arm64.zip
+          name: size
+          path: ${{ runner.temp }}/size/size.json
           if-no-files-found: error
-          overwrite: true
+      - name: Compare the app's size with main
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          nix run --inputs-from . nixpkgs#just -- size-report "$RUNNER_TEMP/size/size.json" --repo "$GITHUB_REPOSITORY" --commit "$HEAD"
+          >> "$GITHUB_STEP_SUMMARY"
 
   e2e:
     needs: build

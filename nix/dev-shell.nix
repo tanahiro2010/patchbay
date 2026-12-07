@@ -14,6 +14,8 @@
           pkgs.just
           pkgs.nushell
           pkgs.nufmt
+          pkgs.oxipng
+          config.packages.blacksmith
           config.packages.cargo-hawk
           config.treefmt.build.wrapper
           config.repo-hooks.runner

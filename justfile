@@ -17,7 +17,7 @@ ci-check:
     ./scripts/tests/nightly.nu
     ./scripts/tests/publish-release.nu
     ./scripts/tests/parse.nu
-    nix build --no-link {{ check_prefix }}dependency-cache-keys {{ check_prefix }}layer-boundaries {{ check_prefix }}core-portable
+    nix build --no-link {{ check_prefix }}dependency-cache-keys {{ check_prefix }}layer-boundaries {{ check_prefix }}core-portable {{ check_prefix }}e2e-assets {{ check_prefix }}docs-images
 
 ci-build:
     nix build --no-link {{ check_prefix }}clippy {{ check_prefix }}tests {{ check_prefix }}hawk {{ check_prefix }}picker
@@ -26,6 +26,15 @@ ci-build:
 
 bundle-archive out="target/Patchbay.app.tar.gz": build
     ./scripts/bundle-archive.nu "$@"
+
+size-measure *args:
+    ./scripts/size.nu measure result "$@"
+
+size-report *args:
+    ./scripts/size.nu report "$@"
+
+warm-tests:
+    cargo test --workspace --no-run --locked
 
 e2e app="result" *args:
     ./scripts/e2e.nu run "$@"

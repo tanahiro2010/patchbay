@@ -9,23 +9,125 @@ permissions: {}
 
 jobs:
   comment:
-    if: github.event.workflow_run.event == 'pull_request'
     runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       actions: read
-      contents: read
+      contents: write
       pull-requests: write
+    env:
+      ATTACHMENTS_ENABLED: ${{ secrets.E2E_ASSET_TOKEN != '' && github.event.workflow_run.head_repository.full_name == github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
+
       - uses: ./.github/actions/setup-nix-cache
+        if: env.ATTACHMENTS_ENABLED == 'true'
+        timeout-minutes: 3
+        continue-on-error: true
         with:
           github-token: ${{ github.token }}
           save: 'false'
+
       - name: Report E2E evidence
+        if: always()
+        timeout-minutes: 8
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/e2e-comment.nu
+          ASSET_TOKEN: ${{ github.event.workflow_run.head_repository.full_name == github.repository && secrets.E2E_ASSET_TOKEN || '' }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SOURCE_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: |
+          set -euo pipefail
+          marker='<!-- patchbay-e2e -->'
+
+          artifacts=$(gh api --paginate --slurp "repos/$REPO/actions/runs/$RUN_ID/artifacts")
+          artifact_id() {
+            jq -r --arg name "$1" '
+              [.[].artifacts[] | select(.name == $name and .expired == false)]
+              | sort_by(.created_at, .id) | last | .id // empty
+            ' <<<"$artifacts"
+          }
+          artifact_url() {
+            [[ -z $1 ]] || printf 'https://github.com/%s/actions/runs/%s/artifacts/%s' "$REPO" "$RUN_ID" "$1"
+          }
+          current_pr() {
+            gh api "repos/$REPO/pulls?state=open&head=$HEAD_OWNER:$HEAD_BRANCH" \
+              --jq ".[] | select(.head.sha == \"$SHA\") | .number" | head -n1
+          }
+          media_id=$(artifact_id e2e-media)
+          media=$(artifact_url "$media_id")
+          everything=$(artifact_url "$(artifact_id e2e)")
+          if [[ -z $media && -z $everything ]]; then
+            echo 'E2E uploaded nothing; not commenting.'
+            exit 0
+          fi
+
+          conclusion=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" \
+            --jq '.jobs[] | select(.name == "e2e") | .conclusion')
+          case $conclusion in
+            success) heading='E2E passed' ;;
+            *) heading="E2E ${conclusion:-did not finish}" ;;
+          esac
+
+          if [[ $EVENT == pull_request ]]; then
+            number=$(current_pr)
+            if [[ -z $number ]]; then
+              echo 'The pull request has moved past this commit; not commenting.'
+              exit 0
+            fi
+            list=repos/$REPO/issues/$number/comments
+            edit=repos/$REPO/issues/comments
+          else
+            list=repos/$REPO/commits/$SHA/comments
+            edit=repos/$REPO/comments
+          fi
+
+          manifest=$RUNNER_TEMP/e2e-assets.json
+          inline=false
+          if [[ $SOURCE_REPO == "$REPO" && -n $media && -n $ASSET_TOKEN ]] && command -v nix >/dev/null && [[ -x scripts/e2e-assets.nu ]]; then
+            directory=$RUNNER_TEMP/e2e-media
+            mkdir -p "$directory"
+            archive=$RUNNER_TEMP/e2e-media.zip
+            if timeout --kill-after=5s 60s gh api "repos/$REPO/actions/artifacts/$media_id/zip" >"$archive" &&
+              timeout --kill-after=5s 60s unzip -q "$archive" -d "$directory" &&
+              GH_TOKEN="$ASSET_TOKEN" timeout --kill-after=5s 180s ./scripts/e2e-assets.nu "$REPO" "$directory" --upload >"$manifest"; then
+              if jq -e '.uploaded and (.assets | length > 0)' "$manifest" >/dev/null; then
+                inline=true
+              fi
+            fi
+          fi
+
+          body=$RUNNER_TEMP/body.md
+          {
+            printf '%s\n### %s on %s\n\n' "$marker" "$heading" "${SHA:0:7}"
+            if [[ $inline == true ]]; then
+              jq -r '.assets[] | if .kind == "image" then "\n![E2E \(.name)](\(.url))\n" else "\n\(.url)\n" end' "$manifest"
+            elif [[ -n $media ]]; then
+              printf 'Inline media is unavailable for this run.\n\n[Download media](%s)\n\n' "$media"
+            fi
+            [[ -n $everything ]] && printf -- '- [Log and detailed evidence](%s)\n' "$everything"
+            printf -- '- [Run](%s)\n' "$RUN_URL"
+          } >"$body"
+
+          if [[ $EVENT == pull_request && $(current_pr) != "$number" ]]; then
+            echo 'The pull request changed during media processing; not commenting.'
+            exit 0
+          fi
+
+          existing=$(gh api --paginate "$list" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)
+          if [[ -n $existing ]]; then
+            gh api --method PATCH "$edit/$existing" -F "body=@$body" >/dev/null
+          else
+            gh api --method POST "$list" -F "body=@$body" >/dev/null
+          fi

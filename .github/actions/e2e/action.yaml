@@ -1,5 +1,5 @@
 name: E2E
-description: Drive a built Patchbay.app with agent-desktop and upload evidence
+description: Drive a built Patchbay.app with agent-desktop and upload what it saw
 inputs:
   artifact:
     description: Name of the artifact holding Patchbay.app.tar.gz
@@ -19,13 +19,10 @@ runs:
         name: ${{ inputs.artifact }}
         path: ${{ runner.temp }}/e2e-app
 
-    - name: Unpack the app
-      shell: bash
-      working-directory: ${{ runner.temp }}/e2e-app
-      run: tar -xzf Patchbay.app.tar.gz
+    - shell: bash
+      run: tar -xzf "$RUNNER_TEMP/e2e-app/Patchbay.app.tar.gz" -C "$RUNNER_TEMP/e2e-app"
 
-    - name: Run native scenarios
-      shell: bash
+    - shell: bash
       run: nix run --inputs-from . nixpkgs#just -- e2e "$RUNNER_TEMP/e2e-app/Patchbay.app" --record
 
     - if: always()
@@ -34,7 +31,6 @@ runs:
         name: e2e
         path: target/e2e
         if-no-files-found: warn
-        overwrite: true
 
     - if: always()
       id: media
@@ -44,11 +40,12 @@ runs:
         path: |
           target/e2e/*.png
           target/e2e/*.mp4
+          target/e2e/*.mov
+          target/e2e/*.webm
         if-no-files-found: warn
-        overwrite: true
 
     - if: always() && steps.media.outputs.artifact-url != ''
       shell: bash
       env:
-        MEDIA_URL: ${{ steps.media.outputs.artifact-url }}
-      run: printf '### E2E media\n\n[Download screenshots and recording](%s)\n' "$MEDIA_URL" >> "$GITHUB_STEP_SUMMARY"
+        URL: ${{ steps.media.outputs.artifact-url }}
+      run: printf '### E2E media\n\n[Download e2e-media](%s)\n' "$URL" >>"$GITHUB_STEP_SUMMARY"

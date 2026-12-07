@@ -26,6 +26,7 @@
         patchbay = app.binary;
         patchbay-fixtures = (mkApp { tooling = true; }).binary;
         changelogithub = pkgs.callPackage ./changelogithub { };
+        blacksmith = pkgs.callPackage ./blacksmith.nix { };
         rust-toolchain = rustToolchain;
       };
     };

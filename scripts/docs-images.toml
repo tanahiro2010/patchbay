@@ -9,18 +9,6 @@ size = "360x1100"
 crop = "audio-panel"
 
 [[image]]
-name = "picker-graphite"
-scene = "graphite"
-accent = "graphite"
-crop = "audio-panel"
-
-[[image]]
-name = "states"
-scene = "states"
-accent = "graphite"
-crop = "audio-panel"
-
-[[image]]
 name = "displays"
 scene = "displays"
 crop = "audio-panel"
@@ -29,14 +17,6 @@ crop = "audio-panel"
 name = "settings"
 scene = "settings"
 size = "360x1000"
-crop = "audio-panel"
-
-[[image]]
-name = "shortcuts"
-scene = "graphite"
-script = "shortcuts.json"
-accent = "graphite"
-at = "0.95"
 crop = "audio-panel"
 
 [[image]]

@@ -36,6 +36,13 @@
           }
           // args
         );
+      repoCheck =
+        name: inputs: script:
+        pkgs.runCommand name { nativeBuildInputs = [ pkgs.nushell ] ++ inputs; } ''
+          cd ${./..}
+          nu --no-config-file --commands ${pkgs.lib.escapeShellArg script}
+          touch $out
+        '';
       pickerSources = pkgs.lib.fileset.toSource {
         root = ../scripts;
         fileset = pkgs.lib.fileset.unions [
@@ -58,6 +65,18 @@
               touch "$out"
             '';
         inherit (config.packages.patchbay) licences;
+        e2e-assets =
+          repoCheck "patchbay-e2e-assets" [ pkgs.coreutils pkgs.jq pkgs.bash pkgs.zip pkgs.unzip ]
+            ''
+              nu scripts/tests/e2e-assets.nu
+              nu scripts/tests/e2e-comment.nu
+              nu scripts/tests/e2e-recording.nu
+              nu scripts/tests/size.nu
+            '';
+        docs-images = repoCheck "patchbay-docs-images" [ ] ''
+          nu scripts/tests/docs-images.nu
+          nu scripts/docs-images.nu check
+        '';
         picker =
           pkgs.runCommandCC "patchbay-picker-fixtures"
             {
