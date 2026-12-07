@@ -29,6 +29,8 @@ brew install --cask x-ryoppippi/tap/patchbay@nightly
 
 Requires an Apple silicon Mac running macOS 26 or later. You can also download the signed and notarised DMG or ZIP from the [nightly prerelease](https://github.com/x-ryoppippi/patchbay/releases/tag/nightly) and move the app to Applications, or [build it from source](./docs/development.md).
 
-Everything else is in the [user guide](./docs/guide.md). [Displays](./docs/displays.md) and [AirPods Stereo HFP](./docs/airpods-stereo-hfp.md) have their own pages. The [inspiration](./docs/inspiration.md), [responsiveness design](./docs/performance.md) and [release process](./docs/releasing.md) are documented alongside it.
+Everything else is in the [user guide](./docs/guide.md). [Displays](./docs/displays.md) and [AirPods Stereo HFP](./docs/airpods-stereo-hfp.md) have their own pages. The [responsiveness design](./docs/performance.md) and [release process](./docs/releasing.md) are documented alongside it.
+
+Inspired by [AudioPriorityBar](https://github.com/tobi/AudioPriorityBar), [BetterDisplay](https://github.com/waydabber/BetterDisplay) and [other projects](./docs/inspiration.md).
 
 [MIT licence](./LICENSE).
