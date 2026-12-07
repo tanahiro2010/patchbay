@@ -20,7 +20,26 @@ just ci-build
 
 Hawk uses the matching Rust driver. Blacksmith also runs Hestia cache GC daily with a manual dry-run option.
 
-CI runs recipes with the flake’s pinned `just`, for example `nix run --inputs-from . nixpkgs#just -- ci-check`. The recipes use the default shell and invoke executable Nushell scripts. Each script’s Nix shebang supplies its pinned interpreter. From the repository root, run a script directly with `./scripts/nightly.nu --help`, or use `nu scripts/nightly.nu --help` in the development shell.
+## What CI runs
+
+Every workflow step that builds, tests or formats calls a `just` recipe, so the same command runs locally from the development shell. A workflow passes only what belongs to its runner, such as `$RUNNER_TEMP` paths and the commit; the rest lives in the justfile. Jobs run recipes with the flake’s pinned `just`, `nix run --inputs-from . nixpkgs#just -- <recipe>`. The recipes use the default shell and invoke executable Nushell scripts. Each script’s Nix shebang supplies its pinned interpreter. From the repository root, run a script directly with `./scripts/nightly.nu --help`, or use `nu scripts/nightly.nu --help` in the development shell.
+
+| Workflow and job | Recipes                                                                                                                                                                          |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI `check`       | `just ci-check`: every flake check except the Rust builds                                                                                                                        |
+| CI `build`       | `just ci-build` (clippy, tests, Hawk, the stable and nightly app bundles, the picker fixtures), `just bundle-archive <out>`, `just size-measure`, `just size-report <size.json>` |
+| CI `e2e-tests`   | `just e2e <Patchbay.app> --record`                                                                                                                                               |
+| PR title         | `just pr-title-check <title>`                                                                                                                                                    |
+| Nightly          | `just nightly-check <repo> <head>`                                                                                                                                               |
+| autofix.ci       | `just formatter`, `just fmt`                                                                                                                                                     |
+
+`ci-check`, `ci-build` and `formatter` build for the current system, `nix eval --impure --raw --expr builtins.currentSystem`; `just system=<system> ci-check` picks another. What stays inline in a workflow is GitHub’s own plumbing: the signing keychain, publishing releases and the comment workflows.
+
+## Branch rules
+
+`main`’s ruleset lives in `.github/rulesets/main.json`, the body GitHub’s [rulesets API](https://docs.github.com/en/rest/repos/rules) takes. It requires the CI `check` and `e2e` jobs and the PR title workflow’s `pr-title` job from GitHub Actions, and nobody can bypass it. Pull requests merge through a merge queue: auto-merge, or **Merge when ready**, adds a pull request once all three pass on it, and the queue squash-merges it only after `check` and `e2e` pass again on the pull request merged onto the latest `main`, together with any queued ahead of it. Every pull request reports each of them: `check` and `pr-title` always run, and `e2e` is skipped when only prose changed, which GitHub counts as passing. In the queue, `pr-title` is skipped, since it judges the pull request rather than the merged code, and `e2e` follows the same path filter over the queued changes. To run every job anyway, add the `ci:full` label and push or use **Re-run all jobs** on the CI run (re-running only failed jobs keeps the old `changes` result); the `changes` job reads the label when it runs. A required check that never reports blocks the merge, so gate a job behind a path filter the way `e2e` is, not with `paths-ignore`.
+
+CI jobs that do any real work (build, test, lint, format, record) run on the largest Blacksmith instance for their OS; jobs that only call the GitHub API, with no Nix and no build, use `ubuntu-slim`. Check https://docs.blacksmith.sh when adding a job or when Blacksmith adds larger runners. On macOS that is `blacksmith-12vcpu-macos-26`, not the same-sized macOS 27 runner, because 27 is slower per core.
 
 ## Architecture
 

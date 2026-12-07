@@ -2,9 +2,12 @@ name: tagpr
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   pull_request:
-    types: [labeled, unlabeled]
+    types:
+      - labeled
+      - unlabeled
   workflow_dispatch:
 
 concurrency: tagpr
@@ -13,23 +16,29 @@ permissions: {}
 
 jobs:
   tagpr:
-    if: >-
-      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'tagpr-from-'))
-      || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'tagpr-from-')
+    runs-on: ubuntu-slim
     timeout-minutes: 15
     permissions:
       contents: read
     outputs:
       tag: ${{ steps.tagpr.outputs.tag }}
       pull_request: ${{ steps.tagpr.outputs.pull_request }}
-    env:
-      RELEASE_APP_CONFIGURED: ${{ secrets.RELEASE_APP_CLIENT_ID != '' && secrets.RELEASE_APP_PRIVATE_KEY != '' }}
     steps:
-      - if: env.RELEASE_APP_CONFIGURED != 'true'
-        run: echo '::notice title=Release App not configured::Set RELEASE_APP_CLIENT_ID and RELEASE_APP_PRIVATE_KEY to enable release pull requests.'
+      - name: Check for the release App's secrets
+        id: credentials
+        env:
+          HAS_CLIENT_ID: ${{ secrets.RELEASE_APP_CLIENT_ID != '' }}
+          HAS_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$HAS_CLIENT_ID" = true ] && [ "$HAS_PRIVATE_KEY" = true ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=No release pull request::Add the RELEASE_APP_CLIENT_ID and RELEASE_APP_PRIVATE_KEY repository secrets to run tagpr (docs/releasing.md#release-app)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
       - id: app-token
-        if: env.RELEASE_APP_CONFIGURED == 'true'
+        if: steps.credentials.outputs.ready == 'true'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
@@ -37,14 +46,14 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
           permission-issues: read
-      - if: steps.app-token.outcome == 'success'
+      - if: steps.credentials.outputs.ready == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
       - id: tagpr
-        if: steps.app-token.outcome == 'success'
+        if: steps.credentials.outputs.ready == 'true'
         uses: Songmu/tagpr@047aec4b6c0ce166f52958b5a97f5a3d927fd65b # v1.22.0
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}

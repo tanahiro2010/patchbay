@@ -29,6 +29,7 @@
         inputs.repo-hooks.flakeModules.default
         inputs.treefmt-nix.flakeModule
         ./nix/packages.nix
+        ./nix/pnpm.nix
         ./nix/checks.nix
         ./nix/dev-shell.nix
         ./nix/hawk.nix

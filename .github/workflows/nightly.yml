@@ -11,7 +11,7 @@ permissions: {}
 
 jobs:
   changed:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: blacksmith-32vcpu-ubuntu-2404
     timeout-minutes: 15
     permissions:
       contents: read
@@ -27,7 +27,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-nix-cache
         with:
-          github-token: ${{ github.token }}
           save: 'false'
       - name: Check whether main needs a nightly
         id: published
@@ -35,7 +34,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' }}
           HEAD_SHA: ${{ steps.checkout.outputs.commit }}
-        run: ./scripts/nightly.nu "$GITHUB_REPOSITORY" "$HEAD_SHA" --force="$FORCE"
+        run: nix run --inputs-from . nixpkgs#just -- nightly-check "$GITHUB_REPOSITORY" "$HEAD_SHA" --force="$FORCE"
 
   package:
     needs: changed

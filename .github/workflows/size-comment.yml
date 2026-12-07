@@ -10,7 +10,7 @@ permissions: {}
 jobs:
   comment:
     if: github.event.workflow_run.event == 'pull_request'
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: blacksmith-32vcpu-ubuntu-2404
     timeout-minutes: 15
     permissions:
       actions: read
@@ -24,7 +24,6 @@ jobs:
 
       - uses: ./.github/actions/setup-nix-cache
         with:
-          github-token: ${{ github.token }}
           save: 'false'
 
       - name: Report the app's size

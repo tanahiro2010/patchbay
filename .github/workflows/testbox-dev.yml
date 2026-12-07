@@ -32,7 +32,6 @@ jobs:
 
       - uses: ./.github/actions/setup-nix-cache
         with:
-          github-token: ${{ github.token }}
           save: 'false'
 
       - name: Warm native test dependencies

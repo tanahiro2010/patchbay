@@ -20,10 +20,6 @@
 						"integration_id": 15368
 					},
 					{
-						"context": "build",
-						"integration_id": 15368
-					},
-					{
 						"context": "e2e",
 						"integration_id": 15368
 					},

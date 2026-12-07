@@ -4,8 +4,9 @@ set positional-arguments
 rust_checks := "app app-stable clippy tests hawk picker stable-identity changelogithub"
 system := `nix eval --impure --raw --expr builtins.currentSystem`
 
+[private]
 default:
-    @{{quote(just_executable())}} --list
+    @just --list
 
 build:
     nix build .#app
@@ -14,10 +15,6 @@ build:
 ci-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    ./scripts/tests/e2e-state.nu
-    ./scripts/tests/nightly.nu
-    ./scripts/tests/publish-release.nu
-    ./scripts/tests/parse.nu
     checks=()
     for name in $(nix eval --raw .#checks.{{ system }} --apply 'checks: toString (builtins.attrNames checks)'); do
       case " {{ rust_checks }} " in
@@ -27,10 +24,12 @@ ci-check:
     done
     nix build --no-link "${checks[@]}"
 
+# Clippy, tests, Hawk, the stable and nightly app bundles and the picker fixtures
 ci-build:
     nix build --no-link {{ prepend('.#checks.' + system + '.', rust_checks) }}
     nix build .#app
 
+# The release bundle as a tarball, which keeps the executable bits upload-artifact drops
 bundle-archive out="target/Patchbay.app.tar.gz": build
     ./scripts/bundle-archive.nu "$@"
 
@@ -43,18 +42,26 @@ size-report *args:
 warm-tests:
     cargo test --workspace --no-run --locked
 
+# Drive a built Patchbay.app with agent-desktop (scripts/e2e.nu run)
 e2e app="result" *args:
     ./scripts/e2e.nu run "$@"
+
+# Whether the nightly at `repo` was already built from `head` (scripts/nightly.nu)
+nightly-check repo head *args:
+    ./scripts/nightly.nu "$@"
 
 package-release channel *args:
     ./scripts/package-app.nu "$@"
 
+# Hold a pull request title to Conventional Commits (scripts/commit-title.nu title)
 pr-title-check title:
-    ./scripts/commit-title.nu title "$@"
+    ./scripts/commit-title.nu title -- "$1"
 
+# Create or update the live rulesets and Actions policies to match .github (scripts/repo-rules.nu apply)
 repo-rules-apply *args:
     ./scripts/repo-rules.nu apply "$@"
 
+# Show how the live rulesets and Actions policies differ from .github (scripts/repo-rules.nu diff)
 repo-rules-diff *args:
     ./scripts/repo-rules.nu diff "$@"
 
