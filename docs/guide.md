@@ -44,17 +44,11 @@ The menu bar icon shows the current output, such as earbuds, headphones, a displ
 
 The input and output sliders follow the current macOS defaults and show which devices they control. Volume and mute are available when the device provides writable controls. The output slider reflects changes the Mac’s volume keys make through CoreAudio, and follows compatible DDC outputs when **Hardware keys control the display** is on. Apps with their own device selection can continue to use a different device.
 
-For a monitor with DDC/CI volume and mute, Patchbay can use those controls directly. When the monitor does not report its volume, Patchbay uses the last level it read or set for that display. With no saved level, the slider shows “—” until you set a level. Relative adjustments with the arrow keys or hardware keys start from 0% to avoid a loud first step.
+For a monitor whose speakers macOS cannot adjust, Patchbay controls their volume and mute over DDC/CI. See [Monitor volume and mute](displays.md#monitor-volume-and-mute).
 
 ## Hardware keys
 
-In **Settings**, turn on **Hardware keys control the display**, then choose **Allow in System Settings** and grant Accessibility access to Patchbay.
-
-- F10–F12 control mute and volume for a compatible DDC output that macOS cannot control.
-- F1 and F2 adjust brightness on the compatible external DDC display under the pointer when macOS cannot dim it.
-- Hold Option and Shift together for finer steps.
-
-macOS handles other outputs and displays, as well as presses with Command, Control or Option alone. If another app such as BetterDisplay or MonitorControl also handles the hardware keys, turn off its key handling so only one app responds.
+In **Settings**, turn on **Hardware keys control the display**, then choose **Allow in System Settings** and grant Accessibility access to Patchbay. The brightness, volume and mute keys then also work on monitors that macOS cannot adjust. See [Displays](displays.md#hardware-keys) for which keys Patchbay handles.
 
 ## Bluetooth audio
 
@@ -64,7 +58,7 @@ Paired Bluetooth audio devices appear in the relevant priority lists when macOS 
 
 Expand **Displays** to adjust the active MacBook screen and compatible external monitors individually. Tab to a slider and use the arrow keys, or use ⌘[ and ⌘] for the selected display. On external monitors the app uses DDC/CI directly on compatible connections.
 
-Pick each display’s scaled (“looks like”) resolution. macOS saves the choice as it does in System Settings.
+Pick each display’s scaled (“looks like”) resolution. macOS saves the choice as it does in System Settings. See [Displays](displays.md) for how brightness, monitor volume and resolution work, and what to try when a control is missing.
 
 ![Displays expanded with brightness sliders and resolution pickers](images/displays-dark.png)
 
@@ -91,6 +85,4 @@ Expand **Settings** below the device lists.
 
 ## AirPods Stereo HFP
 
-Set compatible AirPods as your output to see the experimental **Stereo HFP** toggle under that row. Enable the toggle and let playback pause before starting a call. The app lets the call app open the microphone.
-
-The feature is off by default and uses the private Bluetooth audio selector documented by [Airband](https://github.com/kaedendev/airband). Availability depends on the model, firmware and macOS Bluetooth state.
+Set compatible AirPods as your output to see the experimental **Stereo HFP** toggle under that row. It keeps 48 kHz stereo playing while the AirPods microphone is in use, instead of the low-quality audio calls usually get. Enable the toggle and let playback pause before starting a call. See [AirPods Stereo HFP](airpods-stereo-hfp.md) for how it works and its limits.
