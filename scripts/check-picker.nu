@@ -221,6 +221,28 @@ def check-redesign [picker: list<string>, dir: path] {
         graphite
     )
     assert (current $settings settings-menu-bar-icon-output)
+    let login = a11y-element $settings open-at-login
+    assert equal [$login.role $login.name] [switch 'Open at login']
+    assert (state-is $settings 'Open at login' unchecked)
+    assert (not (has-key $settings open-login-items))
+    let approval = (render
+        $picker
+        $dir
+        open-at-login
+        --scene
+        settings
+        --at
+        1.20
+        --tree-at
+        '0.30,0.50'
+    )
+    assert (state-is (frame $dir open-at-login 0) 'Open at login' checked)
+    assert (state-is (frame $dir open-at-login 1) 'Open at login' unchecked)
+    assert (state-is $approval 'Open at login' unchecked)
+    assert (text-is $approval 'Allow Patchbay in Login Items')
+    assert (element $approval open-login-items).focused
+    let login_settings = a11y-element $approval open-login-items
+    assert equal [$login_settings.role $login_settings.name] [button 'Open Login Items settings']
     let opacity = a11y-element $settings panel-opacity
     assert equal [$opacity.role $opacity.name $opacity.value] [slider 'Panel opacity' '66%']
     let frosted = (render

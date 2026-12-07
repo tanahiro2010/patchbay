@@ -2,7 +2,7 @@ use crate::activity::{MIC_ALERT, OUTPUT_ALERT, STEREO_HFP};
 use crate::bluetooth::{Action, Connections, Status};
 use crate::displays::{self, DisplayPanel};
 use crate::effects::{
-    AudioEffect, Effect, MediaKeys, Platform, SystemEffect, VolumeGesture, Window,
+    AudioEffect, Effect, LoginItemStatus, MediaKeys, Platform, SystemEffect, VolumeGesture, Window,
 };
 use crate::fake::FakePlatform;
 use crate::frame::{Frame, Key, KeyInput, Mods, Motion, Step, UiEffect};
@@ -43,6 +43,7 @@ pub struct Model {
     pub priorities: Priorities,
     preview_opacity: Option<PanelOpacity>,
     pub problem: Option<String>,
+    pub login_item_error: Option<String>,
     pub key_access: KeyAccess,
     key_trust_deadline: Option<f64>,
     pub airpods_status: Option<(u32, String)>,
@@ -72,6 +73,7 @@ impl Model {
             priorities: Priorities::default(),
             preview_opacity: None,
             problem: None,
+            login_item_error: None,
             key_access: KeyAccess::Off,
             key_trust_deadline: None,
             airpods_status: None,
@@ -429,6 +431,10 @@ impl Root {
         (handled, step.ui)
     }
 
+    pub fn login_item_status(&self) -> LoginItemStatus {
+        self.platform.login_item_status()
+    }
+
     pub fn priority_error(&self) -> Option<&str> {
         self.platform.preferences().load_error()
     }
@@ -550,6 +556,7 @@ impl Model {
             Msg::Dismiss => self.dismiss(platform),
             Msg::PreviewPanelOpacity(opacity) => self.preview_opacity = opacity,
             Msg::Setting(setting) => match setting {
+                Setting::OpenAtLogin(on) => self.set_open_at_login(platform, on),
                 Setting::Automatic => self.toggle_automatic(platform),
                 Setting::CompactRows => self.toggle_compact_rows(platform),
                 Setting::InputAlert => self.toggle_input_alert(platform),
@@ -611,6 +618,10 @@ impl Model {
             Msg::ToggleVisibility => self.toggle_visibility_options(tx),
             Msg::ToggleDisplays => self.toggle_displays(platform, tx),
             Msg::ToggleAudio => self.toggle_audio(platform, tx),
+            Msg::OpenLoginItemsSettings => {
+                tx.effects
+                    .push(Effect::System(SystemEffect::OpenLoginItemsSettings));
+            }
             Msg::AllowHardwareKeys => self.allow_hardware_keys(platform, tx),
             Msg::SelectAfterClick(key) => self.select_after_click(&key, tx),
             Msg::DoubleClick(key) => self.double_click(platform, &key, tx),
@@ -714,6 +725,7 @@ impl Model {
         click: Option<patchbay_types::ClickPoint>,
     ) {
         self.problem = None;
+        self.login_item_error = None;
         self.shown = true;
         self.audio(platform, AudioEffect::Open);
         if self.priorities.hardware_keys && platform.has_media_keys() {
@@ -960,6 +972,17 @@ impl Model {
         if direction == Direction::Output {
             self.sync_tray(platform);
         }
+    }
+
+    fn set_open_at_login(&mut self, platform: &mut dyn Platform, on: bool) {
+        let effect = match (platform.login_item_status(), on) {
+            (LoginItemStatus::NotRegistered, true) | (LoginItemStatus::Enabled, false) => {
+                Some(SystemEffect::SetOpenAtLogin(on))
+            }
+            (LoginItemStatus::RequiresApproval, true) => Some(SystemEffect::OpenLoginItemsSettings),
+            _ => None,
+        };
+        self.login_item_error = effect.and_then(|effect| platform.perform(effect).err());
     }
 
     fn toggle_settings(&mut self, tx: &mut Step<'_>) {
@@ -1579,8 +1602,15 @@ mod tests {
     struct RecordingPlatform {
         inner: Box<dyn Platform>,
         calls: Calls,
+        login_item_failure: Option<&'static str>,
     }
     fn recording_picker() -> (Root, Calls) {
+        recording_picker_with_login_error(None)
+    }
+
+    fn recording_picker_with_login_error(
+        login_item_failure: Option<&'static str>,
+    ) -> (Root, Calls) {
         let Root {
             model, platform, ..
         } = Root::preview();
@@ -1591,6 +1621,7 @@ mod tests {
                 Box::new(RecordingPlatform {
                     inner: platform,
                     calls: calls.clone(),
+                    login_item_failure,
                 }),
             ),
             calls,
@@ -1598,6 +1629,9 @@ mod tests {
     }
 
     impl Probe for RecordingPlatform {
+        fn login_item_status(&self) -> LoginItemStatus {
+            self.inner.login_item_status()
+        }
         fn native_controls(&self, device: &Device) -> types::Controls {
             self.inner.native_controls(device)
         }
@@ -1617,11 +1651,22 @@ mod tests {
     }
 
     impl Platform for RecordingPlatform {
+        fn scripted_key(
+            &mut self,
+            event: &KeyInput,
+            phase: Phase,
+            model: &Model,
+        ) -> Option<crate::effects::ScriptAction> {
+            self.inner.scripted_key(event, phase, model)
+        }
         fn perform(&mut self, effect: SystemEffect<'_>) -> Result<Receipt, String> {
             self.calls.borrow_mut().push(match &effect {
                 SystemEffect::Window(Window::Open(_)) => "open",
                 SystemEffect::Window(Window::Hide) => "hide",
                 SystemEffect::Window(Window::Reposition) => "place",
+                SystemEffect::SetOpenAtLogin(true) => "register",
+                SystemEffect::SetOpenAtLogin(false) => "unregister",
+                SystemEffect::OpenLoginItemsSettings => "login items settings",
                 SystemEffect::SetAlerts(_) => "alerts",
                 SystemEffect::SetPanelOpacity(_) => "opacity",
                 SystemEffect::SetTray(..) => "tray",
@@ -1630,6 +1675,11 @@ mod tests {
                 SystemEffect::Bluetooth { .. } => "bluetooth",
                 SystemEffect::SelectDefault(_) => "select",
             });
+            if matches!(effect, SystemEffect::SetOpenAtLogin(_))
+                && let Some(error) = self.login_item_failure.take()
+            {
+                return Err(error.into());
+            }
             self.inner.perform(effect)
         }
         fn preferences(&self) -> &PriorityFile {
@@ -1659,6 +1709,62 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn open_at_login_follows_system_status_and_only_writes_on_request() {
+        let (mut picker, calls) = recording_picker();
+        picker.dispatch(Msg::Open(None), Frame::default());
+        picker.dispatch(Msg::ToggleSettings, Frame::default());
+        assert_eq!(picker.login_item_status(), LoginItemStatus::NotRegistered);
+        assert!(!calls.borrow().contains(&"register"));
+        calls.borrow_mut().clear();
+        for on in [true, true, false] {
+            picker.dispatch(Msg::Setting(Setting::OpenAtLogin(on)), Frame::default());
+            assert_eq!(picker.login_item_status() == LoginItemStatus::Enabled, on);
+        }
+        assert_eq!(*calls.borrow(), ["register", "unregister"]);
+    }
+
+    #[test]
+    fn denied_login_item_directs_the_user_to_system_settings() {
+        let (mut picker, calls) = recording_picker();
+        picker.dispatch(Msg::Setting(Setting::OpenAtLogin(true)), Frame::default());
+        picker.dispatch(
+            Msg::Key(KeyInput {
+                key: Key::Function(2),
+                mods: Mods::default(),
+            }),
+            Frame::default(),
+        );
+        assert_eq!(
+            picker.login_item_status(),
+            LoginItemStatus::RequiresApproval
+        );
+        picker.dispatch(Msg::Setting(Setting::OpenAtLogin(true)), Frame::default());
+        picker.dispatch(Msg::OpenLoginItemsSettings, Frame::default());
+        assert_eq!(
+            *calls.borrow(),
+            ["register", "login items settings", "login items settings"]
+        );
+        assert_eq!(
+            picker.login_item_status(),
+            LoginItemStatus::RequiresApproval
+        );
+    }
+
+    #[test]
+    fn failed_login_item_write_preserves_system_status_and_surfaces_the_error() {
+        let (mut picker, _) = recording_picker_with_login_error(Some("Registration failed"));
+        picker.dispatch(Msg::Setting(Setting::OpenAtLogin(true)), Frame::default());
+        assert_eq!(picker.login_item_status(), LoginItemStatus::NotRegistered);
+        assert_eq!(
+            picker.login_item_error.as_deref(),
+            Some("Registration failed")
+        );
+        picker.dispatch(Msg::Setting(Setting::OpenAtLogin(true)), Frame::default());
+        assert_eq!(picker.login_item_status(), LoginItemStatus::Enabled);
+        assert_eq!(picker.login_item_error, None);
+    }
 
     #[test]
     fn opening_with_displays_enabled_starts_a_new_worker_on_each_open() {

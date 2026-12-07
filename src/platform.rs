@@ -1,7 +1,10 @@
+use objc2_service_management::{SMAppService, SMAppServiceStatus};
 use patchbay_audio as audio;
 use patchbay_core::activity::Popup;
 use patchbay_core::displays::{DisplayEffect, Write};
-use patchbay_core::effects::{AudioEffect, AudioReply, MediaKeys, Platform, Probe};
+use patchbay_core::effects::{
+    AudioEffect, AudioReply, LoginItemStatus, MediaKeys, Platform, Probe,
+};
 use patchbay_core::media_keys::{KeyAccess, TAP_ERROR};
 use patchbay_core::{
     effects::{Receipt, SystemEffect, Window},
@@ -83,6 +86,19 @@ impl Platform for MacPlatform {
     fn perform(&mut self, effect: SystemEffect<'_>) -> Result<Receipt, String> {
         let mut receipt = Receipt::default();
         match effect {
+            SystemEffect::SetOpenAtLogin(on) => {
+                let service = unsafe { SMAppService::mainAppService() };
+                if on {
+                    unsafe { service.registerAndReturnError() }
+                        .map_err(|error| format!("Could not enable Open at login: {error}"))?;
+                } else {
+                    unsafe { service.unregisterAndReturnError() }
+                        .map_err(|error| format!("Could not disable Open at login: {error}"))?;
+                }
+            }
+            SystemEffect::OpenLoginItemsSettings => unsafe {
+                SMAppService::openSystemSettingsLoginItems()
+            },
             SystemEffect::SelectDefault(device) => {
                 audio::select(device)?;
                 receipt.close_after_selection = true;
@@ -153,6 +169,14 @@ impl Platform for MacPlatform {
 }
 
 impl Probe for MacPlatform {
+    fn login_item_status(&self) -> LoginItemStatus {
+        match unsafe { SMAppService::mainAppService().status() } {
+            SMAppServiceStatus::NotRegistered => LoginItemStatus::NotRegistered,
+            SMAppServiceStatus::Enabled => LoginItemStatus::Enabled,
+            SMAppServiceStatus::RequiresApproval => LoginItemStatus::RequiresApproval,
+            _ => LoginItemStatus::Unavailable,
+        }
+    }
     fn native_controls(&self, device: &Device) -> patchbay_types::Controls {
         audio::native_controls(device)
     }

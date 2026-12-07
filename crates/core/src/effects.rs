@@ -8,7 +8,17 @@ pub(crate) enum Effect {
     Display(crate::displays::DisplayEffect),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoginItemStatus {
+    NotRegistered,
+    Enabled,
+    RequiresApproval,
+    Unavailable,
+}
+
 pub enum SystemEffect<'a> {
+    SetOpenAtLogin(bool),
+    OpenLoginItemsSettings,
     SelectDefault(&'a Device),
     Bluetooth {
         address: String,
@@ -39,6 +49,7 @@ pub struct Receipt {
 }
 
 pub trait Probe {
+    fn login_item_status(&self) -> LoginItemStatus;
     fn native_controls(&self, device: &Device) -> patchbay_types::Controls;
     fn devices(&self) -> Option<Result<Vec<Device>, String>>;
     fn paired_devices(&self) -> Option<Vec<BluetoothDevice>>;

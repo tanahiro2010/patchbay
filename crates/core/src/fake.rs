@@ -1,8 +1,8 @@
 use crate::displays::{DisplayEffect, Write};
 use crate::effects::ScriptAction;
 use crate::effects::{
-    AudioEffect, AudioReply, MediaKeys, Platform, Probe, Receipt, SystemEffect, VolumeGesture,
-    Window,
+    AudioEffect, AudioReply, LoginItemStatus, MediaKeys, Platform, Probe, Receipt, SystemEffect,
+    VolumeGesture, Window,
 };
 use crate::frame::{Key, KeyInput, Mods};
 use crate::picker::Model;
@@ -29,6 +29,7 @@ pub(crate) struct FakePlatform {
     dragging: [bool; 2],
     shown: bool,
     latch: Latch,
+    login_item: LoginItemStatus,
     trusted: bool,
     trust_due: Option<f64>,
     connections: Vec<(String, Request, f64)>,
@@ -44,6 +45,7 @@ impl FakePlatform {
             dragging: [false; 2],
             shown: false,
             latch: Latch::default(),
+            login_item: LoginItemStatus::NotRegistered,
             trusted: false,
             trust_due: None,
             connections: Vec::new(),
@@ -181,6 +183,9 @@ impl FakePlatform {
     }
 }
 impl Probe for FakePlatform {
+    fn login_item_status(&self) -> LoginItemStatus {
+        self.login_item
+    }
     fn devices(&self) -> Option<Result<Vec<Device>, String>> {
         None
     }
@@ -222,6 +227,10 @@ impl Platform for FakePlatform {
             return None;
         }
         match event.key {
+            Key::Function(2) if self.login_item == LoginItemStatus::Enabled => {
+                self.login_item = LoginItemStatus::RequiresApproval;
+                Some(ScriptAction::Handled(true))
+            }
             Key::Function(8) => Some(
                 Self::external_default(model.devices())
                     .map_or(ScriptAction::Handled(true), ScriptAction::Devices),
@@ -234,6 +243,14 @@ impl Platform for FakePlatform {
     fn perform(&mut self, e: SystemEffect<'_>) -> Result<Receipt, String> {
         let mut r = Receipt::default();
         match e {
+            SystemEffect::SetOpenAtLogin(on) => {
+                self.login_item = if on {
+                    LoginItemStatus::Enabled
+                } else {
+                    LoginItemStatus::NotRegistered
+                };
+            }
+            SystemEffect::OpenLoginItemsSettings => {}
             SystemEffect::SavePriorities(p) => self.file.save(p)?,
             SystemEffect::Window(w) => r.height = self.window.as_mut().and_then(|f| f(w)),
             SystemEffect::SelectDefault(d) => {

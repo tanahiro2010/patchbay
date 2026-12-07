@@ -39,6 +39,7 @@ pub enum Msg {
     ToggleDisplays,
     ToggleAudio,
     AllowHardwareKeys,
+    OpenLoginItemsSettings,
     SelectAfterClick(String),
     DoubleClick(String),
     Connect(String, bool),
@@ -95,6 +96,7 @@ pub enum DisplayMsg {
 
 #[derive(Clone, Copy)]
 pub enum Setting {
+    OpenAtLogin(bool),
     Automatic,
     CompactRows,
     InputAlert,

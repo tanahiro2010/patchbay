@@ -10,7 +10,7 @@ use crate::{input, send};
 use patchbay_core::bluetooth::Action;
 use patchbay_core::device_kind::DeviceKind;
 use patchbay_core::displays;
-use patchbay_core::effects::VolumeGesture;
+use patchbay_core::effects::{LoginItemStatus, VolumeGesture};
 use patchbay_core::media_keys::KeyAccess;
 use patchbay_core::messages::{DisplayMsg, Msg, Setting};
 use patchbay_core::picker::{AUDIO_HEADER, DEVICE_LIST, Root, RowState, device_key};
@@ -329,6 +329,7 @@ fn settings(picker: &Root, palette: &Palette) -> El {
     if !picker.settings_open {
         return section;
     }
+    let login_item = picker.login_item_status();
     let options: [SettingsSwitch; 7] = [
         (
             "automatic",
@@ -409,6 +410,11 @@ fn settings(picker: &Root, palette: &Palette) -> El {
             palette,
         ))
         .child(panel_opacity_row(picker, palette))
+        .child(open_at_login(
+            login_item,
+            picker.login_item_error.as_deref(),
+            palette,
+        ))
         .children(
             options
                 .into_iter()
@@ -442,6 +448,74 @@ fn settings(picker: &Root, palette: &Palette) -> El {
             palette.tertiary,
         )),
     ))
+}
+
+fn settings_button(key: &str, title: &str, accessible_name: &str, palette: &Palette) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(accessible_name)
+        .focusable(true)
+        .h(22.0)
+        .px(6.0)
+        .center_y()
+        .radius(5.0)
+        .hover_fill(palette.hover)
+        .press_fill(palette.press)
+        .child(label(title, 11.0, 600.0, palette.label))
+}
+
+fn open_at_login(status: LoginItemStatus, error: Option<&str>, palette: &Palette) -> El {
+    let enabled = status == LoginItemStatus::Enabled;
+    let toggle = switch(
+        "open-at-login",
+        "Open at login",
+        13.0,
+        enabled,
+        None,
+        palette,
+        Setting::OpenAtLogin(!enabled),
+    );
+    let mut row_group = col()
+        .w_full()
+        .child(toggle.disabled(status == LoginItemStatus::Unavailable));
+    if status == LoginItemStatus::RequiresApproval {
+        row_group = row_group.child(
+            row()
+                .w_full()
+                .px(8.0)
+                .h(26.0)
+                .center_y()
+                .child(label(
+                    "Allow Patchbay in Login Items",
+                    11.0,
+                    600.0,
+                    palette.warning,
+                ))
+                .child(spacer())
+                .child(
+                    settings_button(
+                        "open-login-items",
+                        "Open Login Items",
+                        "Open Login Items settings",
+                        palette,
+                    )
+                    .on_press_tx(|picker: &mut Root, tx| {
+                        send(picker, tx, Msg::OpenLoginItemsSettings);
+                    }),
+                ),
+        );
+    }
+    if let Some(message) =
+        error.or((status == LoginItemStatus::Unavailable).then_some("Login item unavailable"))
+    {
+        row_group =
+            row_group.child(
+                el().px(8.0)
+                    .child(label(message, 11.0, 600.0, palette.warning)),
+            );
+    }
+    row_group
 }
 
 fn panel_opacity_row(picker: &Root, palette: &Palette) -> El {
@@ -527,19 +601,8 @@ fn hardware_keys_permission(picker: &Root, palette: &Palette) -> Option<El> {
             label("Needs Accessibility access", 11.0, 600.0, palette.warning)
                 .help("If Patchbay is already listed in Accessibility, remove it and add it again. Rebuilt copies lose access."),
             Some(
-                row()
-                    .key("hardware-keys-allow")
-                    .role("button")
-                    .label("Allow Patchbay in Accessibility settings")
-                    .focusable(true)
-                    .on_press_tx(|picker: &mut Root, tx| {send(picker, tx, Msg::AllowHardwareKeys);})
-                    .h(22.0)
-                    .px(6.0)
-                    .center_y()
-                    .radius(5.0)
-                    .hover_fill(palette.hover)
-                    .press_fill(palette.press)
-                    .child(label("Allow in System Settings", 11.0, 600.0, palette.label)),
+                settings_button("hardware-keys-allow", "Allow in System Settings", "Allow Patchbay in Accessibility settings", palette)
+                    .on_press_tx(|picker: &mut Root, tx| { send(picker, tx, Msg::AllowHardwareKeys); }),
             ),
         ),
         KeyAccess::Failed(error) => (label(error, 11.0, 600.0, palette.warning), None),
