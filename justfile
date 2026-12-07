@@ -1,7 +1,7 @@
 set lazy
 set positional-arguments
 
-rust_checks := "app app-stable clippy tests hawk picker stable-identity changelogithub"
+rust_checks := "app app-stable lint-and-test hawk picker stable-identity changelogithub"
 system := `nix eval --impure --raw --expr builtins.currentSystem`
 
 [private]
@@ -66,7 +66,7 @@ repo-rules-diff *args:
     ./scripts/repo-rules.nu diff "$@"
 
 hawk:
-    nix build --no-link .#checks.{{ system }}.hawk
+    ./scripts/hawk.nu
 
 docs-images *args:
     ./scripts/docs-images.nu "$@"
@@ -80,3 +80,6 @@ formatter:
 
 fmt:
     nix fmt
+
+update-rune:
+    ./scripts/update-rune.nu

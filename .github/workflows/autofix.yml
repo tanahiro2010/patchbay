@@ -30,6 +30,9 @@ jobs:
       - name: Build the formatter for Linux
         run: nix run --inputs-from . nixpkgs#just -- formatter
 
+      - name: Follow Rune's pin
+        run: nix run --inputs-from . nixpkgs#just -- update-rune
+
       - if: github.event_name == 'pull_request'
         run: nix run --inputs-from . nixpkgs#just -- fmt
         continue-on-error: true

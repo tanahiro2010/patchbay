@@ -1,41 +1,14 @@
+{ lib, inputs, ... }:
 {
   perSystem =
     {
       config,
-      craneLib,
       pkgs,
+      rustToolchain,
       ...
     }:
     let
-      inherit (config.packages.patchbay)
-        commonArgs
-        clippySrc
-        dependencyArtifacts
-        stableLayerArgs
-        layerArtifacts
-        ;
-      withStableLayers =
-        check: args: cacheArgs:
-        check (
-          commonArgs
-          // args
-          // {
-            cargoArtifacts = check (stableLayerArgs // args // cacheArgs);
-            doInstallCargoArtifacts = false;
-          }
-        );
-      workspaceCheck =
-        name: args:
-        craneLib.mkCargoDerivation (
-          commonArgs
-          // {
-            pname = "patchbay-${name}";
-            cargoArtifacts = null;
-            doInstallCargoArtifacts = false;
-            installPhaseCommand = "touch $out";
-          }
-          // args
-        );
+      inherit (config.packages) patchbay;
       repoCheck =
         name: inputs: script:
         pkgs.runCommand name { nativeBuildInputs = [ pkgs.nushell ] ++ inputs; } ''
@@ -43,9 +16,9 @@
           nu --no-config-file --commands ${pkgs.lib.escapeShellArg script}
           touch $out
         '';
-      pickerSources = pkgs.lib.fileset.toSource {
+      pickerSources = lib.fileset.toSource {
         root = ../scripts;
-        fileset = pkgs.lib.fileset.unions [
+        fileset = lib.fileset.unions [
           ../scripts/check-picker.nu
           ../scripts/fixtures/picker
         ];
@@ -64,7 +37,8 @@
               '
               touch "$out"
             '';
-        inherit (config.packages.patchbay) licences;
+        inherit (patchbay) licences hawk;
+        lint-and-test = patchbay.lintAndTest;
         e2e-assets =
           repoCheck "patchbay-e2e-assets" [ pkgs.coreutils pkgs.jq pkgs.bash pkgs.zip pkgs.unzip ]
             ''
@@ -90,33 +64,26 @@
             }
             ''
               "$CC" -dynamiclib ${../scripts/tests/status-item-guard.m} -framework AppKit -o status-item-guard.dylib
-              nu --no-config-file ${pickerSources}/check-picker.nu ${pkgs.lib.getExe config.packages.patchbay-fixtures} --release ${pkgs.lib.getExe config.packages.patchbay} --status-item-guard "$PWD/status-item-guard.dylib"
+              nu --no-config-file ${pickerSources}/check-picker.nu ${lib.getExe config.packages.patchbay-fixtures} --release ${lib.getExe patchbay} --status-item-guard "$PWD/status-item-guard.dylib"
               touch "$out"
             '';
-        layer-boundaries = workspaceCheck "layer-boundaries" {
-          nativeBuildInputs = [
-            pkgs.nushell
-            pkgs.jq
-          ];
-          buildPhaseCargoCommand = "nu --no-config-file ${../scripts/layer-boundaries.nu}";
-        };
-        core-portable = workspaceCheck "core-portable" {
-          buildPhaseCargoCommand = "cargo check --offline --locked --tests -p patchbay-core -p patchbay-types --target x86_64-unknown-linux-gnu";
-        };
-        tests = withStableLayers craneLib.cargoTest {
-          doCheck = true;
-          cargoExtraArgs = "--locked --workspace";
-        } { cargoTestExtraArgs = "--no-run"; };
-        clippy =
-          withStableLayers craneLib.cargoClippy
+        layer-boundaries =
+          pkgs.runCommand "patchbay-layer-boundaries"
             {
-              cargoClippyExtraArgs = "--workspace --all-targets -- -D warnings";
+              nativeBuildInputs = [
+                rustToolchain
+                pkgs.nushell
+                pkgs.jq
+              ];
             }
-            {
-              src = clippySrc;
-              cargoExtraArgs = "--locked --manifest-path ${clippySrc}/Cargo.toml";
-              preBuild = ''export CARGO_TARGET_DIR="$PWD/target"'';
-            };
+            ''
+              export HOME=$TMPDIR CARGO_HOME=$TMPDIR/cargo
+              mkdir -p $CARGO_HOME
+              cp ${patchbay.vendored}/config.toml $CARGO_HOME/config.toml
+              cd ${patchbay.commonArgs.src}
+              nu --no-config-file ${../scripts/layer-boundaries.nu}
+              touch $out
+            '';
         treefmt-typos-report-only =
           pkgs.runCommand "patchbay-treefmt-typos-report-only"
             { nativeBuildInputs = [ config.treefmt.build.wrapper ]; }
@@ -139,13 +106,10 @@
               touch $out
             '';
         dependency-cache-keys = import ./tests/dependency-cache-keys.nix {
-          inherit
-            craneLib
-            commonArgs
-            pkgs
-            layerArtifacts
-            dependencyArtifacts
-            ;
+          inherit pkgs rustToolchain;
+          inherit (inputs) crane;
+          inherit (patchbay) commonArgs vendored;
+          inherit (config.packages) cargo-hawk;
         };
         renovate = repoCheck "patchbay-renovate" [ ] "nu scripts/tests/renovate.nu";
         commit-title = repoCheck "patchbay-commit-title" [ ] "nu scripts/tests/commit-title.nu";
@@ -161,6 +125,7 @@
             error make {msg: ($errors | select file message | to text)}
           }
         '';
+        update-rune = repoCheck "patchbay-update-rune" [ ] "nu scripts/tests/update-rune.nu";
       };
     };
 }

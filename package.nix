@@ -1,6 +1,8 @@
 {
-  craneLib,
+  pkgs,
+  crane,
   cargo-about,
+  cargo-hawk,
   cargo-deny,
   inter,
   lib,
@@ -11,14 +13,12 @@
   python3Packages,
   resvg,
   runCommand,
-  runeSource,
   rustToolchain,
   stdenvNoCC,
 }:
 {
   build ? 0,
   nightlyRev ? null,
-  tooling ? false,
 }:
 let
   version = lib.fileContents ./VERSION;
@@ -47,22 +47,27 @@ let
   commonArgs = {
     pname = "patchbay";
     inherit src version;
-    cargoVendorDir = import ./nix/cargo-vendor.nix { inherit craneLib lib runeSource; };
-    strictDeps = true;
-    doCheck = false;
   };
+  vendored = import ./nix/cargo-vendor.nix {
+    craneLib = (crane.mkLib pkgs).overrideToolchain rustToolchain;
+    inherit lib;
+  };
+  interLicence = runCommand "Inter-LICENSE.txt" { } ''
+    cp ${vendored}/*/rune-text-*/embedded-fonts/Inter-LICENSE.txt "$out"
+  '';
   noticeTexts = linkFarm "patchbay-notice-texts" {
-    "Inter-LICENSE.txt" = "${runeSource}/crates/rune/assets/Inter-LICENSE.txt";
+    "Inter-LICENSE.txt" = interLicence;
     "dpi-LIBM-MIT.txt" = ./packaging/licences/dpi-LIBM-MIT.txt;
     "m1ddc-LICENSE" = "${m1ddc.src}/LICENSE";
   };
   artifacts = import ./nix/cargo-artifacts.nix {
     inherit
-      craneLib
+      pkgs
+      rustToolchain
+      crane
       commonArgs
-      lib
-      runCommand
-      tooling
+      vendored
+      cargo-hawk
       ;
   };
   metadata = {
@@ -71,19 +76,15 @@ let
     maintainers = [ lib.maintainers.ryoppippi ];
     platforms = [ "aarch64-darwin" ];
   };
-  binary = craneLib.buildPackage (
-    commonArgs
-    // {
-      inherit (artifacts) cargoArtifacts cargoExtraArgs;
-      env.NIX_LDFLAGS = "-dead_strip_dylibs";
-      passthru = artifacts // {
-        inherit commonArgs licences;
-      };
-      meta = metadata // {
-        mainProgram = "patchbay";
-      };
-    }
-  );
+  binary = artifacts.cargoBinary.overrideAttrs {
+    passthru = artifacts // {
+      inherit commonArgs licences;
+      inherit vendored;
+    };
+    meta = metadata // {
+      mainProgram = "patchbay";
+    };
+  };
   licences =
     runCommand "patchbay-licences"
       {
@@ -96,7 +97,7 @@ let
       }
       ''
         nu --no-config-file ${./packaging/notices.nu} "$out" ${src} \
-          ${commonArgs.cargoVendorDir}/config.toml ${./deny.toml} ${./packaging/third-party.toml} ${noticeTexts}
+          ${vendored}/config.toml ${./deny.toml} ${./packaging/third-party.toml} ${noticeTexts}
       '';
   plist = stdenvNoCC.mkDerivation {
     name = "patchbay-Info.plist";

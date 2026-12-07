@@ -57,11 +57,29 @@ To add a picker action, define its `Msg` in core and send it from the Rune handl
 
 Native framework calls use the objc2 framework crates. Pass a native callback a token from `patchbay_callback::register` rather than a raw pointer, and run its body through `dispatch`, so a late delivery finds no context and a panic stays out of the native caller. If `subscribe` fails, it must first undo any native registration it made. Callbacks already in flight when `unregister` runs may still dispatch the token, so keep every step that can panic inside the `dispatch` closure. For a new hardware operation, implement the effect on `MacPlatform` and model the fixture response in `FakePlatform`. Workers queue results through `AppHandle<Root>` as `Msg::Report`. Dispatch tells Rune whether the report needs a view update. Keep platform preferences live where input depends on them. For example, the app supplies the function that reads the current double-click interval for a frame.
 
-`just ci-check` verifies that the normal dependency graphs of types and core exclude Rune, objc2 and the hardware crates. The ui check inspects direct dependencies for objc2, its framework crates, libc, audio, display and callback. Rune brings its own native dependencies. The portability check compiles types, core and their tests for Linux.
+`just ci-check` verifies that the normal dependency graphs of types and core exclude Rune, objc2 and the hardware crates. The ui check inspects direct dependencies for objc2, its framework crates, libc, audio, display and callback. Rune brings its own native dependencies.
 
-Crane builds external dependencies, then hardware (types, callback, audio and display), core, ui and the app. A view edit reuses the hardware and core artefacts. Clippy and test caches also end at core. The release app still links with fat LTO. The `dependency-cache-keys` check exercises these rebuild boundaries.
+## Dependency builds
+
+`nix/cargo-vendor.nix` vendors the Cargo dependencies from `Cargo.lock`. crates.io packages come by their lock checksums, so a lock change needs no hash update. Git packages come by a hash per locked rev in that file, so a fully cached build evaluates without cloning them; evaluation fails with how to get the new hash when a locked rev has none. Every Nix build of the workspace uses that one vendor tree.
+
+Flake builds keep compiled dependencies in four outputs, one each for the release binary, Clippy and the tests, Hawk, whose toolchain differs, and the picker's fixture binary, which enables Rune's tooling. A source edit reuses all four; only a manifest or `Cargo.lock` change rebuilds them. Hawk's dependency build runs with a fixed configuration, so editing `hawk.toml` or `scripts/hawk.nu` reuses it too. Every dependency-only output is named with version 0.0.0 rather than `VERSION`, so a release bump reuses them as well; `checks.aarch64-darwin.dependency-cache-keys` fails if one would not. The check builds leave out debug info, which a failing test does not need to report where it panicked.
 
 To profile, build with `cargo build -p patchbay --profile profiling`: the release build's code, with full debug info and its symbols kept, in `target/profiling/patchbay`.
+
+### Rune updates
+
+Rune has no releases, so `Cargo.toml` pins every Rune crate, and every crate Rune's own workspace patches, at one commit of Rune's default branch, `dev`. An update flows through three steps:
+
+1. Renovate proposes the newest `dev` commit once a week (Mondays, 00:00–06:00 UTC) as one pull request that rewrites every rev. A Git commit has no release timestamp, so the three-day release age can't apply; instead the pull request never automerges, and a person merges it.
+2. On that pull request, the `autofix.ci` workflow runs `scripts/update-rune.nu`. It relocks Rune's packages in `Cargo.lock`, along with any crate `[patch.crates-io]` takes from Rune that the lock still takes from elsewhere, and recomputes Rune's source hash in `nix/cargo-vendor.nix`, and autofix.ci commits the result. `.cargo/config.toml` holds `cargo update` and `cargo add` to the same three-day release age Renovate waits for (versions already in `Cargo.lock` are exempt); the script lifts that for its relock, so a rev that needs a crate published since still relocks. If a patch still doesn't apply after that, because Patchbay's own requirement rules out the version Rune patches, the script fails rather than leave the crate unpatched. When the lock and the hash already match the pinned rev, the script changes nothing and reaches no network, so the workflow runs it on every pull request.
+3. CI builds and tests the result like any other change.
+
+Before merging, read Rune's changelog (`changelog/unreleased/` in its repository) between the two revs. Renovate can't add a crate Rune's workspace newly patches. To bump Rune by hand, change every rev that points at Rune and run the script with the flake's Rust toolchain:
+
+```sh
+nix shell .#rust-toolchain --command ./scripts/update-rune.nu
+```
 
 ## Launching a second copy
 
