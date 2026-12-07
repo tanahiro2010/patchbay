@@ -1,4 +1,5 @@
-#!/usr/bin/env nu
+#!/usr/bin/env nix
+#! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
 
 const MANIFEST = path self docs-images.toml
 const FIXTURES = path self fixtures/picker

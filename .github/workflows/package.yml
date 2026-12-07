@@ -92,7 +92,8 @@ jobs:
         with:
           save: 'false'
           github-token: ''
-      - run: nix profile install --inputs-from . nixpkgs#nushell nixpkgs#python3Packages.dmgbuild
+      - name: Prepare packaging tools before importing signing credentials
+        run: ./scripts/package-app.nu --help
       - if: inputs.channel == 'stable'
         run: nix build --no-link .#changelogithub
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -114,7 +115,7 @@ jobs:
         run: |
           : "${P12:?Missing DEVELOPER_ID_P12}" "${P12_PASSWORD:?Missing DEVELOPER_ID_P12_PASSWORD}"
           umask 077
-          nu --no-config-file scripts/import-signing.nu
+          ./scripts/import-signing.nu
       - name: Store notarisation credentials in the signing keychain
         shell: bash
         env:
@@ -131,12 +132,11 @@ jobs:
           unset NOTARY_KEY
           /usr/bin/xcrun notarytool store-credentials patchbay --key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --keychain "$RUNNER_TEMP/signing.keychain-db"
       - name: Sign the app and disk image and submit them for notarisation
-        shell: nu {0}
         run: >-
-          nu --no-config-file scripts/package-app.nu $env.CHANNEL
-          --app ($env.RUNNER_TEMP | path join unsigned Patchbay.app)
+          ./scripts/package-app.nu "$CHANNEL"
+          --app "$RUNNER_TEMP/unsigned/Patchbay.app"
           --identity 'Developer ID Application'
-          --notary-keychain ($env.RUNNER_TEMP | path join signing.keychain-db)
+          --notary-keychain "$RUNNER_TEMP/signing.keychain-db"
       - name: Remove signing credentials
         if: always()
         shell: bash
@@ -145,7 +145,6 @@ jobs:
           keychain="$RUNNER_TEMP/signing.keychain-db"
           if [ -e "$keychain" ]; then /usr/bin/security delete-keychain "$keychain"; fi
       - name: Publish the release
-        shell: nu {0}
         env:
           GITHUB_TOKEN: ${{ inputs.channel == 'stable' && github.token || steps.nightly-token.outputs.token }}
-        run: nu --no-config-file scripts/publish-release.nu $env.CHANNEL $env.RELEASE_REF $env.GITHUB_REPOSITORY
+        run: ./scripts/publish-release.nu "$CHANNEL" "$RELEASE_REF" "$GITHUB_REPOSITORY"

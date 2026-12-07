@@ -1,3 +1,6 @@
+#!/usr/bin/env nix
+#! nix shell --inputs-from ../.. nixpkgs#nushell --command nu --no-config-file
+
 use std/assert
 
 const PUBLISH = path self ../publish-release.nu

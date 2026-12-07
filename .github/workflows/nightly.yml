@@ -33,8 +33,9 @@ jobs:
         id: published
         env:
           GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' }}
           HEAD_SHA: ${{ steps.checkout.outputs.commit }}
-        run: ./scripts/nightly.nu "$GITHUB_REPOSITORY" "$HEAD_SHA" ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+        run: ./scripts/nightly.nu "$GITHUB_REPOSITORY" "$HEAD_SHA" --force="$FORCE"
 
   package:
     needs: changed

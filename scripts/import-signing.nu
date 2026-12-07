@@ -1,3 +1,6 @@
+#!/usr/bin/env nix
+#! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
+
 def main [] {
     let keychain = $env.RUNNER_TEMP | path join signing.keychain-db
     let password = random uuid

@@ -20,7 +20,7 @@ just ci-build
 
 Hawk uses the matching Rust driver. Blacksmith also runs Hestia cache GC daily with a manual dry-run option.
 
-The nightly check, E2E comment and unsigned package build run their scripts directly from the repository root. For example, `./scripts/nightly.nu --help` uses the Nushell version pinned by the flake. In the development shell, `nu scripts/nightly.nu --help` works too.
+CI runs recipes with the flake’s pinned `just`, for example `nix run --inputs-from . nixpkgs#just -- ci-check`. The recipes use the default shell and invoke executable Nushell scripts. Each script’s Nix shebang supplies its pinned interpreter. From the repository root, run a script directly with `./scripts/nightly.nu --help`, or use `nu scripts/nightly.nu --help` in the development shell.
 
 ## Architecture
 

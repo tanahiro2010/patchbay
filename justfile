@@ -1,10 +1,9 @@
-set shell := ["nu", "--no-config-file", "-c"]
 set positional-arguments
 
 check_prefix := ".#checks.aarch64-darwin."
 
 default:
-    @just --list
+    @{{quote(just_executable())}} --list
 
 build:
     nix build .#app
@@ -14,10 +13,10 @@ ci-check:
     nix shell --inputs-from . nixpkgs#actionlint --command actionlint -config-file .github/actionlint.yaml
     nix shell --inputs-from . nixpkgs#zizmor --command zizmor --offline .github
     nix shell --inputs-from . nixpkgs#typos --command typos
-    nu --no-config-file scripts/tests/e2e-state.nu
-    nu --no-config-file scripts/tests/nightly.nu
-    nu --no-config-file scripts/tests/publish-release.nu
-    nu --no-config-file scripts/tests/parse.nu
+    ./scripts/tests/e2e-state.nu
+    ./scripts/tests/nightly.nu
+    ./scripts/tests/publish-release.nu
+    ./scripts/tests/parse.nu
     nix build --no-link {{ check_prefix }}dependency-cache-keys {{ check_prefix }}layer-boundaries {{ check_prefix }}core-portable
 
 ci-build:
@@ -25,32 +24,26 @@ ci-build:
     nix build --no-link {{ check_prefix }}stable-identity {{ check_prefix }}changelogithub
     nix build .#app
 
-[script("nu", "--no-config-file")]
 bundle-archive out="target/Patchbay.app.tar.gz": build
-    def main [out: path] { ^nu --no-config-file scripts/bundle-archive.nu $out }
+    ./scripts/bundle-archive.nu "$@"
 
-[script("nu", "--no-config-file")]
 e2e app="result" *args:
-    def --wrapped main [app: path, ...args: string] { ^nu --no-config-file scripts/e2e.nu run $app ...$args }
+    ./scripts/e2e.nu run "$@"
 
-[script("nu", "--no-config-file")]
 package-release channel *args:
-    def --wrapped main [channel: string, ...args: string] { ^nix shell --inputs-from . nixpkgs#python3Packages.dmgbuild --command nu --no-config-file scripts/package-app.nu $channel ...$args }
+    ./scripts/package-app.nu "$@"
 
-[script("nu", "--no-config-file")]
 pr-title-check title:
-    def main [title: string] { ^nu --no-config-file scripts/commit-title.nu title $title }
+    ./scripts/commit-title.nu title "$@"
 
-[script("nu", "--no-config-file")]
 ruleset *args:
-    def --wrapped main [...args: string] { ^nu --no-config-file scripts/ruleset.nu ...$args }
+    ./scripts/ruleset.nu "$@"
 
 hawk:
     nix build --no-link {{ check_prefix }}hawk
 
-[script("nu", "--no-config-file")]
 docs-images *args:
-    def --wrapped main [...args: string] { ^nu --no-config-file scripts/docs-images.nu ...$args }
+    ./scripts/docs-images.nu "$@"
 
 [script("nu", "--no-config-file")]
 social-preview *args:

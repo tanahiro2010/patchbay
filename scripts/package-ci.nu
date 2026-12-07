@@ -13,5 +13,5 @@ def main [channel: string, ref: string] {
         _ => { error make {msg: $'Unknown release channel ($channel)'} }
     }
     let app = ^nix build $package --no-link --print-out-paths | str trim
-    ^nu --no-config-file scripts/bundle-archive.nu ($env.RUNNER_TEMP | path join Patchbay.app.tar.gz) --app $app
+    ^$nu.current-exe --no-config-file scripts/bundle-archive.nu ($env.RUNNER_TEMP | path join Patchbay.app.tar.gz) --app $app
 }

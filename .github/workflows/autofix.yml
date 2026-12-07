@@ -31,11 +31,10 @@ jobs:
         with:
           github-token: ${{ github.token }}
           cache-scope: autofix
-      - run: nix profile install --inputs-from . nixpkgs#just nixpkgs#nushell
 
       # A finding no formatter can fix still lets the fixes through; CI's treefmt check fails on it.
       - if: github.event_name == 'pull_request'
-        run: just fmt
+        run: nix fmt
         continue-on-error: true
 
       - if: github.event_name == 'pull_request'

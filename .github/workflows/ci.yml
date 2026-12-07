@@ -27,8 +27,7 @@ jobs:
           github-token: ${{ github.token }}
           cache-scope: check
           save: ${{ github.ref == 'refs/heads/main' }}
-      - run: nix profile install --inputs-from . nixpkgs#just nixpkgs#nushell
-      - run: just ci-check
+      - run: nix run --inputs-from . nixpkgs#just -- ci-check
 
   build:
     runs-on: blacksmith-12vcpu-macos-26
@@ -43,12 +42,10 @@ jobs:
           github-token: ${{ github.token }}
           cache-scope: build
           save: ${{ github.ref == 'refs/heads/main' }}
-      - run: nix profile install --inputs-from . nixpkgs#just nixpkgs#nushell
-      - run: just ci-build
+      - run: nix run --inputs-from . nixpkgs#just -- ci-build
 
       - name: Archive the app for E2E
-        shell: nu {0}
-        run: just bundle-archive ($env.RUNNER_TEMP | path join Patchbay.app.tar.gz)
+        run: nix run --inputs-from . nixpkgs#just -- bundle-archive "$RUNNER_TEMP/Patchbay.app.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Patchbay.app
@@ -57,8 +54,7 @@ jobs:
           overwrite: true
 
       - name: Verify the app and create the nightly ZIP
-        shell: nu {0}
-        run: nu --no-config-file scripts/ci-bundle.nu result $env.RUNNER_TEMP
+        run: ./scripts/ci-bundle.nu result "$RUNNER_TEMP"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Patchbay-macos-arm64

@@ -24,8 +24,6 @@ jobs:
       - uses: ./.github/actions/setup-nix-cache
         with:
           github-token: ${{ github.token }}
-      - run: nix profile install --inputs-from . nixpkgs#just nixpkgs#nushell
       - env:
           TITLE: ${{ github.event.pull_request.title }}
-        shell: nu {0}
-        run: just pr-title-check $env.TITLE
+        run: ./scripts/commit-title.nu title "$TITLE"

@@ -10,8 +10,7 @@ runs:
     - name: Install native E2E tools
       shell: bash
       run: >-
-        nix profile install --inputs-from . llm-agents#agent-desktop nixpkgs#just nixpkgs#nushell
-        nixpkgs#ffmpeg nixpkgs#coreutils
+        nix profile install --inputs-from . llm-agents#agent-desktop nixpkgs#ffmpeg nixpkgs#coreutils
         --option extra-substituters https://cache.numtide.com
         --option extra-trusted-public-keys niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
 
@@ -20,12 +19,14 @@ runs:
         name: ${{ inputs.artifact }}
         path: ${{ runner.temp }}/e2e-app
 
+    - name: Unpack the app
+      shell: bash
+      working-directory: ${{ runner.temp }}/e2e-app
+      run: tar -xzf Patchbay.app.tar.gz
+
     - name: Run native scenarios
-      shell: nu {0}
-      run: |
-        let directory = $env.RUNNER_TEMP | path join e2e-app
-        ^tar -xzf ($directory | path join Patchbay.app.tar.gz) -C $directory
-        ^just e2e ($directory | path join 'Patchbay.app') --record
+      shell: bash
+      run: nix run --inputs-from . nixpkgs#just -- e2e "$RUNNER_TEMP/e2e-app/Patchbay.app" --record
 
     - if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -47,7 +48,7 @@ runs:
         overwrite: true
 
     - if: always() && steps.media.outputs.artifact-url != ''
-      shell: nu {0}
+      shell: bash
       env:
         MEDIA_URL: ${{ steps.media.outputs.artifact-url }}
-      run: $"### E2E media\n\n[Download screenshots and recording]\(($env.MEDIA_URL)\)\n" | save --append $env.GITHUB_STEP_SUMMARY
+      run: printf '### E2E media\n\n[Download screenshots and recording](%s)\n' "$MEDIA_URL" >> "$GITHUB_STEP_SUMMARY"

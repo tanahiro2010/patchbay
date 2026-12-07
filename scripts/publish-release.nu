@@ -1,3 +1,6 @@
+#!/usr/bin/env nix
+#! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
+
 def main [channel: string, ref: string, repo: string] {
     let assets = [
         dist/Patchbay-macos-arm64.zip

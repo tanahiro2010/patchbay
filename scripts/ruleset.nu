@@ -1,4 +1,5 @@
-#!/usr/bin/env nu
+#!/usr/bin/env nix
+#! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
 
 # The repository's rulesets as code: each `.github/rulesets/*.json` is the body the rulesets
 # API takes, and the ruleset of the same name is the live copy. `apply` creates or updates
