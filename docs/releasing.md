@@ -4,7 +4,7 @@ Patchbay publishes signed and notarised macOS builds on the stable and nightly c
 
 ## Nightly channel
 
-**Nightly** checks main every six hours and skips a commit the moving `nightly` tag already points to. Both scheduled and manual nightlies require the CI workflow for the exact push to main to have completed successfully. A manual run can rebuild an already published commit. The packaging job signs and notarises a ZIP and a DMG and publishes them as a prerelease. Settings shows **Nightly** and the short commit.
+**Nightly** checks main every six hours and skips a commit the moving `nightly` tag already points to. A scheduled nightly also waits until the CI workflow for the exact push to main has completed successfully. A run started by hand always builds. To publish one as soon as a pull request merges, a maintainer adds the `nightly` label to it, before or after the merge; `.github/workflows/nightly-on-merge.yml` then starts Nightly on `main`. The packaging job signs and notarises a ZIP and a DMG and publishes them as a prerelease. Settings shows **Nightly** and the short commit.
 
 ## Stable channel
 
@@ -16,8 +16,9 @@ For local packaging, `just package-release nightly` creates ad-hoc-signed ZIP an
 
 1. Install the release GitHub App for this repository with **Contents** and **Pull requests** read/write and **Issues** read permission. Store its client ID and private key as `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`. The App token lets release pull requests run CI.
 2. Enable **Allow GitHub Actions to create and approve pull requests** under **Settings → Actions → General**. Ensure Blacksmith runners are available and the pinned actions are permitted.
-3. Review the files in `.github/rulesets/` after Actions has reported the required checks. Run `just ruleset diff` to inspect drift. The policies take effect when you run `just ruleset apply`. Once applied, the main ruleset prevents deletion and force pushes.
+3. Review the files in `.github/rulesets/` and `.github/actions-policies/` after Actions has reported the required checks. Run `just repo-rules-diff` to inspect drift. The policies take effect when you run `just repo-rules-apply`. Once applied, the main ruleset prevents deletion and force pushes. GitHub blocks `pull_request_target` in public repositories unless an [Actions policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target) allows it, and the Nightly on merge workflow needs that event to see the `nightly` label on merged pull requests. `.github/actions-policies/nightly-on-merge.json`, the body GitHub's [Actions policies API](https://docs.github.com/en/rest/actions/policies) takes, allows it for `nightly-on-merge.yml` alone; without it the workflow fails to start.
 4. Once applied, the tag rulesets allow only the installed `x-ryoppippi-release` App to create release tags. The nightly workflow uses a repository-scoped installation token with **Contents** write permission to move `nightly`. Applying the rulesets also prevents everyone, including the App, from deleting either kind of tag or moving any `v*` tag. Keep GitHub immutable releases off for the rolling nightly prerelease.
+5. Create the `nightly` label with the description `Publish a nightly when this merges`.
 
 ## Signing and notarisation
 

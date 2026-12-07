@@ -36,8 +36,11 @@ package-release channel *args:
 pr-title-check title:
     ./scripts/commit-title.nu title "$@"
 
-ruleset *args:
-    ./scripts/ruleset.nu "$@"
+repo-rules-apply *args:
+    ./scripts/repo-rules.nu apply "$@"
+
+repo-rules-diff *args:
+    ./scripts/repo-rules.nu diff "$@"
 
 hawk:
     nix build --no-link {{ check_prefix }}hawk

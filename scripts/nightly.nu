@@ -2,8 +2,18 @@
 #! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
 
 def main [repo: string, head: string, --force] {
-    let published = if $force { {build: true, message: 'Manual nightly requested'} } else { check-published $repo $head }
-    let result = if $published.build and not (ci-passed $repo $head) {
+    let result = if $force {
+        {build: true, message: 'Manual nightly requested'}
+    } else {
+        scheduled $repo $head
+    }
+    print $'::notice title=Nightly::($result.message)'
+    $"sha=($head)\nbuild=($result.build)\n" | save --append $env.GITHUB_OUTPUT
+}
+
+def scheduled [repo: string, head: string]: nothing -> record {
+    let published = check-published $repo $head
+    if $published.build and not (ci-passed $repo $head) {
         {
             build: false
             message: $'Skipping ($head) until its main push CI succeeds'
@@ -11,8 +21,6 @@ def main [repo: string, head: string, --force] {
     } else {
         $published
     }
-    print $'::notice title=Nightly::($result.message)'
-    $"sha=($head)\nbuild=($result.build)\n" | save --append $env.GITHUB_OUTPUT
 }
 
 def ci-passed [repo: string, head: string]: nothing -> bool {

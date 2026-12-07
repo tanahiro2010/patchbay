@@ -54,7 +54,7 @@ def main [] {
         check $case.build (
             if $case.build { 'Nightly moved from previous to candidate' } else { $skip }
         )
-        check $case.build (if $case.build { 'Manual nightly requested' } else { $skip }) --force
+        check true 'Manual nightly requested' --force
     }
 
     hide-env TEST_NIGHTLY_SHA
@@ -62,9 +62,10 @@ def main [] {
     $env.TEST_NIGHTLY_SHA = 'candidate'
     check false 'Nightly is already up to date at candidate'
     check true 'Manual nightly requested' --force
+    $env.TEST_NIGHTLY_SHA = 'previous'
     $env.TEST_CI_RESPONSE = 'api-error'
     '' | save --force $env.GITHUB_OUTPUT
-    let failed = ^$nu.current-exe --no-config-file $NIGHTLY fixture/repo candidate --force | complete
+    let failed = ^$nu.current-exe --no-config-file $NIGHTLY fixture/repo candidate | complete
     assert ($failed.exit_code != 0)
     assert equal (open --raw $env.GITHUB_OUTPUT) ''
     rm $env.GITHUB_OUTPUT
