@@ -4,7 +4,7 @@ Patchbay has Developer ID signing and notarisation configured. The rolling night
 
 ## Nightly channel
 
-**Nightly** checks main every six hours and skips a commit the moving `nightly` tag already points to. The **Nightly on merge** workflow requests a build when a pull request merges with the `nightly` label or gets that label after merging. The packaging job signs and notarises a ZIP and a DMG and publishes them as a prerelease. Settings shows **Nightly** and the short commit.
+**Nightly** checks main every six hours and skips a commit the moving `nightly` tag already points to. The packaging job signs and notarises a ZIP and a DMG and publishes them as a prerelease. Settings shows **Nightly** and the short commit.
 
 ## Stable channel
 
@@ -16,7 +16,7 @@ For local packaging, `just package-release nightly` creates ad-hoc-signed ZIP an
 
 1. Install the release GitHub App for this repository with **Contents** and **Pull requests** read/write and **Issues** read permission. Store its client ID and private key as `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`. The App token lets release pull requests run CI.
 2. Enable **Allow GitHub Actions to create and approve pull requests** under **Settings → Actions → General**. Ensure Blacksmith runners are available and the pinned actions are permitted.
-3. Create the `nightly` label. Review and apply `.github/rulesets/main.json` after Actions has reported the required check names. Use `just ruleset diff` to inspect drift and `just ruleset apply` to reconcile it.
+3. Review and apply `.github/rulesets/main.json` after Actions has reported the required check names. Use `just ruleset diff` to inspect drift and `just ruleset apply` to reconcile it.
 4. Keep the `nightly` tag movable and allow the release App to create version tags. GitHub immutable releases must be off for the rolling nightly prerelease.
 
 ## Signing and notarisation
