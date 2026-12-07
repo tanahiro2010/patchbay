@@ -452,6 +452,11 @@ fn settings(picker: &Root, palette: &Palette) -> El {
 fn updates_settings(picker: &Root, palette: &Palette) -> Option<El> {
     let updates = picker.updates()?;
     let auto_update = picker.priorities.auto_update;
+    let switch_label = if updates.download_only {
+        "Check for updates automatically"
+    } else {
+        "Install updates automatically"
+    };
     let (title, action) = match &updates.status {
         Status::Ready(_) => ("Restart to Update", UpdateEffect::Install),
         Status::Download { .. } => ("Download", UpdateEffect::OpenDownload),
@@ -473,7 +478,7 @@ fn updates_settings(picker: &Root, palette: &Palette) -> Option<El> {
             .child(heading("Updates", palette))
             .child(switch(
                 "auto-update",
-                "Install updates automatically",
+                switch_label,
                 13.0,
                 auto_update,
                 None,
