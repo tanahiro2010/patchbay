@@ -267,6 +267,12 @@ impl Priorities {
         offline
     }
 
+    pub(crate) fn set_hidden(&mut self, device: &Device, hide: bool) {
+        if self.is_hidden(device) != hide {
+            self.toggle_hidden(device);
+        }
+    }
+
     pub(crate) fn toggle_hidden(&mut self, device: &Device) {
         let hidden = match device.direction {
             Direction::Input => &mut self.hidden_input,

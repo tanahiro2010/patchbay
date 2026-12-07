@@ -654,11 +654,18 @@ fn visibility_settings(picker: &Root, palette: &Palette) -> El {
                 .px(8.0)
                 .gap(6.0)
                 .center_y()
-                .child(
+                .child({
+                    let group = name.to_owned();
                     label(name, DEVICE_TEXT_SIZE, 400.0, palette.label)
                         .grow(1.0)
-                        .shrink(),
-                )
+                        .shrink()
+                        .key(format!("visibility-label-{name}"))
+                        .role("button")
+                        .label(format!("Show or hide all {name} routes"))
+                        .on_press_tx(move |picker: &mut Root, tx| {
+                            send(picker, tx, Msg::ToggleVisibilityGroup(group.clone()));
+                        })
+                })
                 .children([Direction::Input, Direction::Output].map(|direction| {
                     col().w(VISIBILITY_CONTROL_WIDTH).children(
                         devices

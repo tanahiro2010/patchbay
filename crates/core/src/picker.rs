@@ -571,6 +571,7 @@ impl Model {
             },
             Msg::SelectDevice(key) => self.select_device(&key),
             Msg::ToggleVisibilityFor(key) => self.toggle_device_visibility(platform, &key),
+            Msg::ToggleVisibilityGroup(name) => self.toggle_group_visibility(platform, &name),
             Msg::CancelPendingSelection => self.cancel_pending_selection(),
             Msg::CancelClick(key) => self.cancel_click_selection(&key),
             Msg::CancelDrop => self.cancel_drop(),
@@ -1110,6 +1111,34 @@ impl Model {
         priorities.toggle_hidden(device);
         if self.save(platform, priorities) {
             self.apply_priority(platform, direction);
+            self.reselect(platform, selected.as_deref());
+        }
+    }
+
+    fn toggle_group_visibility(&mut self, platform: &mut dyn Platform, name: &str) {
+        let group: Vec<Device> = self
+            .devices
+            .iter()
+            .filter(|device| device.name == name)
+            .cloned()
+            .collect();
+        if group.is_empty() {
+            return;
+        }
+        let hide = group
+            .iter()
+            .all(|device| !self.priorities.is_hidden(device));
+        let selected = self.selected_key();
+        let mut priorities = self.priorities.clone();
+        for device in &group {
+            priorities.set_hidden(device, hide);
+        }
+        if self.save(platform, priorities) {
+            for direction in [Direction::Input, Direction::Output] {
+                if group.iter().any(|device| device.direction == direction) {
+                    self.apply_priority(platform, direction);
+                }
+            }
             self.reselect(platform, selected.as_deref());
         }
     }
@@ -2205,6 +2234,36 @@ mod tests {
                 .model
                 .update_devices(picker.platform.as_mut(), picker.model.devices.clone())
         );
+    }
+
+    #[test]
+    fn group_visibility_hides_every_route_then_shows_them_all() {
+        let mut picker = Root::preview();
+        let mut devices = picker.model.devices.clone();
+        let output = devices
+            .iter()
+            .find(|device| device.direction == Direction::Output)
+            .expect("the preview has an output")
+            .clone();
+        let mut input = output.clone();
+        input.id = 60;
+        input.uid = format!("{}-input", output.uid);
+        input.direction = Direction::Input;
+        devices.push(input.clone());
+        picker
+            .model
+            .update_devices(picker.platform.as_mut(), devices);
+        let group = [output.clone(), input];
+        picker.model.priorities.toggle_hidden(&group[0]);
+
+        picker.dispatch(
+            Msg::ToggleVisibilityGroup(output.name.clone()),
+            Frame::default(),
+        );
+        assert!(group.iter().all(|device| !picker.is_hidden(device)));
+
+        picker.dispatch(Msg::ToggleVisibilityGroup(output.name), Frame::default());
+        assert!(group.iter().all(|device| picker.is_hidden(device)));
     }
 
     #[test]

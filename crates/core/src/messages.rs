@@ -14,6 +14,7 @@ pub enum Msg {
     PreviewPanelOpacity(Option<crate::priorities::PanelOpacity>),
     SelectDevice(String),
     ToggleVisibilityFor(String),
+    ToggleVisibilityGroup(String),
     CancelPendingSelection,
     CancelClick(String),
     CancelDrop,
