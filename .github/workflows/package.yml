@@ -13,9 +13,11 @@ on:
         type: string
     secrets:
       RELEASE_APP_CLIENT_ID:
-        description: The release App's client ID, to move the protected nightly tag
+        description: The release App's client ID, to move the protected nightly tag and update the Homebrew tap
+        required: true
       RELEASE_APP_PRIVATE_KEY:
-        description: The release App's private key, to move the protected nightly tag
+        description: The release App's private key, to move the protected nightly tag and update the Homebrew tap
+        required: true
       DEVELOPER_ID_P12:
         description: The Developer ID Application certificate and key, as base64 of a .p12
         required: true
@@ -117,3 +119,36 @@ jobs:
       - name: Remove the signing keychain
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+  homebrew:
+    needs: package
+    runs-on: blacksmith-32vcpu-ubuntu-2404
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - id: tap-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: homebrew-tap
+          permission-contents: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-nix-cache
+        with:
+          save: 'false'
+
+      - name: Update the Homebrew tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_TOKEN: ${{ steps.tap-token.outputs.token }}
+          CHANNEL: ${{ inputs.channel }}
+          REF: ${{ inputs.ref }}
+        run: nix run --inputs-from . nixpkgs#just -- homebrew-tap "$CHANNEL" "$GITHUB_REPOSITORY" "$REF"

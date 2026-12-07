@@ -100,6 +100,7 @@
           inherit (patchbay) commonArgs vendored;
           inherit (config.packages) cargo-hawk;
         };
+        homebrew-tap = repoCheck "patchbay-homebrew-tap" [ ] "nu scripts/tests/homebrew-tap.nu";
         renovate = repoCheck "patchbay-renovate" [ ] "nu scripts/tests/renovate.nu";
         commit-title = repoCheck "patchbay-commit-title" [ ] "nu scripts/tests/commit-title.nu";
         gitleaks = repoCheck "patchbay-gitleaks" [ pkgs.gitleaks ] ''

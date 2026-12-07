@@ -50,6 +50,10 @@ e2e app="result" *args:
 nightly-check repo head:
     ./scripts/nightly.nu "$@"
 
+# Write the `channel` cask for `ref`, its published build at `repo`, into the Homebrew tap (scripts/homebrew-tap.nu)
+homebrew-tap channel repo ref:
+    ./scripts/homebrew-tap.nu "$@"
+
 # Sign and package the app for `channel` into dist (scripts/package-app.nu)
 package channel="nightly" identity="-":
     ./scripts/package-app.nu --channel "$1" --identity "$2"
