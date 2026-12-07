@@ -66,7 +66,7 @@ Pick each display’s scaled (“looks like”) resolution. macOS saves the choi
 
 Expand **Settings** below the device lists.
 
-- **Device text size** has 11- and 14-point options, and **Compact rows** reduces row spacing.
+- **Compact rows** reduces row spacing.
 - **Auto-switch by priority** keeps the first visible, available device as the macOS default for its list. With it off, press Return to switch manually. Priority is saved by device identity, so unplugging a device preserves its place.
 - **Skip built-in mic when lid is closed** dims the built-in input and skips it even when **Auto-switch by priority** is off. If the built-in mic is the default, the highest-priority eligible input takes over when one is available.
 - **Hardware keys control the display** lets the Mac’s media keys adjust a compatible DDC monitor and requires Accessibility access. See [Hardware keys](#hardware-keys).

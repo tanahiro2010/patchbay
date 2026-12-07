@@ -551,7 +551,6 @@ def check-picker [picker: list<string>, dir: path] {
     assert (current $visible $AIRPODS)
     assert equal ($restored.rect.3 | math round) 24
     assert (state-is $visible 'Compact rows' checked)
-    assert (state-is $visible '11 point device text' checked)
     assert (
         $visible.elements
         | any {|item| ($item.text? | default '') =~ '^(Version |Nightly )' }

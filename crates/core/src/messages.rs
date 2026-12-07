@@ -103,7 +103,6 @@ pub enum Setting {
     HardwareKeys,
     StereoHfp,
     Shortcuts,
-    LargerText(bool),
     MenuBarIcon(crate::priorities::MenuBarIcon),
     PanelOpacity(crate::priorities::PanelOpacity),
 }

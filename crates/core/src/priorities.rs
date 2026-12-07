@@ -93,7 +93,6 @@ impl From<i32> for PanelOpacity {
 pub struct Priorities {
     pub automatic: bool,
     pub compact_rows: bool,
-    pub larger_text: bool,
     pub menu_bar_icon: MenuBarIcon,
     pub(crate) panel_opacity_offset: PanelOpacity,
     #[serde(alias = "dim_closed_lid_mic")]
@@ -119,7 +118,6 @@ impl Default for Priorities {
         Self {
             automatic: false,
             compact_rows: false,
-            larger_text: false,
             menu_bar_icon: MenuBarIcon::default(),
             panel_opacity_offset: PanelOpacity::default(),
             skip_closed_lid_mic: false,
@@ -441,6 +439,15 @@ fn remember_connected_order(priorities: &mut Vec<String>, connected_order: Vec<S
 mod tests {
     use super::{MenuBarIcon, PanelOpacity, Priorities};
     use patchbay_types::{BluetoothDevice, Device, Direction};
+
+    #[test]
+    fn legacy_device_text_preference_is_ignored_and_dropped_on_save() {
+        let priorities: Priorities =
+            serde_json::from_str(r#"{"larger_text":true,"compact_rows":true}"#).unwrap();
+        assert!(priorities.compact_rows);
+        let saved = serde_json::to_value(priorities).unwrap();
+        assert!(saved.get("larger_text").is_none());
+    }
 
     #[test]
     fn panel_opacity_preserves_both_appearance_defaults() {

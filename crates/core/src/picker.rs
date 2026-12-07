@@ -559,7 +559,6 @@ impl Model {
                 Setting::HardwareKeys => self.toggle_hardware_keys(platform),
                 Setting::StereoHfp => self.toggle_stereo_hfp(platform),
                 Setting::Shortcuts => self.toggle_shortcuts(),
-                Setting::LargerText(large) => self.set_larger_text(platform, large),
                 Setting::MenuBarIcon(mode) => self.set_menu_bar_icon(platform, mode),
                 Setting::PanelOpacity(opacity) => {
                     self.preview_opacity = None;
@@ -981,12 +980,6 @@ impl Model {
         if self.save(platform, priorities) {
             self.sync_tray(platform);
         }
-    }
-
-    fn set_larger_text(&mut self, platform: &mut dyn Platform, large: bool) {
-        let mut priorities = self.priorities.clone();
-        priorities.larger_text = large;
-        self.save(platform, priorities);
     }
 
     fn toggle_skip_closed_lid_mic(&mut self, platform: &mut dyn Platform) {

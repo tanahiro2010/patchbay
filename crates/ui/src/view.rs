@@ -19,6 +19,7 @@ use patchbay_types::{Device, Direction, address_from_audio_uid};
 
 const ROW_HEIGHT: f32 = 28.0;
 const COMPACT_ROW_HEIGHT: f32 = 24.0;
+const DEVICE_TEXT_SIZE: f32 = 11.0;
 const HEADING_HEIGHT: f32 = 22.0;
 const DISCLOSURE_HEIGHT: f32 = 28.0;
 const SLIDER_HEIGHT: f32 = 28.0;
@@ -392,17 +393,6 @@ fn settings(picker: &Root, palette: &Palette) -> El {
         .key("settings-options")
         .w_full()
         .child(segmented(
-            "device-text",
-            "Device text size",
-            [
-                (false, "11", "11", "11 point device text"),
-                (true, "14", "14", "14 point device text"),
-            ],
-            picker.priorities.larger_text,
-            Setting::LargerText,
-            palette,
-        ))
-        .child(segmented(
             "settings-menu-bar-icon",
             "Menu bar icon",
             [
@@ -665,7 +655,7 @@ fn visibility_settings(picker: &Root, palette: &Palette) -> El {
                 .gap(6.0)
                 .center_y()
                 .child(
-                    label(name, device_text_size(picker), 400.0, palette.label)
+                    label(name, DEVICE_TEXT_SIZE, 400.0, palette.label)
                         .grow(1.0)
                         .shrink(),
                 )
@@ -1016,7 +1006,7 @@ fn device_row(
         .child(
             label(
                 device.name.clone(),
-                device_text_size(picker),
+                DEVICE_TEXT_SIZE,
                 if device.active { 600.0 } else { 400.0 },
                 name_colour,
             )
@@ -1121,14 +1111,6 @@ fn device_menu(picker: &Root, key: &str) -> Option<PopupMenu> {
     Some(menu)
 }
 
-fn device_text_size(picker: &Root) -> f32 {
-    if picker.priorities.larger_text {
-        14.0
-    } else {
-        11.0
-    }
-}
-
 fn stereo_hfp_row(picker: &Root, device: &Device, palette: &Palette) -> El {
     let status = if picker.priorities.stereo_hfp {
         let current = picker
@@ -1151,7 +1133,7 @@ fn stereo_hfp_row(picker: &Root, device: &Device, palette: &Palette) -> El {
             switch(
                 "airpods-stereo",
                 "Stereo HFP",
-                device_text_size(picker),
+                DEVICE_TEXT_SIZE,
                 picker.priorities.stereo_hfp,
                 status.map(|status| {
                     label(status, 11.0, 500.0, palette.secondary)

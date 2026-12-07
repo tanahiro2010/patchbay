@@ -156,12 +156,12 @@ mod tests {
         assert!(!path.exists());
 
         fs::remove_dir(&source).unwrap();
-        fs::write(source, br#"{"larger_text":true}"#).unwrap();
+        fs::write(source, br#"{"compact_rows":true}"#).unwrap();
         let current = prepare(support.path());
         assert!(current.directory.join(MIGRATION).is_dir());
         let (file, priorities) = current.load_priorities();
         assert!(matches!(file, PriorityFile::Ready(saved) if saved == path));
-        assert!(priorities.larger_text);
+        assert!(priorities.compact_rows);
     }
 
     fn previous_install(support: &Path) -> PathBuf {
