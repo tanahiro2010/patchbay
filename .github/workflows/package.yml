@@ -54,10 +54,8 @@ jobs:
         with:
           save: 'false'
           github-token: ''
-      - run: nix profile install --inputs-from . nixpkgs#nushell
       - name: Build the app for signing
-        shell: nu {0}
-        run: nu --no-config-file scripts/package-ci.nu $env.CHANNEL $env.RELEASE_REF
+        run: ./scripts/package-ci.nu "$CHANNEL" "$RELEASE_REF"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-app

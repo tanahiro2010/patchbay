@@ -25,9 +25,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           save: 'false'
-      - run: nix profile install --inputs-from . nixpkgs#nushell
       - name: Report E2E evidence
-        shell: nu {0}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: nu --no-config-file scripts/e2e-comment.nu
+        run: ./scripts/e2e-comment.nu

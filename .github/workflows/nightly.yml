@@ -21,6 +21,7 @@ jobs:
       build: ${{ steps.published.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
         with:
           ref: main
           persist-credentials: false
@@ -28,19 +29,12 @@ jobs:
         with:
           github-token: ${{ github.token }}
           save: 'false'
-      - run: nix profile install --inputs-from . nixpkgs#nushell
       - name: Check whether main needs a nightly
         id: published
-        shell: nu {0}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          let sha = ^git rev-parse HEAD | str trim
-          if $env.GITHUB_EVENT_NAME == workflow_dispatch {
-              nu --no-config-file scripts/nightly.nu $env.GITHUB_REPOSITORY $sha --force
-          } else {
-              nu --no-config-file scripts/nightly.nu $env.GITHUB_REPOSITORY $sha
-          }
+          HEAD_SHA: ${{ steps.checkout.outputs.commit }}
+        run: ./scripts/nightly.nu "$GITHUB_REPOSITORY" "$HEAD_SHA" ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
 
   package:
     needs: changed

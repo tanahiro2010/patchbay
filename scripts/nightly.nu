@@ -1,3 +1,6 @@
+#!/usr/bin/env nix
+#! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
+
 def main [repo: string, head: string, --force] {
     let published = if $force { {build: true, message: 'Manual nightly requested'} } else { check-published $repo $head }
     let result = if $published.build and not (ci-passed $repo $head) {
