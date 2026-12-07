@@ -248,7 +248,7 @@ def check-redesign [picker: list<string>, dir: path] {
     assert equal (element $frosted frost).fill (element $focused frost).fill
     assert (state-is $settings 'Output device' checked)
     let fixed = render $picker $dir menu-bar-icon --scene settings --at 0.50
-    assert (state-is $fixed Fixed checked)
+    assert (state-is $fixed Default checked)
     assert (state-is $fixed 'Output device' unchecked)
     assert (state-is $settings 'Microphone activity' checked)
     assert (state-is $settings 'Hardware keys control the display' unchecked)

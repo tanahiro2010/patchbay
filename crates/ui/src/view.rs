@@ -412,7 +412,7 @@ fn settings(picker: &Root, palette: &Palette) -> El {
                     "Output device",
                     "Output device",
                 ),
-                (MenuBarIcon::Fixed, "fixed", "Fixed", "Fixed"),
+                (MenuBarIcon::Fixed, "fixed", "Default", "Default"),
             ],
             picker.priorities.menu_bar_icon,
             Setting::MenuBarIcon,
