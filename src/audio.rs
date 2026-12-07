@@ -25,10 +25,6 @@ pub fn external_controls(device: &Device) -> Option<Controls> {
 }
 
 pub fn monitor_for_audio(device: &Device) -> Result<Display, String> {
-    display::display_for_audio(&device.name).ok_or_else(|| {
-        format!(
-            "Could not resolve {} to a controllable display",
-            device.name
-        )
-    })
+    display::display_for_audio(&device.name)
+        .ok_or_else(|| format!("Could not resolve {} to a controllable display", device.name))
 }

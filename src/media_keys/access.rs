@@ -2,8 +2,8 @@ use objc2_application_services::{
     AXIsProcessTrusted, AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt,
 };
 use objc2_core_foundation::{
-    CFDictionary, CFNotificationCenter, CFNotificationName, CFNotificationSuspensionBehavior,
-    CFRetained, CFString, kCFBooleanTrue,
+    CFDictionary, CFNotificationCenter, CFNotificationName, CFNotificationSuspensionBehavior, CFRetained,
+    CFString, kCFBooleanTrue,
 };
 use patchbay_callback::{self as callback, Unregister};
 use std::ffi::c_void;
@@ -46,10 +46,7 @@ struct DistributedObserver {
 
 impl Unregister for DistributedObserver {
     fn unregister(self, info: *mut c_void) {
-        unsafe {
-            self.center
-                .remove_observer(info, Some(&self.name), ptr::null())
-        };
+        unsafe { self.center.remove_observer(info, Some(&self.name), ptr::null()) };
     }
 }
 

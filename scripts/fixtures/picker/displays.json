@@ -1,5 +1,7 @@
-{"events": [
-  {"t": 0.10, "type": "key", "name": "]", "cmd": true},
-  {"t": 0.35, "type": "tap", "key": "audio-header"},
-  {"t": 1.10, "type": "tap", "key": "displays-header"}
-]}
+{
+	"events": [
+		{ "t": 0.1, "type": "key", "name": "]", "cmd": true },
+		{ "t": 0.35, "type": "tap", "key": "audio-header" },
+		{ "t": 1.1, "type": "tap", "key": "displays-header" }
+	]
+}

@@ -65,11 +65,7 @@ pub fn fold(actions: impl IntoIterator<Item = Action>) -> Batch {
                 batch.audio.entry(device).or_default().toggle_mute ^= true;
             }
             Action::Brightness { display, up, step } => {
-                batch
-                    .brightness
-                    .entry(display)
-                    .or_default()
-                    .push((up, step));
+                batch.brightness.entry(display).or_default().push((up, step));
             }
         }
     }
@@ -112,10 +108,7 @@ mod tests {
             20
         ]);
         assert_eq!(batch.audio.len(), 1);
-        assert_eq!(
-            stepped(0.5, batch.audio.remove(&1).unwrap().volume),
-            52.0 / 64.0
-        );
+        assert_eq!(stepped(0.5, batch.audio.remove(&1).unwrap().volume), 52.0 / 64.0);
     }
 
     #[test]
@@ -170,13 +163,7 @@ mod tests {
             },
         ]);
         assert_eq!(batch.brightness.len(), 2);
-        assert_eq!(
-            stepped(0.5, batch.brightness.remove(&1).unwrap()),
-            37.0 / 64.0
-        );
-        assert_eq!(
-            stepped(0.5, batch.brightness.remove(&2).unwrap()),
-            31.0 / 64.0
-        );
+        assert_eq!(stepped(0.5, batch.brightness.remove(&1).unwrap()), 37.0 / 64.0);
+        assert_eq!(stepped(0.5, batch.brightness.remove(&2).unwrap()), 31.0 / 64.0);
     }
 }

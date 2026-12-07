@@ -31,13 +31,12 @@ use std::time::{Duration, Instant};
 
 use super::{
     AudioObjectId, AudioObjectPropertyAddress, AudioObjectPropertyElement as Element,
-    AudioObjectPropertyScope as Scope, AudioObjectPropertySelector as Selector,
-    ELEMENT_MAIN as MAIN, PROPERTY_DEFAULT_OUTPUT as DEFAULT_OUTPUT, PROPERTY_DEVICES as DEVICES,
-    PROPERTY_STREAMS as DEVICE_STREAMS, PROPERTY_UID as DEVICE_UID,
-    PROPERTY_VOLUME_SCALAR as VOLUME_SCALAR, SCOPE_GLOBAL as GLOBAL, SCOPE_INPUT as INPUT,
-    SCOPE_OUTPUT as OUTPUT, SYSTEM_OBJECT, Watcher, get_array, get_cf_string,
-    get_cf_string_with_error, get_property, property_is_settable as is_settable, read_property,
-    set_property_value as set_property, watch_properties,
+    AudioObjectPropertyScope as Scope, AudioObjectPropertySelector as Selector, ELEMENT_MAIN as MAIN,
+    PROPERTY_DEFAULT_OUTPUT as DEFAULT_OUTPUT, PROPERTY_DEVICES as DEVICES,
+    PROPERTY_STREAMS as DEVICE_STREAMS, PROPERTY_UID as DEVICE_UID, PROPERTY_VOLUME_SCALAR as VOLUME_SCALAR,
+    SCOPE_GLOBAL as GLOBAL, SCOPE_INPUT as INPUT, SCOPE_OUTPUT as OUTPUT, SYSTEM_OBJECT, Watcher, get_array,
+    get_cf_string, get_cf_string_with_error, get_property, property_is_settable as is_settable,
+    read_property, set_property_value as set_property, watch_properties,
 };
 
 use super::{
@@ -46,7 +45,9 @@ use super::{
 };
 
 const STEREO_HFP_SUPPORTED: Selector = fourcc(*b"shsp");
+// spellchecker:off
 const STEREO_HFP_ALLOWED: Selector = fourcc(*b"shal");
+// spellchecker:on
 const BLUETOOTH_FORMAT: Selector = fourcc(*b"btfo");
 const CURRENT_PROFILE: Selector = fourcc(*b"avcp");
 const A2DP_PROFILE: u32 = fourcc(*b"tacl");
@@ -342,8 +343,7 @@ fn waiting_for_idle(headset: &Headset) -> Result<Status, String> {
 }
 
 pub(super) fn supports_stereo_hfp(output_id: AudioObjectId) -> bool {
-    get_property::<u32>(output_id, STEREO_HFP_SUPPORTED, GLOBAL)
-        .is_ok_and(|supported| supported == 1)
+    get_property::<u32>(output_id, STEREO_HFP_SUPPORTED, GLOBAL).is_ok_and(|supported| supported == 1)
 }
 
 fn find_default_headset() -> Result<Option<Headset>, String> {
@@ -375,13 +375,9 @@ fn find_default_headset() -> Result<Option<Headset>, String> {
     }))
 }
 
-fn paired_input_device(
-    output_id: AudioObjectId,
-    output_uid: &str,
-) -> Result<Option<AudioObjectId>, String> {
+fn paired_input_device(output_id: AudioObjectId, output_uid: &str) -> Result<Option<AudioObjectId>, String> {
     let device_ids = get_array::<AudioObjectId>(SYSTEM_OBJECT, DEVICES, GLOBAL)?;
-    let mut related =
-        get_array::<AudioObjectId>(output_id, RELATED_DEVICES, GLOBAL).unwrap_or_default();
+    let mut related = get_array::<AudioObjectId>(output_id, RELATED_DEVICES, GLOBAL).unwrap_or_default();
     related.push(output_id);
 
     for candidate in related {
@@ -408,8 +404,7 @@ fn paired_input_device(
 }
 
 fn device_has_input(device_id: AudioObjectId) -> Result<bool, String> {
-    Ok(get_property::<u32>(device_id, DEVICE_ALIVE, GLOBAL)? != 0
-        && stream_count(device_id, INPUT)? > 0)
+    Ok(get_property::<u32>(device_id, DEVICE_ALIVE, GLOBAL)? != 0 && stream_count(device_id, INPUT)? > 0)
 }
 
 fn is_bluetooth(device_id: AudioObjectId) -> Result<bool, String> {
@@ -448,14 +443,12 @@ fn clamp_stereo_volume(device_id: AudioObjectId) -> Result<(), String> {
             }
         };
         if !current.is_finite() || !(0.0..=1.0).contains(&current) {
-            first_error.get_or_insert_with(|| {
-                "AirPods stereo volume is outside the expected range".to_owned()
-            });
+            first_error
+                .get_or_insert_with(|| "AirPods stereo volume is outside the expected range".to_owned());
             continue;
         }
         if current > 0.002
-            && let Err(error) =
-                set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, element), &0.0f32)
+            && let Err(error) = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, element), &0.0f32)
         {
             first_error.get_or_insert(error);
         }
@@ -551,8 +544,7 @@ impl Drop for ListenerToken {
 }
 
 fn is_high_stereo(device_id: AudioObjectId) -> Result<bool, String> {
-    Ok(current_profile(device_id)? == STEREO_HFP_PROFILE
-        && is_48khz(nominal_sample_rate(device_id)?))
+    Ok(current_profile(device_id)? == STEREO_HFP_PROFILE && is_48khz(nominal_sample_rate(device_id)?))
 }
 
 fn is_48khz(rate: f64) -> bool {

@@ -1,3 +1,3 @@
 export default {
-  tagFilter: (tag) => tag.startsWith("v"),
+	tagFilter: (tag) => tag.startsWith('v'),
 };

@@ -1,7 +1,9 @@
-{"events": [
-  {"t": 0.10, "type": "tap", "key": "settings-menu-bar-icon-fixed"},
-  {"t": 0.20, "type": "key", "name": "Tab"},
-  {"t": 0.40, "type": "key", "name": "ArrowRight"},
-  {"t": 0.60, "type": "key", "name": "Home"},
-  {"t": 0.80, "type": "drag", "key": "panel-opacity", "dx": 100, "dur": 0.40}
-]}
+{
+	"events": [
+		{ "t": 0.1, "type": "tap", "key": "settings-menu-bar-icon-fixed" },
+		{ "t": 0.2, "type": "key", "name": "Tab" },
+		{ "t": 0.4, "type": "key", "name": "ArrowRight" },
+		{ "t": 0.6, "type": "key", "name": "Home" },
+		{ "t": 0.8, "type": "drag", "key": "panel-opacity", "dx": 100, "dur": 0.4 }
+	]
+}

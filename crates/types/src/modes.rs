@@ -167,16 +167,12 @@ fn curate<'a>(modes: &'a [ModeInfo], current: Option<&'a ModeInfo>) -> Curated<'
         .filter(|mode| {
             mode.desktop
                 && mode.flags & (VALID | SAFE) == VALID | SAFE
-                && mode.flags & (NEVER_SHOW | INTERLACED | TELEVISION | STRETCHED | REQUIRES_PAN)
-                    == 0
+                && mode.flags & (NEVER_SHOW | INTERLACED | TELEVISION | STRETCHED | REQUIRES_PAN) == 0
         })
         .collect::<Vec<_>>();
     let Some(native) = modes.iter().max_by_key(|mode| {
         let (width, height) = mode.resolution.pixels();
-        (
-            mode.flags & NATIVE != 0,
-            u64::from(width) * u64::from(height),
-        )
+        (mode.flags & NATIVE != 0, u64::from(width) * u64::from(height))
     }) else {
         return Curated::default();
     };
@@ -240,8 +236,7 @@ pub fn mode_list(modes: &[ModeInfo], current: Option<&ModeInfo>) -> ModeList {
         .filter_map(|(resolution, group)| {
             let target = representative(&group, current)?.into();
             let is_current = current.is_some_and(|mode| mode.resolution == resolution);
-            let native =
-                curated.hidpi && resolution.one_x() && resolution.pixels() == curated.native;
+            let native = curated.hidpi && resolution.one_x() && resolution.pixels() == curated.native;
             Some(ModeChoice {
                 target,
                 default: group.iter().any(|mode| mode.flags & DEFAULT != 0),
@@ -261,11 +256,7 @@ pub fn mode_list(modes: &[ModeInfo], current: Option<&ModeInfo>) -> ModeList {
     }
 }
 
-pub fn find(
-    modes: &[ModeInfo],
-    resolution: Resolution,
-    current: Option<&ModeInfo>,
-) -> Option<ModeInfo> {
+pub fn find(modes: &[ModeInfo], resolution: Resolution, current: Option<&ModeInfo>) -> Option<ModeInfo> {
     let group = curate(modes, current)
         .modes
         .into_iter()

@@ -1,6 +1,8 @@
-{"events": [
-  {"t": 0.30, "type": "key", "name": ",", "cmd": true},
-  {"t": 0.50, "type": "tap", "key": "skip-closed-lid-mic"},
-  {"t": 0.70, "type": "key", "name": "F9"},
-  {"t": 1.15, "type": "key", "name": "F9"}
-]}
+{
+	"events": [
+		{ "t": 0.3, "type": "key", "name": ",", "cmd": true },
+		{ "t": 0.5, "type": "tap", "key": "skip-closed-lid-mic" },
+		{ "t": 0.7, "type": "key", "name": "F9" },
+		{ "t": 1.15, "type": "key", "name": "F9" }
+	]
+}

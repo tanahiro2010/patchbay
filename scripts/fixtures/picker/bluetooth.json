@@ -1,4 +1,6 @@
-{"events": [
-  {"t": 0.1, "type": "tap", "key": "device-Output-Bluetooth:08-00-27-10-20-30"},
-  {"t": 0.8, "type": "key", "name": "Enter"}
-]}
+{
+	"events": [
+		{ "t": 0.1, "type": "tap", "key": "device-Output-Bluetooth:08-00-27-10-20-30" },
+		{ "t": 0.8, "type": "key", "name": "Enter" }
+	]
+}

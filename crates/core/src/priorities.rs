@@ -150,8 +150,7 @@ impl Priorities {
             }
         };
 
-        serde_json::from_slice(&bytes)
-            .map_err(|error| format!("Could not parse audio priorities: {error}"))
+        serde_json::from_slice(&bytes).map_err(|error| format!("Could not parse audio priorities: {error}"))
     }
 
     fn save(&self, path: &Path, preserve_original: bool) -> Result<(), String> {
@@ -334,9 +333,7 @@ fn preserve_unreadable_file(path: &Path) -> Result<(), String> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => {
-                return Err(format!(
-                    "Could not preserve unreadable audio priorities: {error}"
-                ));
+                return Err(format!("Could not preserve unreadable audio priorities: {error}"));
             }
         }
     }
@@ -350,8 +347,7 @@ fn create_temporary_file(path: &Path) -> Result<(File, PathBuf), String> {
 
     for _ in 0..100 {
         let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let temporary_path =
-            directory.join(format!(".priorities-{}-{sequence}.tmp", std::process::id()));
+        let temporary_path = directory.join(format!(".priorities-{}-{sequence}.tmp", std::process::id()));
         match OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -507,10 +503,7 @@ mod tests {
 
     #[test]
     fn menu_bar_icon_round_trips() {
-        for (mode, label) in [
-            (MenuBarIcon::Fixed, "fixed"),
-            (MenuBarIcon::Output, "output"),
-        ] {
+        for (mode, label) in [(MenuBarIcon::Fixed, "fixed"), (MenuBarIcon::Output, "output")] {
             let priorities = Priorities {
                 menu_bar_icon: mode,
                 ..Priorities::default()
@@ -518,9 +511,7 @@ mod tests {
             let json = serde_json::to_value(priorities).unwrap();
             assert_eq!(json["menu_bar_icon"], label);
             assert_eq!(
-                serde_json::from_value::<Priorities>(json)
-                    .unwrap()
-                    .menu_bar_icon,
+                serde_json::from_value::<Priorities>(json).unwrap().menu_bar_icon,
                 mode
             );
         }
@@ -653,11 +644,7 @@ mod tests {
             has_output: true,
         };
         let output = device("08:00:27:10:20:30:output", "Sony", Direction::Output, 2);
-        assert!(
-            priorities
-                .disconnected_bluetooth(&[output], &[paired])
-                .is_empty()
-        );
+        assert!(priorities.disconnected_bluetooth(&[output], &[paired]).is_empty());
     }
 
     #[test]
@@ -665,11 +652,7 @@ mod tests {
         let address = "08-00-27-10-20-30";
         let sony_uid = "08:00:27:10:20:30:output";
         let mut priorities = Priorities {
-            output: vec![
-                "speakers".to_owned(),
-                sony_uid.to_owned(),
-                "dock".to_owned(),
-            ],
+            output: vec!["speakers".to_owned(), sony_uid.to_owned(), "dock".to_owned()],
             ..Priorities::default()
         };
         let mut sony_input = device("08:00:27:10:20:30:input", "Sony", Direction::Input, 1);

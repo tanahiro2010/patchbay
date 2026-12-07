@@ -9,7 +9,10 @@ let
     inherit extensions;
   };
 
-  everywhere = [ "^#!" ];
+  everywhere = [
+    "^#!"
+    "spellchecker:"
+  ];
 
   notices = [
     "Copyright (\\(c\\)|©|\\d{4})"

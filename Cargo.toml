@@ -1,6 +1,21 @@
 [workspace]
-members = ["crates/audio", "crates/callback", "crates/core", "crates/display", "crates/types", "crates/ui"]
+members = [
+	"crates/audio",
+	"crates/callback",
+	"crates/core",
+	"crates/display",
+	"crates/types",
+	"crates/ui",
+]
 resolver = "3"
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+homepage = "https://github.com/x-ryoppippi/patchbay"
+license = "MIT"
 
 [workspace.dependencies]
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
@@ -8,24 +23,38 @@ objc2-application-services = { version = "0.3", default-features = false, featur
 objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std"] }
 objc2-core-audio = { version = "0.3", default-features = false, features = ["std"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSEvent", "objc2-core-graphics"] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEventTypes"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+	"std",
+	"NSEvent",
+	"objc2-core-graphics",
+] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+	"std",
+	"CGEventTypes",
+] }
 objc2-io-kit = { version = "0.3", default-features = false, features = ["std"] }
 objc2-io-bluetooth = { version = "0.3", default-features = false, features = ["std"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSString"] }
-rune = { git = "https://github.com/anomalyco/rune", rev = "9d01cca8194c3d052bb04d4c7ef629382870223d", default-features = false, features = ["accessibility", "embedded-fonts", "metal-backend"] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+	"std",
+	"NSBundle",
+	"NSString",
+] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "9d01cca8194c3d052bb04d4c7ef629382870223d", default-features = false, features = [
+	"accessibility",
+	"embedded-fonts",
+	"metal-backend",
+] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-[workspace.lints.rust]
-
 [package]
 name = "patchbay"
-version = "0.0.0"
-edition = "2024"
-rust-version = "1.100"
-publish = false
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+homepage.workspace = true
+license.workspace = true
 
 [lints]
 workspace = true
@@ -44,10 +73,22 @@ tempfile = "3"
 [target.'cfg(target_os = "macos")'.dependencies]
 patchbay-callback = { path = "crates/callback" }
 objc2-application-services = { workspace = true, features = ["HIServices", "AXUIElement"] }
-objc2-core-foundation = { workspace = true, features = ["CFMachPort", "CFRunLoop", "CFNotificationCenter", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-foundation = { workspace = true, features = [
+	"CFMachPort",
+	"CFRunLoop",
+	"CFNotificationCenter",
+	"CFDictionary",
+	"CFNumber",
+	"CFString",
+] }
 objc2.workspace = true
 objc2-app-kit.workspace = true
-objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
+objc2-service-management = { version = "0.3", default-features = false, features = [
+	"std",
+	"SMAppService",
+	"objc2",
+	"objc2-foundation",
+] }
 objc2-core-graphics = { workspace = true, features = ["CGEvent", "CGDirectDisplay", "CGError"] }
 
 [patch.crates-io]
@@ -60,6 +101,12 @@ accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "9d01cca8
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "9d01cca8194c3d052bb04d4c7ef629382870223d" }
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "9d01cca8194c3d052bb04d4c7ef629382870223d" }
 
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
 [profile.dev.package."*"]
 debug = "line-tables-only"
 
@@ -68,3 +115,8 @@ opt-level = "z"
 lto = "fat"
 codegen-units = 1
 strip = true
+
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = false

@@ -19,11 +19,7 @@ pub enum Msg {
     CancelClick(String),
     CancelDrop,
     Mute(patchbay_types::Direction),
-    Volume(
-        patchbay_types::Direction,
-        f32,
-        crate::effects::VolumeGesture,
-    ),
+    Volume(patchbay_types::Direction, f32, crate::effects::VolumeGesture),
     AdjustVolume(patchbay_types::Direction, f32),
     Display(DisplayMsg),
     TrayReady,

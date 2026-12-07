@@ -18,10 +18,7 @@ pub enum Launch {
 
 pub fn start(open_picker: impl Fn() + Send + 'static) -> io::Result<Launch> {
     let dir = runtime_dir()?.join(crate::ID);
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&dir)?;
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
     let Some(socket) = bind_or_reopen(&dir)? else {
         return Ok(Launch::Forwarded);
     };
@@ -45,17 +42,9 @@ pub fn start(open_picker: impl Fn() + Send + 'static) -> io::Result<Launch> {
 fn runtime_dir() -> io::Result<PathBuf> {
     let mut bytes = [0u8; libc::PATH_MAX as usize];
     // SAFETY: `bytes` is a writable buffer of `bytes.len()` bytes, confstr writes at most that many including the terminating NUL, and it keeps no pointer after returning.
-    let len = unsafe {
-        libc::confstr(
-            libc::_CS_DARWIN_USER_DIR,
-            bytes.as_mut_ptr().cast(),
-            bytes.len(),
-        )
-    };
+    let len = unsafe { libc::confstr(libc::_CS_DARWIN_USER_DIR, bytes.as_mut_ptr().cast(), bytes.len()) };
     if len <= 1 || len > bytes.len() {
-        return Err(io::Error::other(
-            "could not locate the Darwin user directory",
-        ));
+        return Err(io::Error::other("could not locate the Darwin user directory"));
     }
     Ok(OsStr::from_bytes(&bytes[..len - 1]).into())
 }
@@ -119,10 +108,7 @@ mod tests {
             assert_eq!(owner.recv(&mut byte).unwrap(), 1);
             assert_eq!(byte, [1]);
         }
-        assert_eq!(
-            owner.recv(&mut [0]).unwrap_err().kind(),
-            ErrorKind::WouldBlock
-        );
+        assert_eq!(owner.recv(&mut [0]).unwrap_err().kind(), ErrorKind::WouldBlock);
     }
 
     #[test]

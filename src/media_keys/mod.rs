@@ -353,9 +353,7 @@ impl Worker {
         self.route = active_route();
         self.displays = display::ddc_display_ids()
             .into_iter()
-            .filter_map(|(id, device)| {
-                Level::read(device, display::brightness).map(|level| (id, level))
-            })
+            .filter_map(|(id, device)| Level::read(device, display::brightness).map(|level| (id, level)))
             .collect();
         let gate = Gate {
             displays: self.displays.keys().copied().collect(),
@@ -392,10 +390,8 @@ impl Worker {
 
     fn apply(&mut self, actions: impl Iterator<Item = QueuedAction>) {
         let revision = self.revision();
-        let batch = fold(
-            actions
-                .filter_map(|queued| (revision == Some(queued.revision)).then_some(queued.action)),
-        );
+        let batch =
+            fold(actions.filter_map(|queued| (revision == Some(queued.revision)).then_some(queued.action)));
         let Some(revision) = revision else { return };
         if batch.audio.is_empty() && batch.brightness.is_empty() {
             return;
@@ -433,12 +429,7 @@ impl Worker {
         }
     }
 
-    fn apply_audio(
-        &mut self,
-        revision: u64,
-        route: &mut Route,
-        steps: AudioSteps,
-    ) -> Result<(), String> {
+    fn apply_audio(&mut self, revision: u64, route: &mut Route, steps: AudioSteps) -> Result<(), String> {
         if self.revision() != Some(revision) {
             return Ok(());
         }
@@ -493,12 +484,7 @@ impl Worker {
         Ok(())
     }
 
-    fn apply_brightness(
-        &self,
-        revision: u64,
-        level: &mut Level<f32>,
-        steps: Steps,
-    ) -> Result<(), String> {
+    fn apply_brightness(&self, revision: u64, level: &mut Level<f32>, steps: Steps) -> Result<(), String> {
         if self.revision() != Some(revision) {
             return Ok(());
         }
@@ -529,10 +515,7 @@ impl Worker {
                 gate.mute = false;
             }
         }
-        self.report(Outcome::Failed {
-            brightness,
-            message,
-        });
+        self.report(Outcome::Failed { brightness, message });
         self.schedule_refresh(RETRY_DELAY);
     }
 
@@ -571,9 +554,5 @@ fn active_route() -> Option<Route> {
     } else {
         display::muted(&level.display)
     };
-    Some(Route {
-        device,
-        level,
-        muted,
-    })
+    Some(Route { device, level, muted })
 }

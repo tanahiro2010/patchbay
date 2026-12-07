@@ -1,8 +1,10 @@
-{"events": [
-  {"t": 0.20, "type": "tap", "key": "open-at-login"},
-  {"t": 0.40, "type": "key", "name": " "},
-  {"t": 0.60, "type": "tap", "key": "open-at-login"},
-  {"t": 0.80, "type": "key", "name": "F2"},
-  {"t": 0.90, "type": "key", "name": "Tab"},
-  {"t": 1.00, "type": "key", "name": " "}
-]}
+{
+	"events": [
+		{ "t": 0.2, "type": "tap", "key": "open-at-login" },
+		{ "t": 0.4, "type": "key", "name": " " },
+		{ "t": 0.6, "type": "tap", "key": "open-at-login" },
+		{ "t": 0.8, "type": "key", "name": "F2" },
+		{ "t": 0.9, "type": "key", "name": "Tab" },
+		{ "t": 1.0, "type": "key", "name": " " }
+	]
+}

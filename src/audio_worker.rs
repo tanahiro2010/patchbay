@@ -75,10 +75,7 @@ pub fn poll_external_controls(
             thread::sleep(Duration::from_secs(1));
         }
 
-        handle.report(Report::Audio(AudioReport::PollStopped {
-            identity,
-            cancelled,
-        }));
+        handle.report(Report::Audio(AudioReport::PollStopped { identity, cancelled }));
     });
 }
 

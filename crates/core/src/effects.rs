@@ -61,14 +61,8 @@ use std::sync::{Arc, atomic::AtomicBool};
 
 #[derive(Clone, Copy)]
 pub enum ExternalWrite {
-    Volume {
-        value: f32,
-        original: Control<f32>,
-    },
-    Mute {
-        muted: bool,
-        original: Control<bool>,
-    },
+    Volume { value: f32, original: Control<f32> },
+    Mute { muted: bool, original: Control<bool> },
 }
 
 pub enum AudioReport {

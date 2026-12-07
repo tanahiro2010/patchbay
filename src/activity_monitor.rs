@@ -65,10 +65,7 @@ impl Monitor {
                         None
                     } else {
                         report(
-                            audio::active_routes(
-                                enabled & MIC_ALERT != 0,
-                                enabled & OUTPUT_ALERT != 0,
-                            ),
+                            audio::active_routes(enabled & MIC_ALERT != 0, enabled & OUTPUT_ALERT != 0),
                             &mut audio_error,
                         )
                         .and_then(|routes| {
@@ -84,8 +81,7 @@ impl Monitor {
                             state.activity = activity;
                             state.sequence += 1;
                             tx.animated();
-                            let _ =
-                                crate::tray_anchor::place(&handle, tray.as_deref(), WIDTH, None);
+                            let _ = crate::tray_anchor::place(&handle, tray.as_deref(), WIDTH, None);
                             handle.show();
                         });
                         expires = Some(Instant::now() + POPUP_DURATION);

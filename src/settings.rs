@@ -34,19 +34,15 @@ impl Settings {
 pub fn locate() -> Result<Settings, String> {
     let home = env::var_os("HOME")
         .ok_or_else(|| "Could not locate the home directory for audio priorities".to_owned())?;
-    Ok(prepare(
-        &PathBuf::from(home).join("Library/Application Support"),
-    ))
+    Ok(prepare(&PathBuf::from(home).join("Library/Application Support")))
 }
 
 fn prepare(support: &Path) -> Settings {
     let current = support.join("Patchbay");
-    let priorities_error = migrate(&support.join(LEGACY), &current)
-        .err()
-        .filter(|error| {
-            eprintln!("Could not migrate Patchbay settings: {error}");
-            support.join(LEGACY).join(PRIORITIES).exists() && !current.join(PRIORITIES).exists()
-        });
+    let priorities_error = migrate(&support.join(LEGACY), &current).err().filter(|error| {
+        eprintln!("Could not migrate Patchbay settings: {error}");
+        support.join(LEGACY).join(PRIORITIES).exists() && !current.join(PRIORITIES).exists()
+    });
     Settings {
         directory: current,
         priorities_error,
@@ -143,11 +139,7 @@ mod tests {
         let current = prepare(support.path());
         let path = current.directory.join(PRIORITIES);
         let (file, _) = current.load_priorities();
-        let PriorityFile::LoadFailed {
-            path: failed,
-            error,
-        } = file
-        else {
+        let PriorityFile::LoadFailed { path: failed, error } = file else {
             panic!("failed migration must block automatic saves");
         };
         assert_eq!(failed, path);
@@ -179,10 +171,7 @@ mod tests {
         fs::write(legacy.join("unrelated"), b"other").unwrap();
         let current = prepare(support.path()).directory;
         assert_eq!(current, support.path().join("Patchbay"));
-        assert_eq!(
-            fs::read(current.join(PRIORITIES)).unwrap(),
-            b"old priorities"
-        );
+        assert_eq!(fs::read(current.join(PRIORITIES)).unwrap(), b"old priorities");
         assert_eq!(fs::read(current.join(DDC_AUDIO)).unwrap(), b"old levels");
         assert!(!current.join("unrelated").exists());
         fs::write(current.join(PRIORITIES), b"new priorities").unwrap();
@@ -193,10 +182,7 @@ mod tests {
         prepare(support.path());
         assert!(!current.join(PRIORITIES).exists());
         assert!(!current.join(DDC_AUDIO).exists());
-        assert_eq!(
-            fs::read(legacy.join(PRIORITIES)).unwrap(),
-            b"old priorities"
-        );
+        assert_eq!(fs::read(legacy.join(PRIORITIES)).unwrap(), b"old priorities");
         assert_eq!(fs::read(legacy.join(DDC_AUDIO)).unwrap(), b"old levels");
     }
 
@@ -235,10 +221,7 @@ mod tests {
             fs::write(current.join(readable), b"saved by Patchbay").unwrap();
             fs::set_permissions(&source, permissions).unwrap();
             prepare(support.path());
-            assert_eq!(
-                fs::read(current.join(readable)).unwrap(),
-                b"saved by Patchbay"
-            );
+            assert_eq!(fs::read(current.join(readable)).unwrap(), b"saved by Patchbay");
             assert_eq!(
                 fs::read(current.join(blocked)).unwrap(),
                 fs::read(source).unwrap()
@@ -260,10 +243,7 @@ mod tests {
             fs::read(managed.path().join(PRIORITIES)).unwrap(),
             b"old priorities"
         );
-        assert_eq!(
-            fs::read(managed.path().join(DDC_AUDIO)).unwrap(),
-            b"old levels"
-        );
+        assert_eq!(fs::read(managed.path().join(DDC_AUDIO)).unwrap(), b"old levels");
         assert!(managed.path().join(MIGRATION).is_dir());
     }
 
@@ -276,10 +256,7 @@ mod tests {
 
         let current = prepare(support.path()).directory;
 
-        assert_eq!(
-            fs::read(current.join(PRIORITIES)).unwrap(),
-            b"old priorities"
-        );
+        assert_eq!(fs::read(current.join(PRIORITIES)).unwrap(), b"old priorities");
         assert!(current.join(MIGRATION).is_dir());
     }
 
@@ -292,10 +269,7 @@ mod tests {
         std::os::unix::fs::symlink(&dotfile, legacy.join(PRIORITIES)).unwrap();
         let current = prepare(support.path()).directory;
         fs::remove_file(dotfile).unwrap();
-        assert_eq!(
-            fs::read(current.join(PRIORITIES)).unwrap(),
-            b"old priorities"
-        );
+        assert_eq!(fs::read(current.join(PRIORITIES)).unwrap(), b"old priorities");
     }
 
     #[test]

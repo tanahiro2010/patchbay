@@ -1,5 +1,9 @@
 [default]
-locale = "en-us"
+locale = 'en-us'
+extend-ignore-re = [
+	"(?s)(#|//)\\s*spellchecker:off.*?\\n\\s*(#|//)\\s*spellchecker:on",
+	"(?Rm)^.*#\\s*spellchecker:disable-line$",
+]
 
 [default.extend-words]
 artefact = "artefact"
@@ -8,7 +12,6 @@ authorisation = "authorisation"
 behaviour = "behaviour"
 centre = "centre"
 colour = "colour"
-inpt = "inpt"
 labelled = "labelled"
 licence = "licence"
 licences = "licences"
@@ -19,20 +22,16 @@ notarised = "notarised"
 notarises = "notarises"
 recognises = "recognises"
 serialise = "serialise"
-shal = "shal"
 stabilising = "stabilising"
 stylised = "stylised"
 
 [files]
 ignore-hidden = false
 extend-exclude = [
-  ".git",
-  ".direnv",
-  "target",
-  "result",
-  "dist",
-  "Cargo.lock",
-  "flake.lock",
-  "pnpm-lock.yaml",
-  "packaging/licences",
+	".git",
+	"target",
+	"Cargo.lock",
+	"flake.lock",
+	"pnpm-lock.yaml",
+	"packaging/licences",
 ]

@@ -1,8 +1,8 @@
 use patchbay_types::modes::{Resolution, refresh_label};
 use rune::{
-    Align, Color, Curve, Cx, Easing, El, HasPopup, HelpKey, Icon, Key, LoopSpec, Phase, Pick,
-    PopupAnchor, PopupItem, PopupMenu, ScrollSpec, SystemMaterial, TextStyle, Transition, Tx, col,
-    el, icon, row, spacer, text,
+    Align, Color, Curve, Cx, Easing, El, HasPopup, HelpKey, Icon, Key, LoopSpec, Phase, Pick, PopupAnchor,
+    PopupItem, PopupMenu, ScrollSpec, SystemMaterial, TextStyle, Transition, Tx, col, el, icon, row, spacer,
+    text,
 };
 
 use crate::icons::{DISPLAY, LAPTOP, audio_glyph, kind_glyph};
@@ -93,9 +93,7 @@ impl Palette {
         let dark = cx.system_dark();
         let increased_contrast = cx.system_increased_contrast();
         let accent = accent.map_or_else(|| cx.accent(), |index| rune::tok::accent(index, dark));
-        let hex = |dark_hex, light_hex| {
-            rune::color::hex(if dark { dark_hex } else { light_hex }).unwrap()
-        };
+        let hex = |dark_hex, light_hex| rune::color::hex(if dark { dark_hex } else { light_hex }).unwrap();
         let label = hex("#F5F5F7", "#1D1D1F");
         let secondary = hex("#C4C4CA", "#4B4B52");
         let ink = if dark { Color::WHITE } else { Color::BLACK };
@@ -112,8 +110,7 @@ impl Palette {
             hex("#2A2A2E", "#ECECEF")
         } else {
             let alpha = opacity.percent(dark) as f32 / 100.0;
-            hex("#1E1E22", "#F6F6F8")
-                .alpha((alpha + if increased_contrast { 0.15 } else { 0.0 }).min(1.0))
+            hex("#1E1E22", "#F6F6F8").alpha((alpha + if increased_contrast { 0.15 } else { 0.0 }).min(1.0))
         };
         Self {
             label,
@@ -161,11 +158,7 @@ impl Palette {
             .size(diameter, diameter)
             .radius(diameter / 2.0)
             .fill(Color::WHITE)
-            .shadow(
-                0.5,
-                2.0,
-                Color::BLACK.alpha(if self.dark { 0.30 } else { 0.20 }),
-            );
+            .shadow(0.5, 2.0, Color::BLACK.alpha(if self.dark { 0.30 } else { 0.20 }));
         if self.dark {
             thumb
         } else {
@@ -300,11 +293,7 @@ fn switch(
         .radius(7.0)
         .hover_fill(palette.hover)
         .press_fill(palette.press)
-        .child(
-            label(title, title_size, 400.0, palette.label)
-                .grow(1.0)
-                .shrink(),
-        )
+        .child(label(title, title_size, 400.0, palette.label).grow(1.0).shrink())
         .children(trailing)
         .child(track.child(palette.thumb(14.0)))
 }
@@ -314,9 +303,7 @@ fn settings(picker: &Root, palette: &Palette) -> El {
         "settings",
         "Settings",
         picker.settings_open,
-        picker
-            .show_shortcuts
-            .then(|| shortcut_hint("⌘,", 11.0, palette)),
+        picker.show_shortcuts.then(|| shortcut_hint("⌘,", 11.0, palette)),
         palette,
         |picker: &mut Root, tx| {
             send(picker, tx, Msg::ToggleSettings);
@@ -347,13 +334,7 @@ fn settings(picker: &Root, palette: &Palette) -> El {
             control
         }
     };
-    let divider = || {
-        el().h(1.0)
-            .mx(8.0)
-            .my(4.0)
-            .fill(palette.separator)
-            .a11y_hidden()
-    };
+    let divider = || el().h(1.0).mx(8.0).my(4.0).fill(palette.separator).a11y_hidden();
     let appearance = col()
         .key("settings-appearance")
         .w_full()
@@ -362,12 +343,7 @@ fn settings(picker: &Root, palette: &Palette) -> El {
             "settings-menu-bar-icon",
             "Menu bar icon",
             [
-                (
-                    MenuBarIcon::Output,
-                    "output",
-                    "Output device",
-                    "Output device",
-                ),
+                (MenuBarIcon::Output, "output", "Output device", "Output device"),
                 (MenuBarIcon::Fixed, "fixed", "Default", "Default"),
             ],
             picker.priorities.menu_bar_icon,
@@ -524,11 +500,7 @@ fn open_at_login(status: LoginItemStatus, error: Option<&str>, palette: &Palette
         );
     }
     if let Some(message) = error {
-        row_group =
-            row_group.child(
-                el().px(8.0)
-                    .child(label(message, 11.0, 600.0, palette.warning)),
-            );
+        row_group = row_group.child(el().px(8.0).child(label(message, 11.0, 600.0, palette.warning)));
     }
     row_group
 }
@@ -545,9 +517,7 @@ fn panel_opacity_row(picker: &Root, palette: &Palette) -> El {
         send(
             picker,
             tx,
-            Msg::Setting(Setting::PanelOpacity(PanelOpacity::from_percent(
-                percent, dark,
-            ))),
+            Msg::Setting(Setting::PanelOpacity(PanelOpacity::from_percent(percent, dark))),
         );
     };
     let track = slider_track(Some(fraction), false, palette)
@@ -599,12 +569,12 @@ fn panel_opacity_row(picker: &Root, palette: &Palette) -> El {
         .center_y()
         .child(label(TITLE, 13.0, 400.0, palette.label))
         .child(track)
-        .child(row().w(READOUT_W).justify_end().child(label(
-            readout,
-            11.0,
-            500.0,
-            palette.secondary,
-        )))
+        .child(
+            row()
+                .w(READOUT_W)
+                .justify_end()
+                .child(label(readout, 11.0, 500.0, palette.secondary)),
+        )
 }
 
 fn hardware_keys_permission(picker: &Root, palette: &Palette) -> Option<El> {
@@ -624,19 +594,15 @@ fn hardware_keys_permission(picker: &Root, palette: &Palette) -> Option<El> {
         KeyAccess::Off | KeyAccess::Active => return None,
     };
     Some(
-        col()
-            .key("hardware-keys-permission")
-            .w_full()
-            .pl(8.0)
-            .child(
-                row()
-                    .h(26.0)
-                    .pr(8.0)
-                    .center_y()
-                    .child(status.invalid(true))
-                    .child(spacer())
-                    .children(button),
-            ),
+        col().key("hardware-keys-permission").w_full().pl(8.0).child(
+            row()
+                .h(26.0)
+                .pr(8.0)
+                .center_y()
+                .child(status.invalid(true))
+                .child(spacer())
+                .children(button),
+        ),
     )
 }
 
@@ -724,36 +690,40 @@ fn visibility_settings(picker: &Root, palette: &Palette) -> El {
         }
     }
 
-    section.child(col().key("visibility-options").w_full().pl(8.0).children(
-        groups.into_iter().map(|(name, devices)| {
-            row()
-                .key(format!("visibility-device-{name}"))
-                .w_full()
-                .px(8.0)
-                .gap(6.0)
-                .center_y()
-                .child({
-                    let group = name.to_owned();
-                    label(name, DEVICE_TEXT_SIZE, 400.0, palette.label)
-                        .grow(1.0)
-                        .shrink()
-                        .key(format!("visibility-label-{name}"))
-                        .role("button")
-                        .label(format!("Show or hide all {name} routes"))
-                        .on_press_tx(move |picker: &mut Root, tx| {
-                            send(picker, tx, Msg::ToggleVisibilityGroup(group.clone()));
-                        })
-                })
-                .children([Direction::Input, Direction::Output].map(|direction| {
-                    col().w(VISIBILITY_CONTROL_WIDTH).children(
-                        devices
-                            .iter()
-                            .filter(|device| device.direction == direction)
-                            .map(|device| visibility_switch(device, picker, palette)),
-                    )
-                }))
-        }),
-    ))
+    section.child(
+        col()
+            .key("visibility-options")
+            .w_full()
+            .pl(8.0)
+            .children(groups.into_iter().map(|(name, devices)| {
+                row()
+                    .key(format!("visibility-device-{name}"))
+                    .w_full()
+                    .px(8.0)
+                    .gap(6.0)
+                    .center_y()
+                    .child({
+                        let group = name.to_owned();
+                        label(name, DEVICE_TEXT_SIZE, 400.0, palette.label)
+                            .grow(1.0)
+                            .shrink()
+                            .key(format!("visibility-label-{name}"))
+                            .role("button")
+                            .label(format!("Show or hide all {name} routes"))
+                            .on_press_tx(move |picker: &mut Root, tx| {
+                                send(picker, tx, Msg::ToggleVisibilityGroup(group.clone()));
+                            })
+                    })
+                    .children([Direction::Input, Direction::Output].map(|direction| {
+                        col().w(VISIBILITY_CONTROL_WIDTH).children(
+                            devices
+                                .iter()
+                                .filter(|device| device.direction == direction)
+                                .map(|device| visibility_switch(device, picker, palette)),
+                        )
+                    }))
+            })),
+    )
 }
 
 fn visibility_switch(device: &Device, picker: &Root, palette: &Palette) -> El {
@@ -839,10 +809,7 @@ fn device_disc(device: &Device, state: &RowState, compact: bool, palette: &Palet
     let disc = disc(size).key("device-disc");
     let (disc, colour) = match state {
         _ if device.active => (disc.fill(palette.in_use), palette.on_in_use),
-        RowState::Failed(..) => (
-            disc.border(1.0, palette.warning.alpha(0.60)),
-            palette.warning,
-        ),
+        RowState::Failed(..) => (disc.border(1.0, palette.warning.alpha(0.60)), palette.warning),
         RowState::Disconnected => (disc.border(1.0, palette.ring), palette.tertiary),
         RowState::Connecting => (disc.border(1.0, palette.ring), palette.secondary),
         RowState::LidClosed => (disc.fill(palette.well), palette.tertiary),
@@ -885,15 +852,9 @@ fn device_row(
                 Action::Connect(_) => "Couldn't connect",
                 Action::Disconnect => "Couldn't disconnect",
             };
-            (
-                format!("{text}: {error}"),
-                Some((text, palette.warning, error)),
-            )
+            (format!("{text}: {error}"), Some((text, palette.warning, error)))
         }
-        RowState::Connecting => (
-            "Connecting".to_owned(),
-            Some(("Connecting…", palette.label, "")),
-        ),
+        RowState::Connecting => ("Connecting".to_owned(), Some(("Connecting…", palette.label, ""))),
         RowState::Disconnecting => (
             "Disconnecting".to_owned(),
             Some(("Disconnecting…", palette.label, "")),
@@ -905,22 +866,14 @@ fn device_row(
         RowState::Disconnected => ("Not connected".to_owned(), None),
         _ if hidden => ("In use, hidden".to_owned(), None),
         RowState::InUse => ("In use".to_owned(), None),
-        RowState::Idle if !device.can_be_default => {
-            ("Cannot be the default device".to_owned(), None)
-        }
+        RowState::Idle if !device.can_be_default => ("Cannot be the default device".to_owned(), None),
         RowState::Idle => ("Available".to_owned(), None),
     };
     let compact = picker.priorities.compact_rows;
-    let height = if compact {
-        COMPACT_ROW_HEIGHT
-    } else {
-        ROW_HEIGHT
-    };
+    let height = if compact { COMPACT_ROW_HEIGHT } else { ROW_HEIGHT };
     let name_colour = match state {
         RowState::LidClosed if !selected && !device.active => palette.tertiary,
-        _ if !device.available || matches!(state, RowState::LidClosed) && !device.active => {
-            palette.secondary
-        }
+        _ if !device.available || matches!(state, RowState::LidClosed) && !device.active => palette.secondary,
         _ => palette.label,
     };
     let invalid = matches!(state, RowState::Failed(..));
@@ -983,28 +936,24 @@ fn device_row(
                     return;
                 };
                 let key = key.clone();
-                tx.popup_menu(
-                    menu,
-                    press,
-                    move |picker: &mut Root, picked, tx| match picked {
-                        Some("connect") => {
-                            send(picker, tx, Msg::Connect(key.clone(), true));
-                        }
-                        Some("disconnect") => {
-                            send(picker, tx, Msg::Connect(key.clone(), false));
-                        }
-                        Some("move-up") => {
-                            send(picker, tx, Msg::MovePriority(key.clone(), -1));
-                        }
-                        Some("move-down") => {
-                            send(picker, tx, Msg::MovePriority(key.clone(), 1));
-                        }
-                        Some("hide") => {
-                            send(picker, tx, Msg::ToggleVisibilityFor(key.clone()));
-                        }
-                        _ => (),
-                    },
-                );
+                tx.popup_menu(menu, press, move |picker: &mut Root, picked, tx| match picked {
+                    Some("connect") => {
+                        send(picker, tx, Msg::Connect(key.clone(), true));
+                    }
+                    Some("disconnect") => {
+                        send(picker, tx, Msg::Connect(key.clone(), false));
+                    }
+                    Some("move-up") => {
+                        send(picker, tx, Msg::MovePriority(key.clone(), -1));
+                    }
+                    Some("move-down") => {
+                        send(picker, tx, Msg::MovePriority(key.clone(), 1));
+                    }
+                    Some("hide") => {
+                        send(picker, tx, Msg::ToggleVisibilityFor(key.clone()));
+                    }
+                    _ => (),
+                });
             }
         })
         .on_drag({
@@ -1059,11 +1008,7 @@ fn device_row(
         } else {
             Color::TRANSPARENT
         })
-        .hover_fill(if selected {
-            palette.selected
-        } else {
-            palette.hover
-        })
+        .hover_fill(if selected { palette.selected } else { palette.hover })
         .press_fill(palette.press)
         .child(
             label(
@@ -1153,9 +1098,7 @@ fn device_row(
 
 fn device_menu(picker: &Root, key: &str) -> Option<PopupMenu> {
     let devices = picker.visible_devices();
-    let rank = devices
-        .iter()
-        .position(|device| device_key(device) == key)?;
+    let rank = devices.iter().position(|device| device_key(device) == key)?;
     let device = devices[rank];
     let mut menu = PopupMenu::new();
     if device.bluetooth
@@ -1197,10 +1140,7 @@ fn device_menu(picker: &Root, key: &str) -> Option<PopupMenu> {
 
 fn stereo_hfp_row(picker: &Root, device: &Device, palette: &Palette) -> El {
     let status = if picker.priorities.stereo_hfp {
-        let current = picker
-            .airpods_status
-            .as_ref()
-            .filter(|(id, _)| *id == device.id);
+        let current = picker.airpods_status.as_ref().filter(|(id, _)| *id == device.id);
         match current.map(|(_, status)| status.as_str()) {
             None => Some("Checking AirPods…"),
             Some("48 kHz Stereo HFP") => None,
@@ -1209,26 +1149,22 @@ fn stereo_hfp_row(picker: &Root, device: &Device, palette: &Palette) -> El {
     } else {
         None
     };
-    col()
-        .key("airpods-controls")
-        .w_full()
-        .pl(NAME_X - 8.0)
-        .child(
-            switch(
-                "airpods-stereo",
-                "Stereo HFP",
-                DEVICE_TEXT_SIZE,
-                picker.priorities.stereo_hfp,
-                status.map(|status| {
-                    label(status, 11.0, 500.0, palette.secondary)
-                        .help(status)
-                        .max_w(150.0)
-                }),
-                palette,
-                Setting::StereoHfp,
-            )
-            .help(STEREO_HELP),
+    col().key("airpods-controls").w_full().pl(NAME_X - 8.0).child(
+        switch(
+            "airpods-stereo",
+            "Stereo HFP",
+            DEVICE_TEXT_SIZE,
+            picker.priorities.stereo_hfp,
+            status.map(|status| {
+                label(status, 11.0, 500.0, palette.secondary)
+                    .help(status)
+                    .max_w(150.0)
+            }),
+            palette,
+            Setting::StereoHfp,
         )
+        .help(STEREO_HELP),
+    )
 }
 
 fn heading(title: &str, palette: &Palette) -> El {
@@ -1241,12 +1177,7 @@ fn heading(title: &str, palette: &Palette) -> El {
         .child(label(title, 11.5, 600.0, palette.secondary))
 }
 
-fn device_section(
-    picker: &Root,
-    devices: &[&Device],
-    direction: Direction,
-    palette: &Palette,
-) -> El {
+fn device_section(picker: &Root, devices: &[&Device], direction: Direction, palette: &Palette) -> El {
     let title = direction.label();
     let mut list = col()
         .key(format!("list-{title}"))
@@ -1318,11 +1249,7 @@ fn slider_track(level: Option<f32>, muted: bool, palette: &Palette) -> El {
                             el().h(TRACK)
                                 .pin(Some(-KNOB / 2.0), Some(track_y), Some(0.0), None)
                                 .radius(TRACK / 2.0)
-                                .fill(if muted {
-                                    palette.tertiary
-                                } else {
-                                    palette.label
-                                }),
+                                .fill(if muted { palette.tertiary } else { palette.label }),
                         )
                         .child(palette.thumb(KNOB).pin(
                             None,
@@ -1401,11 +1328,7 @@ fn audio_controls(picker: &Root, direction: Direction, palette: &Palette) -> El 
     }
     let line = if controls.volume.is_available() {
         let level = controls.volume.value();
-        let control_label = if output {
-            "Output volume"
-        } else {
-            "Input gain"
-        };
+        let control_label = if output { "Output volume" } else { "Input gain" };
         let mut track = slider_track(level, muted, palette)
             .key(format!("volume-slider-{title}"))
             .label(control_label)
@@ -1417,11 +1340,7 @@ fn audio_controls(picker: &Root, direction: Direction, palette: &Palette) -> El 
                 );
             })
             .on_step(move |picker: &mut Root, steps, tx| {
-                send(
-                    picker,
-                    tx,
-                    Msg::AdjustVolume(direction, steps as f32 * 0.05),
-                );
+                send(picker, tx, Msg::AdjustVolume(direction, steps as f32 * 0.05));
             })
             .on_key(move |picker: &mut Root, event, tx| {
                 if event.mods.cmd || event.mods.ctrl || event.mods.alt {
@@ -1446,11 +1365,7 @@ fn audio_controls(picker: &Root, direction: Direction, palette: &Palette) -> El 
             })
             .on_drag(move |picker: &mut Root, drag, tx| {
                 if drag.phase == Phase::Down {
-                    drag.data = picker
-                        .controls(direction)
-                        .volume
-                        .value()
-                        .unwrap_or(f32::NAN);
+                    drag.data = picker.controls(direction).volume.value().unwrap_or(f32::NAN);
                 }
                 let value = if drag.cancelled() {
                     drag.data
@@ -1459,19 +1374,11 @@ fn audio_controls(picker: &Root, direction: Direction, palette: &Palette) -> El 
                 };
                 if drag.phase == Phase::Up {
                     {
-                        send(
-                            picker,
-                            tx,
-                            Msg::Volume(direction, value, VolumeGesture::Finish),
-                        );
+                        send(picker, tx, Msg::Volume(direction, value, VolumeGesture::Finish));
                     };
                 } else {
                     {
-                        send(
-                            picker,
-                            tx,
-                            Msg::Volume(direction, value, VolumeGesture::Drag),
-                        );
+                        send(picker, tx, Msg::Volume(direction, value, VolumeGesture::Drag));
                     };
                 }
                 tx.instant();
@@ -1488,12 +1395,7 @@ fn audio_controls(picker: &Root, direction: Direction, palette: &Palette) -> El 
             match level {
                 None => label("—", 11.0, 500.0, palette.secondary),
                 Some(_) if muted => label("Muted", 11.0, 600.0, palette.secondary),
-                Some(level) => label(
-                    format!("{:.0}%", level * 100.0),
-                    11.0,
-                    500.0,
-                    palette.secondary,
-                ),
+                Some(level) => label(format!("{:.0}%", level * 100.0), 11.0, 500.0, palette.secondary),
             }
         };
         slider_row(leading, Some(track), readout)
@@ -1535,11 +1437,10 @@ fn display_controls(picker: &Root, palette: &Palette) -> El {
         } else {
             "Finding displays…"
         };
-        section =
-            section.child(
-                el().pl(NAME_X)
-                    .child(label(status, 11.0, 500.0, palette.secondary)),
-            );
+        section = section.child(
+            el().pl(NAME_X)
+                .child(label(status, 11.0, 500.0, palette.secondary)),
+        );
     }
     for entry in &panel.screens {
         let screen = &entry.screen;
@@ -1554,19 +1455,14 @@ fn display_controls(picker: &Root, palette: &Palette) -> El {
         section = section.child(block.child(resolution_row(entry, level, panel.applying, palette)));
     }
     for level in brightness_only {
-        let mut block = col()
-            .key(format!("display-{}", level.display.uuid))
-            .w_full();
+        let mut block = col().key(format!("display-{}", level.display.uuid)).w_full();
         if blocks > 1 {
             block = block.child(heading(&level.display.name, palette));
         }
         section = section.child(block.child(brightness_row(picker, level, palette)));
     }
     if let Some(issue) = &panel.issue {
-        section = section.child(
-            el().pl(NAME_X)
-                .child(label(issue, 11.0, 600.0, palette.warning)),
-        );
+        section = section.child(el().pl(NAME_X).child(label(issue, 11.0, 600.0, palette.warning)));
     }
     section
 }
@@ -1624,11 +1520,7 @@ fn brightness_row(picker: &Root, entry: &displays::DisplayLevel, palette: &Palet
                     Key::End => 1.0,
                     _ => return false,
                 };
-                send(
-                    picker,
-                    tx,
-                    Msg::Display(DisplayMsg::Set(uuid.clone(), next)),
-                );
+                send(picker, tx, Msg::Display(DisplayMsg::Set(uuid.clone(), next)));
                 true
             }
         })
@@ -1651,11 +1543,7 @@ fn brightness_row(picker: &Root, entry: &displays::DisplayLevel, palette: &Palet
                         }),
                     );
                 } else {
-                    send(
-                        picker,
-                        tx,
-                        Msg::Display(DisplayMsg::Preview(uuid.clone(), next)),
-                    );
+                    send(picker, tx, Msg::Display(DisplayMsg::Preview(uuid.clone(), next)));
                 }
                 tx.instant();
             }
@@ -1663,12 +1551,7 @@ fn brightness_row(picker: &Root, entry: &displays::DisplayLevel, palette: &Palet
     let readout = if picker.show_shortcuts {
         shortcut_hint(BRIGHTNESS_KEYS, 11.0, palette)
     } else {
-        label(
-            format!("{:.0}%", level * 100.0),
-            11.0,
-            500.0,
-            palette.secondary,
-        )
+        label(format!("{:.0}%", level * 100.0), 11.0, 500.0, palette.secondary)
     };
     let leading = el()
         .size(28.0, 28.0)
@@ -1684,11 +1567,7 @@ fn resolution_row(
     palette: &Palette,
 ) -> El {
     let leading = el().size(28.0, 28.0).center().a11y_hidden().child(glyph(
-        if entry.screen.builtin {
-            &LAPTOP
-        } else {
-            &DISPLAY
-        },
+        if entry.screen.builtin { &LAPTOP } else { &DISPLAY },
         13.0,
         palette.secondary,
     ));
@@ -1751,11 +1630,7 @@ fn resolution_row(
         .hover_fill(palette.hover)
         .press_fill(palette.press)
         .disabled(applying)
-        .child(
-            label(title, 12.0, 500.0, palette.label)
-                .grow(1.0)
-                .min_w(0.0),
-        )
+        .child(label(title, 12.0, 500.0, palette.label).grow(1.0).min_w(0.0))
         .child(glyph(&CHEVRONS_UP_DOWN, 11.0, palette.secondary))
         .on_press_tx(move |picker: &mut Root, tx| {
             if picker.displays.applying {
@@ -1825,10 +1700,7 @@ fn audio_section(picker: &Root, palette: &Palette) -> El {
         },
     ));
     if let Some(error) = picker.priority_error() {
-        section = section.child(
-            el().px(8.0)
-                .child(label(error, 11.0, 600.0, palette.warning)),
-        );
+        section = section.child(el().px(8.0).child(label(error, 11.0, 600.0, palette.warning)));
     }
     if picker.priorities.audio_open {
         let devices = picker.visible_devices();
@@ -1854,10 +1726,7 @@ fn audio_section(picker: &Root, palette: &Palette) -> El {
         section = section.child(lists);
     }
     if let Some(message) = &picker.problem {
-        section = section.child(
-            el().px(8.0)
-                .child(label(message, 11.0, 600.0, palette.warning)),
-        );
+        section = section.child(el().px(8.0).child(label(message, 11.0, 600.0, palette.warning)));
     }
     section
 }
@@ -1894,11 +1763,9 @@ pub fn view(picker: &Root, cx: &mut Cx<Root>) -> El {
 }
 
 pub fn activity_disc(direction: Direction, palette: &Palette) -> El {
-    disc(DISC).fill(palette.in_use).child(glyph(
-        audio_glyph(direction, false),
-        12.0,
-        palette.on_in_use,
-    ))
+    disc(DISC)
+        .fill(palette.in_use)
+        .child(glyph(audio_glyph(direction, false), 12.0, palette.on_in_use))
 }
 
 #[cfg(test)]

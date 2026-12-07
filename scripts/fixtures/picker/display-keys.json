@@ -1,9 +1,11 @@
-{"events": [
-  {"t": 0.10, "type": "key", "name": "Tab"},
-  {"t": 0.30, "type": "key", "name": "Tab"},
-  {"t": 0.50, "type": "key", "name": "Tab"},
-  {"t": 0.70, "type": "key", "name": "ArrowUp"},
-  {"t": 0.90, "type": "key", "name": "Tab"},
-  {"t": 1.00, "type": "key", "name": "Tab"},
-  {"t": 1.10, "type": "key", "name": "ArrowDown"}
-]}
+{
+	"events": [
+		{ "t": 0.1, "type": "key", "name": "Tab" },
+		{ "t": 0.3, "type": "key", "name": "Tab" },
+		{ "t": 0.5, "type": "key", "name": "Tab" },
+		{ "t": 0.7, "type": "key", "name": "ArrowUp" },
+		{ "t": 0.9, "type": "key", "name": "Tab" },
+		{ "t": 1.0, "type": "key", "name": "Tab" },
+		{ "t": 1.1, "type": "key", "name": "ArrowDown" }
+	]
+}

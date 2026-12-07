@@ -1,15 +1,13 @@
 {
-  "name": "immutable-version-tags",
-  "target": "tag",
-  "enforcement": "active",
-  "conditions": {
-    "ref_name": {
-      "exclude": [],
-      "include": ["refs/tags/v*"]
-    }
-  },
-  "rules": [
-    { "type": "update" }
-  ],
-  "bypass_actors": []
+	"name": "immutable-version-tags",
+	"target": "tag",
+	"enforcement": "active",
+	"conditions": {
+		"ref_name": {
+			"exclude": [],
+			"include": ["refs/tags/v*"]
+		}
+	},
+	"rules": [{ "type": "update" }],
+	"bypass_actors": []
 }

@@ -21,11 +21,7 @@ pub fn view(popup: &Popup, cx: &mut Cx<Popup>) -> El {
     let mut content = glass(card, 16.0, &palette);
     for (title, devices, direction) in [
         ("Microphone in use", &popup.activity.input, Direction::Input),
-        (
-            "Audio output in use",
-            &popup.activity.output,
-            Direction::Output,
-        ),
+        ("Audio output in use", &popup.activity.output, Direction::Output),
     ] {
         if devices.is_empty() {
             continue;
@@ -67,8 +63,7 @@ mod tests {
                 panel_opacity: PanelOpacity::from_percent(opacity, true),
                 ..Popup::preview()
             };
-            let mut runtime =
-                rune::Runtime::new(popup, view, (WIDTH, 59.0), rune::Env::new(true, 1.0));
+            let mut runtime = rune::Runtime::new(popup, view, (WIDTH, 59.0), rune::Env::new(true, 1.0));
             runtime.set_system_increased_contrast(contrast);
             runtime.set_system_reduced_transparency(reduce_transparency);
             runtime.frame(0.0);

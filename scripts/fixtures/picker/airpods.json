@@ -1,4 +1,6 @@
-{"events": [
-  {"t": 0.10, "type": "tap", "key": "airpods-stereo"},
-  {"t": 0.55, "type": "tap", "key": "device-Output-MacBook Pro Speakers"}
-]}
+{
+	"events": [
+		{ "t": 0.1, "type": "tap", "key": "airpods-stereo" },
+		{ "t": 0.55, "type": "tap", "key": "device-Output-MacBook Pro Speakers" }
+	]
+}

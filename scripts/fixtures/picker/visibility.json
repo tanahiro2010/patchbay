@@ -1,12 +1,14 @@
-{"events": [
-  {"t": 0.10, "type": "key", "name": "t", "cmd": true},
-  {"t": 0.25, "type": "key", "name": ",", "cmd": true},
-  {"t": 0.60, "type": "tap", "key": "visible-devices"},
-  {"t": 0.75, "type": "key", "name": "Tab"},
-  {"t": 0.85, "type": "key", "name": "Tab"},
-  {"t": 0.95, "type": "key", "name": "Tab"},
-  {"t": 1.10, "type": "key", "name": " "},
-  {"t": 1.35, "type": "tap", "key": "visible-device-Output-AirPods Pro"},
-  {"t": 1.95, "type": "tap", "key": "visible-device-Output-AirPods Pro"},
-  {"t": 2.30, "type": "tap", "key": "compact-rows"}
-]}
+{
+	"events": [
+		{ "t": 0.1, "type": "key", "name": "t", "cmd": true },
+		{ "t": 0.25, "type": "key", "name": ",", "cmd": true },
+		{ "t": 0.6, "type": "tap", "key": "visible-devices" },
+		{ "t": 0.75, "type": "key", "name": "Tab" },
+		{ "t": 0.85, "type": "key", "name": "Tab" },
+		{ "t": 0.95, "type": "key", "name": "Tab" },
+		{ "t": 1.1, "type": "key", "name": " " },
+		{ "t": 1.35, "type": "tap", "key": "visible-device-Output-AirPods Pro" },
+		{ "t": 1.95, "type": "tap", "key": "visible-device-Output-AirPods Pro" },
+		{ "t": 2.3, "type": "tap", "key": "compact-rows" }
+	]
+}

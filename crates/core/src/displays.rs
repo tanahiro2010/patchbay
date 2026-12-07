@@ -120,12 +120,7 @@ impl DisplayPanel {
         self.session == session && (self.refresh(levels) | self.refresh_screens(screens))
     }
 
-    pub(crate) fn brightness_written(
-        &mut self,
-        session: u64,
-        uuid: &str,
-        result: Result<(), String>,
-    ) {
+    pub(crate) fn brightness_written(&mut self, session: u64, uuid: &str, result: Result<(), String>) {
         if self.session != session {
             return;
         }
@@ -167,10 +162,7 @@ impl DisplayPanel {
             .into_iter()
             .enumerate()
             .map(|(index, (device, level))| {
-                let old = self
-                    .levels
-                    .iter()
-                    .find(|entry| entry.display.uuid == device.uuid);
+                let old = self.levels.iter().find(|entry| entry.display.uuid == device.uuid);
                 let requested = old.and_then(|entry| entry.requested);
                 let in_flight = old.is_some_and(|entry| entry.in_flight);
                 let previewing = old.is_some_and(|entry| entry.previewing);
@@ -206,11 +198,7 @@ impl DisplayPanel {
         if self.applying {
             return false;
         }
-        let Some(entry) = self
-            .screens
-            .iter_mut()
-            .find(|entry| entry.screen.uuid == uuid)
-        else {
+        let Some(entry) = self.screens.iter_mut().find(|entry| entry.screen.uuid == uuid) else {
             return false;
         };
         if entry
@@ -277,10 +265,7 @@ impl DisplayPanel {
             return false;
         }
         self.applying = false;
-        let entry = self
-            .screens
-            .iter_mut()
-            .find(|entry| entry.screen.uuid == uuid);
+        let entry = self.screens.iter_mut().find(|entry| entry.screen.uuid == uuid);
         if let Some(entry) = entry {
             entry.pending = None;
             if let Ok(target) = result {
@@ -305,10 +290,7 @@ impl DisplayPanel {
 
     pub(crate) fn key_applied(&mut self, uuid: &str, level: f32) -> bool {
         let Some(entry) = self.entry(uuid).filter(|entry| {
-            !entry.previewing
-                && !entry.in_flight
-                && entry.requested.is_none()
-                && entry.level != level
+            !entry.previewing && !entry.in_flight && entry.requested.is_none() && entry.level != level
         }) else {
             return false;
         };
@@ -332,9 +314,7 @@ impl DisplayPanel {
     }
 
     fn entry(&mut self, uuid: &str) -> Option<&mut DisplayLevel> {
-        self.levels
-            .iter_mut()
-            .find(|entry| entry.display.uuid == uuid)
+        self.levels.iter_mut().find(|entry| entry.display.uuid == uuid)
     }
 
     pub(crate) fn preview(&mut self, uuid: &str, level: f32) {
@@ -420,10 +400,7 @@ mod tests {
                 [DisplayEffect::Start(_)]
             ));
             panel.stop();
-            assert!(matches!(
-                panel.take_effects().as_slice(),
-                [DisplayEffect::Stop]
-            ));
+            assert!(matches!(panel.take_effects().as_slice(), [DisplayEffect::Stop]));
         }
     }
 
@@ -452,8 +429,7 @@ mod tests {
         panel.active = true;
 
         panel.preview("studio", 0.7);
-        let DisplayEffect::Write(Write::Brightness(device, level)) =
-            panel.take_effects().pop().unwrap()
+        let DisplayEffect::Write(Write::Brightness(device, level)) = panel.take_effects().pop().unwrap()
         else {
             panic!("expected a brightness write");
         };
@@ -530,9 +506,7 @@ mod tests {
         panel.active = true;
         let resolution = Resolution::parse(SCALED_RESOLUTION).unwrap();
         assert!(panel.choose_resolution("studio", resolution));
-        assert!(
-            !panel.choose_resolution("studio", Resolution::parse("3840x1600@7680x3200").unwrap())
-        );
+        assert!(!panel.choose_resolution("studio", Resolution::parse("3840x1600@7680x3200").unwrap()));
         assert!(matches!(
             panel.take_effects().pop(),
             Some(DisplayEffect::Write(Write::Mode { id: 1001, uuid, name, resolution: target }))
@@ -552,10 +526,7 @@ mod tests {
             "Editing Monitor",
             Err("Display is busy".to_owned())
         ));
-        assert_eq!(
-            panel.issue.as_deref(),
-            Some("Editing Monitor: Display is busy")
-        );
+        assert_eq!(panel.issue.as_deref(), Some("Editing Monitor: Display is busy"));
         assert_eq!(panel.screen("studio").unwrap().pending, None);
         assert!(!panel.applying);
     }

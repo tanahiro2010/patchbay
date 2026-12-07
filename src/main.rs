@@ -145,18 +145,15 @@ fn main() {
             eprintln!("Expected a headless Rune command such as --tree FILE or --snap FILE");
             std::process::exit(2);
         }
-        let accent = args
-            .windows(2)
-            .find(|pair| pair[0] == "--accent")
-            .map(|pair| {
-                rune::tok::ACCENT_NAMES
-                    .iter()
-                    .position(|name| *name == pair[1])
-                    .unwrap_or_else(|| {
-                        eprintln!("Unknown fixture accent: {}", pair[1]);
-                        std::process::exit(2);
-                    })
-            });
+        let accent = args.windows(2).find(|pair| pair[0] == "--accent").map(|pair| {
+            rune::tok::ACCENT_NAMES
+                .iter()
+                .position(|name| *name == pair[1])
+                .unwrap_or_else(|| {
+                    eprintln!("Unknown fixture accent: {}", pair[1]);
+                    std::process::exit(2);
+                })
+        });
         let picker = picker.init(move || configure(Root::preview_with(accent, None)));
         let popup = popup.init(Popup::preview);
         rune::run_windows_with_args(RunOptions::default(), args, |_| -> [AnyWindowSpec; 2] {
@@ -205,66 +202,59 @@ fn main() {
     });
     let resources = Rc::new(RefCell::new(None));
     let runtime_resources = resources.clone();
-    rune::run_windows_with(
-        RunOptions { accessory: true },
-        move |_| -> [AnyWindowSpec; 2] {
-            let tray = match install_tray(picker_handle.clone()) {
-                Ok(tray) => Some(Arc::new(tray)),
-                Err(error) => {
-                    eprintln!("Menu bar item unavailable: {error}");
-                    picker_handle.update(ui::open);
-                    None
-                }
-            };
-            let anchor = tray.as_ref().map(Arc::downgrade).unwrap_or_default();
-            let _ = services.tray.set(anchor);
-            picker_handle.update(|picker, tx| {
-                send(picker, tx, Msg::TrayReady);
-            });
-            let monitor = activity_monitor::Monitor::start(
-                alerts,
-                tray.clone(),
-                popup_handle,
-                picker_handle.clone(),
-            )
-            .inspect_err(|error| eprintln!("Audio activity monitor unavailable: {error}"))
+    rune::run_windows_with(RunOptions { accessory: true }, move |_| -> [AnyWindowSpec; 2] {
+        let tray = match install_tray(picker_handle.clone()) {
+            Ok(tray) => Some(Arc::new(tray)),
+            Err(error) => {
+                eprintln!("Menu bar item unavailable: {error}");
+                picker_handle.update(ui::open);
+                None
+            }
+        };
+        let anchor = tray.as_ref().map(Arc::downgrade).unwrap_or_default();
+        let _ = services.tray.set(anchor);
+        picker_handle.update(|picker, tx| {
+            send(picker, tx, Msg::TrayReady);
+        });
+        let monitor =
+            activity_monitor::Monitor::start(alerts, tray.clone(), popup_handle, picker_handle.clone())
+                .inspect_err(|error| eprintln!("Audio activity monitor unavailable: {error}"))
+                .ok();
+        let media_keys = media_keys::MediaKeys::start(picker_handle.clone());
+        let keys = media_keys.handle();
+        let _ = services.keys.set(keys.clone());
+        picker_handle.update(|picker, tx| {
+            send(picker, tx, Msg::MediaKeysReady);
+        });
+        let queued = Arc::new(AtomicBool::new(false));
+        let refresh = move || {
+            keys.refresh();
+            if !queued.swap(true, Ordering::AcqRel) {
+                let queued = queued.clone();
+                picker_handle.update_if(move |picker, tx| {
+                    queued.store(false, Ordering::Release);
+                    send(picker, tx, Msg::Report(Report::DevicesChanged))
+                });
+            }
+        };
+        let watcher = patchbay_audio::watch(refresh.clone())
+            .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))
             .ok();
-            let media_keys = media_keys::MediaKeys::start(picker_handle.clone());
-            let keys = media_keys.handle();
-            let _ = services.keys.set(keys.clone());
-            picker_handle.update(|picker, tx| {
-                send(picker, tx, Msg::MediaKeysReady);
-            });
-            let queued = Arc::new(AtomicBool::new(false));
-            let refresh = move || {
-                keys.refresh();
-                if !queued.swap(true, Ordering::AcqRel) {
-                    let queued = queued.clone();
-                    picker_handle.update_if(move |picker, tx| {
-                        queued.store(false, Ordering::Release);
-                        send(picker, tx, Msg::Report(Report::DevicesChanged))
-                    });
-                }
-            };
-            let watcher = patchbay_audio::watch(refresh.clone())
-                .inspect_err(|error| eprintln!("Audio device updates unavailable: {error}"))
-                .ok();
-            let lid_watcher = patchbay_display::LidWatcher::new(refresh.clone())
-                .inspect_err(|error| eprintln!("Lid updates unavailable: {error}"))
-                .ok();
-            refresh();
-            runtime_resources.replace(Some((monitor, watcher, lid_watcher, media_keys, tray)));
+        let lid_watcher = patchbay_display::LidWatcher::new(refresh.clone())
+            .inspect_err(|error| eprintln!("Lid updates unavailable: {error}"))
+            .ok();
+        refresh();
+        runtime_resources.replace(Some((monitor, watcher, lid_watcher, media_keys, tray)));
 
-            [
-                WindowSpec::from_app("picker", picker)
-                    .configured_options(picker_options)
-                    .into(),
-                WindowSpec::from_app("activity", popup)
-                    .configured_options(popup_options)
-                    .into(),
-            ]
-        },
-    );
+        [
+            WindowSpec::from_app("picker", picker)
+                .configured_options(picker_options)
+                .into(),
+            WindowSpec::from_app("activity", popup)
+                .configured_options(popup_options)
+                .into(),
+        ]
+    });
 }
 
 fn install_tray(handle: rune::AppHandle<Root>) -> Result<Tray, rune::TrayError> {

@@ -112,9 +112,7 @@ pub fn dispatch<T: Send + Sync + 'static, R>(
             .get(&token)
             .cloned()
             .ok_or(Missed::Unregistered)?;
-        Ok(callback(
-            context.downcast_ref().ok_or(Missed::Unregistered)?,
-        ))
+        Ok(callback(context.downcast_ref().ok_or(Missed::Unregistered)?))
     }));
     match result {
         Ok(delivery) => delivery,
@@ -169,17 +167,11 @@ mod tests {
         .unwrap();
         let info = reg.user_info();
         assert_eq!(dispatch(info, |_: &i32| ()), Err(Missed::Unregistered));
-        assert_eq!(
-            dispatch(ptr::null_mut(), |_: &u32| ()),
-            Err(Missed::Unregistered)
-        );
+        assert_eq!(dispatch(ptr::null_mut(), |_: &u32| ()), Err(Missed::Unregistered));
         assert_eq!(dispatch(info, |_: &u32| panic!()), Err(Missed::Panicked));
         drop(reg);
         assert_eq!(removals.get(), 1);
-        assert_eq!(
-            dispatch(info, |_: &u32| panic!()),
-            Err(Missed::Unregistered)
-        );
+        assert_eq!(dispatch(info, |_: &u32| panic!()), Err(Missed::Unregistered));
     }
 
     #[test]

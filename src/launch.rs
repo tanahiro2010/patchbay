@@ -12,9 +12,7 @@ pub fn mode(mut args: Vec<String>) -> Mode {
     match args.as_slice() {
         [] => Mode::Live,
         [flag] if flag == "--e2e-window" => Mode::E2eWindow,
-        [flag] if flag == "--fixture-audio" => {
-            Mode::Tooling(vec!["--tree".into(), "/dev/stdout".into()])
-        }
+        [flag] if flag == "--fixture-audio" => Mode::Tooling(vec!["--tree".into(), "/dev/stdout".into()]),
         _ => Mode::Tooling(args),
     }
 }
@@ -48,16 +46,7 @@ mod tests {
             classify(&["--fixture-audio"]),
             Mode::Tooling(vec!["--tree".into(), "/dev/stdout".into()])
         );
-        let args = [
-            "--fixture-audio",
-            "--window",
-            "picker",
-            "--tree",
-            "out.json",
-        ];
-        assert_eq!(
-            classify(&args),
-            Mode::Tooling(args.map(str::to_owned).into())
-        );
+        let args = ["--fixture-audio", "--window", "picker", "--tree", "out.json"];
+        assert_eq!(classify(&args), Mode::Tooling(args.map(str::to_owned).into()));
     }
 }

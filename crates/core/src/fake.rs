@@ -62,10 +62,7 @@ impl FakePlatform {
         }
     }
     fn next_connection(&mut self, now: f64) -> Option<(String, Request)> {
-        let i = self
-            .connections
-            .iter()
-            .position(|(_, _, due)| now >= *due)?;
+        let i = self.connections.iter().position(|(_, _, due)| now >= *due)?;
         let (address, request, _) = self.connections.remove(i);
         Some((address, request))
     }
@@ -104,34 +101,21 @@ impl FakePlatform {
             } => Some(policy::Step::Fine),
             _ => Some(policy::Step::Coarse),
         };
-        match policy::decide(
-            key,
-            phase,
-            step,
-            None,
-            gate.as_ref(),
-            false,
-            &mut self.latch,
-        ) {
+        match policy::decide(key, phase, step, None, gate.as_ref(), false, &mut self.latch) {
             Verdict::Pass => (false, None),
             Verdict::Swallow => (true, None),
             Verdict::Act(action) => {
                 let outcome = match action {
-                    policy::Action::Volume { up, step, .. } => {
-                        device.map(|device| Outcome::Volume {
-                            device: device.id,
-                            uid: device.uid,
-                            volume: Some(policy::next_level(
-                                controls
-                                    .volume
-                                    .value()
-                                    .unwrap_or(media_keys::INITIAL_VOLUME),
-                                up,
-                                step,
-                            )),
-                            muted: controls.muted.value().map(|_| false),
-                        })
-                    }
+                    policy::Action::Volume { up, step, .. } => device.map(|device| Outcome::Volume {
+                        device: device.id,
+                        uid: device.uid,
+                        volume: Some(policy::next_level(
+                            controls.volume.value().unwrap_or(media_keys::INITIAL_VOLUME),
+                            up,
+                            step,
+                        )),
+                        muted: controls.muted.value().map(|_| false),
+                    }),
                     policy::Action::ToggleMute { .. } => device.map(|device| Outcome::Volume {
                         device: device.id,
                         uid: device.uid,
@@ -213,12 +197,7 @@ impl Platform for FakePlatform {
         self.next_connection(now)
             .map(|(a, r)| Self::complete_connection(current, &a, r))
     }
-    fn scripted_key(
-        &mut self,
-        event: &KeyInput,
-        phase: Phase,
-        model: &Model,
-    ) -> Option<ScriptAction> {
+    fn scripted_key(&mut self, event: &KeyInput, phase: Phase, model: &Model) -> Option<ScriptAction> {
         if let Some(key) = fixture_media_key(&event.key) {
             let (handled, outcome) = self.media_key(model, key, phase, event.mods);
             return Some(outcome.map_or(ScriptAction::Handled(handled), ScriptAction::Outcome));
@@ -294,14 +273,12 @@ impl Platform for FakePlatform {
             AudioEffect::Watch { devices, shown } => {
                 self.shown = shown;
                 for (i, d) in devices.iter().enumerate() {
-                    if self.devices[i].as_ref().map(|d| (d.id, &d.uid))
-                        != d.as_ref().map(|d| (d.id, &d.uid))
+                    if self.devices[i].as_ref().map(|d| (d.id, &d.uid)) != d.as_ref().map(|d| (d.id, &d.uid))
                     {
-                        self.controls[i] =
-                            d.as_ref().map_or_else(Controls::default, |_| Controls {
-                                volume: Control::Known(0.65),
-                                muted: Control::Known(false),
-                            });
+                        self.controls[i] = d.as_ref().map_or_else(Controls::default, |_| Controls {
+                            volume: Control::Known(0.65),
+                            muted: Control::Known(false),
+                        });
                         self.dragging[i] = false;
                     }
                 }
@@ -312,9 +289,7 @@ impl Platform for FakePlatform {
                 self.dragging = [false; 2];
             }
             AudioEffect::Close => self.shown = false,
-            AudioEffect::FixtureControls(d, c) => {
-                self.controls[usize::from(d == Direction::Output)] = c
-            }
+            AudioEffect::FixtureControls(d, c) => self.controls[usize::from(d == Direction::Output)] = c,
             AudioEffect::SetVolume(d, v, gesture) => {
                 let i = usize::from(d == Direction::Output);
                 match gesture {

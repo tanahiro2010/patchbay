@@ -55,10 +55,10 @@ Everything else goes to macOS unchanged: keys for outputs and displays macOS con
 
 ## When a control is missing
 
-| What you see | Why | What to try |
-| --- | --- | --- |
-| A monitor has no brightness slider | It did not answer a DDC/CI brightness request | Connect it directly over DisplayPort or USB-C, and turn on DDC/CI in its on-screen menu |
-| No volume slider for a monitor’s speakers | The monitor does not support DDC/CI volume, or another output with the same name exists | Use the monitor’s own controls |
-| No mute button | The monitor has not reported its mute state | Change the volume once, or use the monitor’s own mute |
-| Hardware keys do nothing on a monitor | Accessibility access is missing, or macOS controls that display or output | Choose **Allow in System Settings** in **Settings** |
-| A resolution change is refused | An app is in full screen or has captured the display | Leave full screen and try again |
+| What you see                              | Why                                                                                     | What to try                                                                             |
+| ----------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| A monitor has no brightness slider        | It did not answer a DDC/CI brightness request                                           | Connect it directly over DisplayPort or USB-C, and turn on DDC/CI in its on-screen menu |
+| No volume slider for a monitor’s speakers | The monitor does not support DDC/CI volume, or another output with the same name exists | Use the monitor’s own controls                                                          |
+| No mute button                            | The monitor has not reported its mute state                                             | Change the volume once, or use the monitor’s own mute                                   |
+| Hardware keys do nothing on a monitor     | Accessibility access is missing, or macOS controls that display or output               | Choose **Allow in System Settings** in **Settings**                                     |
+| A resolution change is refused            | An app is in full screen or has captured the display                                    | Leave full screen and try again                                                         |

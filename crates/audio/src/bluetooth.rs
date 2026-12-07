@@ -128,8 +128,8 @@ fn cached_audio_services(device: &IOBluetoothDevice) -> (bool, bool) {
         .filter_map(|service| service.downcast::<IOBluetoothSDPServiceRecord>().ok())
     {
         unsafe {
-            has_headset_service |= service.matchesUUID16(SDP_UUID_HEADSET)
-                || service.matchesUUID16(SDP_UUID_HANDS_FREE);
+            has_headset_service |=
+                service.matchesUUID16(SDP_UUID_HEADSET) || service.matchesUUID16(SDP_UUID_HANDS_FREE);
             has_audio_sink_service |= service.matchesUUID16(SDP_UUID_AUDIO_SINK);
         }
         if has_headset_service && has_audio_sink_service {

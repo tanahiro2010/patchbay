@@ -327,16 +327,14 @@ impl Root {
     }
 
     pub fn preview_bluetooth(&mut self) {
-        self.model
-            .add_fixture_bluetooth(FIXTURE_SONY, "Sony Headphones");
+        self.model.add_fixture_bluetooth(FIXTURE_SONY, "Sony Headphones");
         self.model.priorities.sort(&mut self.model.devices);
         self.model.select_active_output();
     }
 
     pub fn preview_graphite(&mut self) {
         self.model.preview_accent.get_or_insert(5);
-        self.model
-            .select_device("device-Output-MacBook Pro Speakers");
+        self.model.select_device("device-Output-MacBook Pro Speakers");
         self.model.priorities.displays_open = true;
     }
 
@@ -356,8 +354,7 @@ impl Root {
 
     pub fn preview_states(&mut self) {
         const FAILED: &str = "08-00-27-10-20-31";
-        self.model
-            .add_fixture_bluetooth(FIXTURE_SONY, "Sony Headphones");
+        self.model.add_fixture_bluetooth(FIXTURE_SONY, "Sony Headphones");
         self.model.add_fixture_bluetooth(FAILED, "AirPods Max");
         self.model.priorities.sort(&mut self.model.devices);
         self.model.priorities.skip_closed_lid_mic = true;
@@ -373,9 +370,7 @@ impl Root {
             .bluetooth
             .start(FAILED.to_owned(), Action::Connect(Direction::Output))
         {
-            self.model
-                .bluetooth
-                .fail(FAILED, request, request.timeout());
+            self.model.bluetooth.fail(FAILED, request, request.timeout());
         }
         self.preview_graphite();
         self.model.update_controls(self.platform.as_mut());
@@ -428,9 +423,7 @@ impl Root {
                 Effect::Audio(effect) => {
                     self.model.audio(self.platform.as_mut(), effect);
                 }
-                Effect::Display(effect) => {
-                    self.model.perform_display(self.platform.as_mut(), effect)
-                }
+                Effect::Display(effect) => self.model.perform_display(self.platform.as_mut(), effect),
             }
         }
         (handled, step.ui)
@@ -448,10 +441,7 @@ impl Root {
 impl Model {
     fn add_fixture_bluetooth(&mut self, address: &str, name: &str) {
         let first_id = 900 + self.devices.len() as u32;
-        for (id, direction) in [
-            (first_id, Direction::Input),
-            (first_id + 1, Direction::Output),
-        ] {
+        for (id, direction) in [(first_id, Direction::Input), (first_id + 1, Direction::Output)] {
             self.devices.push(Device {
                 id,
                 uid: format!("Bluetooth:{address}:{}", direction.label()),
@@ -482,12 +472,9 @@ impl Model {
             return false;
         };
         match devices {
-            Ok(devices) => {
-                self.update_devices(platform, devices) || previous_lid != self.lid_closed
-            }
+            Ok(devices) => self.update_devices(platform, devices) || previous_lid != self.lid_closed,
             Err(error) => {
-                let changed =
-                    self.problem.as_ref() != Some(&error) || previous_lid != self.lid_closed;
+                let changed = self.problem.as_ref() != Some(&error) || previous_lid != self.lid_closed;
                 self.problem = Some(error);
                 changed
             }
@@ -510,10 +497,7 @@ impl Model {
         if let Some(paired) = platform.paired_devices() {
             self.paired = paired;
         }
-        devices.extend(
-            self.priorities
-                .disconnected_bluetooth(&devices, &self.paired),
-        );
+        devices.extend(self.priorities.disconnected_bluetooth(&devices, &self.paired));
         self.priorities.sort(&mut devices);
 
         let previous = std::mem::replace(&mut self.devices, devices);
@@ -526,12 +510,7 @@ impl Model {
             || self.controls != controls
     }
 
-    fn update<'a>(
-        &mut self,
-        platform: &mut dyn Platform,
-        msg: Msg,
-        frame: Frame<'a>,
-    ) -> (bool, Step<'a>) {
+    fn update<'a>(&mut self, platform: &mut dyn Platform, msg: Msg, frame: Frame<'a>) -> (bool, Step<'a>) {
         let mut step = Step {
             frame,
             ..Step::default()
@@ -542,17 +521,12 @@ impl Model {
             self.preview_opacity = None;
         }
         if self.panel_opacity() != opacity {
-            step.effects
-                .push(Effect::System(SystemEffect::SetPanelOpacity(
-                    self.panel_opacity(),
-                )));
+            step.effects.push(Effect::System(SystemEffect::SetPanelOpacity(
+                self.panel_opacity(),
+            )));
         }
-        step.effects.extend(
-            self.displays
-                .take_effects()
-                .into_iter()
-                .map(Effect::Display),
-        );
+        step.effects
+            .extend(self.displays.take_effects().into_iter().map(Effect::Display));
         (handled, step)
     }
 
@@ -587,13 +561,10 @@ impl Model {
             Msg::CancelPendingSelection => self.cancel_pending_selection(),
             Msg::CancelClick(key) => self.cancel_click_selection(&key),
             Msg::CancelDrop => self.cancel_drop(),
-            Msg::Mute(direction) => tx
-                .effects
-                .push(Effect::Audio(AudioEffect::ToggleMute(direction))),
+            Msg::Mute(direction) => tx.effects.push(Effect::Audio(AudioEffect::ToggleMute(direction))),
             Msg::Volume(direction, value, gesture) => {
-                tx.effects.push(Effect::Audio(AudioEffect::SetVolume(
-                    direction, value, gesture,
-                )));
+                tx.effects
+                    .push(Effect::Audio(AudioEffect::SetVolume(direction, value, gesture)));
             }
             Msg::AdjustVolume(direction, delta) => self.adjust_volume(platform, direction, delta),
             Msg::Display(command) => match command {
@@ -630,9 +601,7 @@ impl Model {
             Msg::AllowHardwareKeys => self.allow_hardware_keys(platform, tx),
             Msg::SelectAfterClick(key) => self.select_after_click(&key, tx),
             Msg::DoubleClick(key) => self.double_click(platform, &key, tx),
-            Msg::Connect(key, connect) => {
-                self.set_bluetooth_connection(platform, &key, connect, tx)
-            }
+            Msg::Connect(key, connect) => self.set_bluetooth_connection(platform, &key, connect, tx),
             Msg::MovePriority(key, delta) => self.move_device_priority(platform, &key, delta, tx),
             Msg::DragPriority {
                 source,
@@ -675,10 +644,7 @@ impl Model {
                 name,
                 result,
             } => {
-                if self
-                    .displays
-                    .resolution_applied(session, &uuid, &name, result)
-                {
+                if self.displays.resolution_applied(session, &uuid, &name, result) {
                     self.screens_reconfigured(platform);
                 }
                 true
@@ -698,13 +664,7 @@ impl Model {
     fn audio_changed(&mut self, platform: &mut dyn Platform, tx: &mut Step<'_>) -> bool {
         let previous: Vec<_> = self.visible_devices().into_iter().map(device_key).collect();
         let changed = self.refresh(platform);
-        if self.shown
-            && !self
-                .visible_devices()
-                .into_iter()
-                .map(device_key)
-                .eq(previous)
-        {
+        if self.shown && !self.visible_devices().into_iter().map(device_key).eq(previous) {
             tx.ui.push(UiEffect::Animate(Motion::DeviceList));
         }
         changed
@@ -854,12 +814,8 @@ impl Model {
         };
         let devices = self.visible_devices();
         let (Some(from), Some(to)) = (
-            devices
-                .iter()
-                .position(|device| device_key(device) == source),
-            devices
-                .iter()
-                .position(|device| device_key(device) == target),
+            devices.iter().position(|device| device_key(device) == source),
+            devices.iter().position(|device| device_key(device) == target),
         ) else {
             return;
         };
@@ -890,13 +846,7 @@ impl Model {
         }
     }
 
-    fn move_priority(
-        &mut self,
-        platform: &mut dyn Platform,
-        from: usize,
-        to: usize,
-        tx: &mut Step<'_>,
-    ) {
+    fn move_priority(&mut self, platform: &mut dyn Platform, from: usize, to: usize, tx: &mut Step<'_>) {
         let devices = self.visible_devices();
         let (Some(source), Some(target)) = (devices.get(from), devices.get(to)) else {
             return;
@@ -946,9 +896,7 @@ impl Model {
             return None;
         }
         let device = self.devices.iter().find(|device| {
-            device.direction == direction
-                && self.can_select(device)
-                && !self.priorities.is_hidden(device)
+            device.direction == direction && self.can_select(device) && !self.priorities.is_hidden(device)
         })?;
         (!device.active).then_some(SystemEffect::SelectDefault(device))
     }
@@ -993,8 +941,7 @@ impl Model {
     fn toggle_settings(&mut self, tx: &mut Step<'_>) {
         self.settings_open = !self.settings_open;
         tx.ui.push(UiEffect::Animate(Motion::Standard));
-        tx.ui
-            .push(UiEffect::Focus("settings".into(), tx.frame.by_keys));
+        tx.ui.push(UiEffect::Focus("settings".into(), tx.frame.by_keys));
     }
 
     fn toggle_compact_rows(&mut self, platform: &mut dyn Platform) {
@@ -1053,10 +1000,9 @@ impl Model {
             self.problem = Some(error);
             return;
         }
-        if let Ok(receipt) = platform.perform(SystemEffect::MediaKeys(MediaKeys::SetWanted {
-            on,
-            prompt: on,
-        })) && let Some(access) = receipt.access
+        if let Ok(receipt) =
+            platform.perform(SystemEffect::MediaKeys(MediaKeys::SetWanted { on, prompt: on }))
+            && let Some(access) = receipt.access
         {
             self.key_access = access;
         }
@@ -1065,8 +1011,7 @@ impl Model {
     fn allow_hardware_keys(&mut self, platform: &mut dyn Platform, tx: &mut Step<'_>) {
         if self.priorities.hardware_keys
             && self.key_access == KeyAccess::Needed
-            && let Ok(receipt) =
-                platform.perform(SystemEffect::MediaKeys(MediaKeys::Allow(tx.frame.now)))
+            && let Ok(receipt) = platform.perform(SystemEffect::MediaKeys(MediaKeys::Allow(tx.frame.now)))
         {
             if let Some(access) = receipt.access {
                 self.key_access = access;
@@ -1108,10 +1053,7 @@ impl Model {
                 },
             ),
             Outcome::Brightness { uuid, level } => self.displays.key_applied(&uuid, level),
-            Outcome::Failed {
-                brightness,
-                message,
-            } => {
+            Outcome::Failed { brightness, message } => {
                 let issue = if brightness {
                     &mut self.displays.issue
                 } else {
@@ -1153,9 +1095,7 @@ impl Model {
         if group.is_empty() {
             return;
         }
-        let hide = group
-            .iter()
-            .all(|device| !self.priorities.is_hidden(device));
+        let hide = group.iter().all(|device| !self.priorities.is_hidden(device));
         let selected = self.selected_key();
         let mut priorities = self.priorities.clone();
         for device in &group {
@@ -1212,11 +1152,7 @@ impl Model {
         true
     }
 
-    fn save_priorities(
-        &mut self,
-        platform: &mut dyn Platform,
-        priorities: Priorities,
-    ) -> Result<(), String> {
+    fn save_priorities(&mut self, platform: &mut dyn Platform, priorities: Priorities) -> Result<(), String> {
         platform.perform(SystemEffect::SavePriorities(&priorities))?;
         self.priorities = priorities;
         self.publish_alerts(platform);
@@ -1285,9 +1221,7 @@ impl Model {
         if self.shown
             && self.priorities.hardware_keys
             && self.key_access == KeyAccess::Needed
-            && self
-                .key_trust_deadline
-                .is_none_or(|deadline| now >= deadline)
+            && self.key_trust_deadline.is_none_or(|deadline| now >= deadline)
             && platform.has_media_keys()
         {
             let _ = platform.perform(SystemEffect::MediaKeys(MediaKeys::Recheck));
@@ -1300,10 +1234,7 @@ impl Model {
             self.key_access = access;
             changed = true;
         }
-        if self
-            .shortcut_deadline
-            .is_some_and(|deadline| now >= deadline)
-        {
+        if self.shortcut_deadline.is_some_and(|deadline| now >= deadline) {
             self.shortcut_deadline = None;
             self.show_shortcuts = true;
             tx.ui.push(UiEffect::Animate(Motion::Standard));
@@ -1422,8 +1353,7 @@ impl Model {
     }
 
     fn update_controls(&mut self, platform: &mut dyn Platform) {
-        let devices =
-            [Direction::Input, Direction::Output].map(|d| self.controlled_device(d).cloned());
+        let devices = [Direction::Input, Direction::Output].map(|d| self.controlled_device(d).cloned());
         self.audio(
             platform,
             AudioEffect::Watch {
@@ -1453,12 +1383,7 @@ impl Model {
         self.audio(platform, AudioEffect::ToggleMute(direction));
     }
 
-    fn device_list_key(
-        &mut self,
-        platform: &mut dyn Platform,
-        event: &KeyInput,
-        tx: &mut Step<'_>,
-    ) -> bool {
+    fn device_list_key(&mut self, platform: &mut dyn Platform, event: &KeyInput, tx: &mut Step<'_>) -> bool {
         if !self.priorities.audio_open
             || !matches!(
                 event.key,
@@ -1525,12 +1450,8 @@ impl Model {
             Key::Command('m') if !tx.frame.repeat => self.toggle_mute(platform, Direction::Output),
             Key::Command('-') => self.adjust_volume(platform, Direction::Output, -0.05),
             Key::Command('=') => self.adjust_volume(platform, Direction::Output, 0.05),
-            Key::Command('[') if self.priorities.displays_open => {
-                self.displays.adjust_selected(-0.05)
-            }
-            Key::Command(']') if self.priorities.displays_open => {
-                self.displays.adjust_selected(0.05)
-            }
+            Key::Command('[') if self.priorities.displays_open => self.displays.adjust_selected(-0.05),
+            Key::Command(']') if self.priorities.displays_open => self.displays.adjust_selected(0.05),
             Key::Command('i') if !tx.frame.repeat => self.toggle_input_alert(platform),
             Key::Command('o') if !tx.frame.repeat => self.toggle_output_alert(platform),
             Key::Escape if self.settings_open => {
@@ -1545,14 +1466,8 @@ impl Model {
         true
     }
 
-    fn fixture_key_up(
-        &mut self,
-        platform: &mut dyn Platform,
-        event: &KeyInput,
-        tx: &mut Step<'_>,
-    ) -> bool {
-        self.scripted_key(platform, event, Phase::Up, tx)
-            .unwrap_or(false)
+    fn fixture_key_up(&mut self, platform: &mut dyn Platform, event: &KeyInput, tx: &mut Step<'_>) -> bool {
+        self.scripted_key(platform, event, Phase::Up, tx).unwrap_or(false)
     }
 
     fn scripted_key(
@@ -1611,12 +1526,8 @@ mod tests {
         recording_picker_with_login_error(None)
     }
 
-    fn recording_picker_with_login_error(
-        login_item_failure: Option<&'static str>,
-    ) -> (Root, Calls) {
-        let Root {
-            model, platform, ..
-        } = Root::preview();
+    fn recording_picker_with_login_error(login_item_failure: Option<&'static str>) -> (Root, Calls) {
+        let Root { model, platform, .. } = Root::preview();
         let calls = Calls::default();
         (
             Root::new(
@@ -1739,20 +1650,14 @@ mod tests {
             }),
             Frame::default(),
         );
-        assert_eq!(
-            picker.login_item_status(),
-            LoginItemStatus::RequiresApproval
-        );
+        assert_eq!(picker.login_item_status(), LoginItemStatus::RequiresApproval);
         picker.dispatch(Msg::Setting(Setting::OpenAtLogin(true)), Frame::default());
         picker.dispatch(Msg::OpenLoginItemsSettings, Frame::default());
         assert_eq!(
             *calls.borrow(),
             ["register", "login items settings", "login items settings"]
         );
-        assert_eq!(
-            picker.login_item_status(),
-            LoginItemStatus::RequiresApproval
-        );
+        assert_eq!(picker.login_item_status(), LoginItemStatus::RequiresApproval);
     }
 
     #[test]
@@ -1760,10 +1665,7 @@ mod tests {
         let (mut picker, _) = recording_picker_with_login_error(Some("Registration failed"));
         picker.dispatch(Msg::Setting(Setting::OpenAtLogin(true)), Frame::default());
         assert_eq!(picker.login_item_status(), LoginItemStatus::NotRegistered);
-        assert_eq!(
-            picker.login_item_error.as_deref(),
-            Some("Registration failed")
-        );
+        assert_eq!(picker.login_item_error.as_deref(), Some("Registration failed"));
         picker.dispatch(Msg::Setting(Setting::OpenAtLogin(true)), Frame::default());
         assert_eq!(picker.login_item_status(), LoginItemStatus::Enabled);
         assert_eq!(picker.login_item_error, None);
@@ -1786,12 +1688,7 @@ mod tests {
             .collect();
         assert_eq!(
             display_calls,
-            [
-                "start display",
-                "stop display",
-                "start display",
-                "stop display"
-            ]
+            ["start display", "stop display", "start display", "stop display"]
         );
     }
 
@@ -1834,9 +1731,7 @@ mod tests {
     #[test]
     fn window_and_preference_commands_keep_their_order() {
         let (mut picker, calls) = recording_picker();
-        picker
-            .model
-            .open(picker.platform.as_mut(), &mut Step::default());
+        picker.model.open(picker.platform.as_mut(), &mut Step::default());
         picker.model.screens_reconfigured(picker.platform.as_mut());
         picker.model.toggle_input_alert(picker.platform.as_mut());
         picker.model.sync_tray(picker.platform.as_mut());
@@ -1896,10 +1791,7 @@ mod tests {
         let opacity = PanelOpacity::from_percent(45, false);
         picker.dispatch(Msg::PreviewPanelOpacity(Some(opacity)), Frame::default());
         assert_eq!(picker.panel_opacity(), opacity);
-        assert_eq!(
-            picker.priorities.panel_opacity_offset,
-            PanelOpacity::default()
-        );
+        assert_eq!(picker.priorities.panel_opacity_offset, PanelOpacity::default());
         assert_eq!(*calls.borrow(), ["opacity"]);
 
         picker.dispatch(Msg::PreviewPanelOpacity(None), Frame::default());
@@ -1907,10 +1799,7 @@ mod tests {
         assert_eq!(*calls.borrow(), ["opacity", "opacity"]);
 
         picker.dispatch(Msg::PreviewPanelOpacity(Some(opacity)), Frame::default());
-        picker.dispatch(
-            Msg::Setting(Setting::PanelOpacity(opacity)),
-            Frame::default(),
-        );
+        picker.dispatch(Msg::Setting(Setting::PanelOpacity(opacity)), Frame::default());
         assert_eq!(picker.panel_opacity(), opacity);
         assert_eq!(
             *calls.borrow(),
@@ -1924,10 +1813,7 @@ mod tests {
         let path = dir.path().join("priorities.json");
         let mut picker = Root::with_priorities(Ok(path.clone()));
         let opacity = PanelOpacity::from_percent(45, true);
-        picker.dispatch(
-            Msg::Setting(Setting::PanelOpacity(opacity)),
-            Frame::default(),
-        );
+        picker.dispatch(Msg::Setting(Setting::PanelOpacity(opacity)), Frame::default());
         let restored = Root::with_priorities(Ok(path));
         assert_eq!(restored.panel_opacity().percent(true), 45);
         assert_eq!(restored.panel_opacity().percent(false), 41);
@@ -1941,10 +1827,7 @@ mod tests {
             (0.4, VolumeGesture::Drag),
             (0.3, VolumeGesture::Finish),
         ] {
-            picker.dispatch(
-                Msg::Volume(Direction::Output, level, gesture),
-                Frame::default(),
-            );
+            picker.dispatch(Msg::Volume(Direction::Output, level, gesture), Frame::default());
         }
         picker.dispatch(Msg::Mute(Direction::Output), Frame::default());
         assert_eq!(*calls.borrow(), ["volume", "volume", "volume", "mute"]);
@@ -1961,9 +1844,7 @@ mod tests {
         let saved = Priorities::load(&path).unwrap();
         assert!(!saved.audio_open);
         assert!(!saved.displays_open);
-        picker
-            .model
-            .toggle_displays(picker.platform.as_mut(), &mut tx);
+        picker.model.toggle_displays(picker.platform.as_mut(), &mut tx);
         picker.model.dismiss(picker.platform.as_mut());
         picker.model.open(picker.platform.as_mut(), &mut tx);
         assert!(!picker.model.priorities.audio_open);
@@ -1992,12 +1873,7 @@ mod tests {
     fn tray_follows_the_active_output_and_saved_mode() {
         use crate::device_kind::DeviceKind;
         let mut picker = Root::preview();
-        let glyph = |p: &Root| {
-            tray_glyph(
-                p.priorities.menu_bar_icon,
-                p.controlled_device(Direction::Output),
-            )
-        };
+        let glyph = |p: &Root| tray_glyph(p.priorities.menu_bar_icon, p.controlled_device(Direction::Output));
         assert_eq!(glyph(&picker), TrayGlyph::Kind(DeviceKind::Earbuds));
         let speakers = picker
             .model
@@ -2044,9 +1920,7 @@ mod tests {
     #[test]
     fn hardware_volume_does_not_replace_a_pending_drag() {
         let mut picker = Root::preview();
-        picker
-            .model
-            .fixture_external_default(picker.platform.as_mut());
+        picker.model.fixture_external_default(picker.platform.as_mut());
         let device = picker.controlled_device(Direction::Output).unwrap().clone();
         let outcome = || Outcome::Volume {
             device: device.id,
@@ -2072,14 +1946,8 @@ mod tests {
                 .model
                 .media_key_applied(picker.platform.as_mut(), outcome())
         );
-        assert_eq!(
-            picker.controls(Direction::Output).volume,
-            Control::Known(0.75)
-        );
-        assert_eq!(
-            picker.controls(Direction::Output).muted,
-            Control::Known(false)
-        );
+        assert_eq!(picker.controls(Direction::Output).volume, Control::Known(0.75));
+        assert_eq!(picker.controls(Direction::Output).muted, Control::Known(false));
     }
 
     #[test]
@@ -2114,10 +1982,7 @@ mod tests {
             },
             &mut Step::default()
         ));
-        assert_eq!(
-            picker.controls(Direction::Output).volume,
-            Control::Known(0.0)
-        );
+        assert_eq!(picker.controls(Direction::Output).volume, Control::Known(0.0));
         assert!(picker.model.key(
             picker.platform.as_mut(),
             &KeyInput {
@@ -2149,10 +2014,7 @@ mod tests {
                 message: "Audio issue".into()
             }
         ));
-        assert_eq!(
-            picker.model.displays.issue.as_deref(),
-            Some("Display issue")
-        );
+        assert_eq!(picker.model.displays.issue.as_deref(), Some("Display issue"));
         assert_eq!(picker.model.problem.as_deref(), Some("Audio issue"));
         assert_eq!(picker.model.key_access, KeyAccess::Off);
     }
@@ -2245,9 +2107,7 @@ mod tests {
         let mut devices = picker.model.devices.clone();
         let headset = devices.iter_mut().find(|device| device.bluetooth).unwrap();
         headset.name = "Renamed headset".into();
-        picker
-            .model
-            .update_devices(picker.platform.as_mut(), devices);
+        picker.model.update_devices(picker.platform.as_mut(), devices);
         assert_eq!(std::fs::read(&path).unwrap(), saved);
         picker.model.toggle_compact_rows(picker.platform.as_mut());
         assert!(!Priorities::load(&path).unwrap().compact_rows);
@@ -2279,12 +2139,7 @@ mod tests {
                 .filter(|device| device.direction == Direction::Output);
             (outputs.next().unwrap().id, outputs.next().unwrap().id)
         };
-        let order = picker
-            .model
-            .devices
-            .iter()
-            .map(device_key)
-            .collect::<Vec<_>>();
+        let order = picker.model.devices.iter().map(device_key).collect::<Vec<_>>();
         picker
             .model
             .mark_active(picker.platform.as_mut(), second_output, Direction::Output);
@@ -2327,9 +2182,7 @@ mod tests {
             .update_devices(picker.platform.as_mut(), snapshot.clone());
         assert_eq!(picker.model.devices, snapshot);
         picker.model.priorities.automatic = true;
-        picker
-            .model
-            .update_devices(picker.platform.as_mut(), snapshot);
+        picker.model.update_devices(picker.platform.as_mut(), snapshot);
         assert_eq!(
             picker.controlled_device(Direction::Input).unwrap().name,
             "MacBook Pro Microphone"
@@ -2359,16 +2212,11 @@ mod tests {
         input.uid = format!("{}-input", output.uid);
         input.direction = Direction::Input;
         devices.push(input.clone());
-        picker
-            .model
-            .update_devices(picker.platform.as_mut(), devices);
+        picker.model.update_devices(picker.platform.as_mut(), devices);
         let group = [output.clone(), input];
         picker.model.priorities.toggle_hidden(&group[0]);
 
-        picker.dispatch(
-            Msg::ToggleVisibilityGroup(output.name.clone()),
-            Frame::default(),
-        );
+        picker.dispatch(Msg::ToggleVisibilityGroup(output.name.clone()), Frame::default());
         assert!(group.iter().all(|device| !picker.is_hidden(device)));
 
         picker.dispatch(Msg::ToggleVisibilityGroup(output.name), Frame::default());
@@ -2391,9 +2239,7 @@ mod tests {
         hex.name = "Hex Microphone".to_owned();
         hex.can_be_default = false;
         devices.push(hex);
-        picker
-            .model
-            .update_devices(picker.platform.as_mut(), devices);
+        picker.model.update_devices(picker.platform.as_mut(), devices);
         assert!(
             picker
                 .visible_devices()
@@ -2425,9 +2271,7 @@ mod tests {
     #[test]
     fn closing_the_lid_skips_the_builtin_mic_without_automatic_switching() {
         let mut picker = Root::preview();
-        picker
-            .model
-            .toggle_skip_closed_lid_mic(picker.platform.as_mut());
+        picker.model.toggle_skip_closed_lid_mic(picker.platform.as_mut());
         picker.model.update_lid(picker.platform.as_mut(), true);
         assert!(!picker.model.priorities.automatic);
         assert_eq!(
@@ -2439,9 +2283,7 @@ mod tests {
         picker.model.select_device(mic);
         let mut tx = Step::default();
         picker.model.choose(picker.platform.as_mut(), &mut tx);
-        picker
-            .model
-            .double_click(picker.platform.as_mut(), mic, &mut tx);
+        picker.model.double_click(picker.platform.as_mut(), mic, &mut tx);
         assert_eq!(
             picker.controlled_device(Direction::Input).unwrap().name,
             "USB Audio Interface"
@@ -2465,9 +2307,7 @@ mod tests {
             .unwrap();
         picker.model.priorities.toggle_hidden(interface);
         interface.can_be_default = false;
-        picker
-            .model
-            .toggle_skip_closed_lid_mic(picker.platform.as_mut());
+        picker.model.toggle_skip_closed_lid_mic(picker.platform.as_mut());
         picker.model.update_lid(picker.platform.as_mut(), true);
         assert_eq!(
             picker.controlled_device(Direction::Input).unwrap().name,
@@ -2495,11 +2335,7 @@ mod tests {
             picker.controlled_device(Direction::Input).unwrap().name,
             "USB Audio Interface"
         );
-        assert!(
-            !picker
-                .model
-                .update_devices(picker.platform.as_mut(), devices)
-        );
+        assert!(!picker.model.update_devices(picker.platform.as_mut(), devices));
     }
 
     #[test]
@@ -2538,9 +2374,7 @@ mod tests {
             picker.controlled_device(Direction::Input).unwrap().name,
             "MacBook Pro Microphone"
         );
-        picker
-            .model
-            .toggle_skip_closed_lid_mic(picker.platform.as_mut());
+        picker.model.toggle_skip_closed_lid_mic(picker.platform.as_mut());
         assert_eq!(
             picker.controlled_device(Direction::Input).unwrap().name,
             "USB Audio Interface"
@@ -2549,8 +2383,7 @@ mod tests {
 
     #[test]
     fn legacy_dim_setting_enables_closed_lid_mic_skipping() {
-        let priorities: Priorities =
-            serde_json::from_str(r#"{"dim_closed_lid_mic":true}"#).unwrap();
+        let priorities: Priorities = serde_json::from_str(r#"{"dim_closed_lid_mic":true}"#).unwrap();
         assert!(priorities.skip_closed_lid_mic);
     }
 
@@ -2577,10 +2410,7 @@ mod tests {
         for (id, direction) in [(90, Direction::Input), (91, Direction::Output)] {
             snapshot.push(Device {
                 id,
-                uid: format!(
-                    "08:00:27:10:20:30:{}",
-                    direction.label().to_ascii_lowercase()
-                ),
+                uid: format!("08:00:27:10:20:30:{}", direction.label().to_ascii_lowercase()),
                 name: "Sony Headphones".to_owned(),
                 direction,
                 active: false,
@@ -2596,9 +2426,7 @@ mod tests {
             assert_eq!(picker.selected_key().as_deref(), Some(output_key));
         }
         snapshot.retain(|device| device.id != 90);
-        picker
-            .model
-            .update_devices(picker.platform.as_mut(), snapshot);
+        picker.model.update_devices(picker.platform.as_mut(), snapshot);
         assert_eq!(picker.selected_key().as_deref(), Some(output_key));
         assert_eq!(picker.visible_devices()[picker.model.selected].id, 91);
     }

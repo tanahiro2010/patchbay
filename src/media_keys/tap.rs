@@ -8,8 +8,8 @@ use std::thread::{self, JoinHandle};
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSEvent, NSEventType};
 use objc2_core_foundation::{
-    CFMachPort, CFRetained, CFRunLoop, CFRunLoopActivity, CFRunLoopObserver,
-    CFRunLoopObserverContext, CFRunLoopSource, kCFRunLoopCommonModes,
+    CFMachPort, CFRetained, CFRunLoop, CFRunLoopActivity, CFRunLoopObserver, CFRunLoopObserverContext,
+    CFRunLoopSource, kCFRunLoopCommonModes,
 };
 use objc2_core_graphics::{
     CGError, CGEvent, CGEventMask, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement,
@@ -217,10 +217,7 @@ unsafe extern "C-unwind" fn run_loop_entered(
     info: *mut c_void,
 ) {
     let _ = callback::dispatch(info, |context: &Context| {
-        let mut guard = context
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut guard = context.running.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(state) = guard.as_mut()
             && let Some(ready) = state.ready.take()
             && ready.send(Ok(state.control.clone())).is_err()

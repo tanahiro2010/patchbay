@@ -295,11 +295,9 @@ fn read_volume(
                 .ok()
                 .and_then(|output| parse_integer(&output))
                 .and_then(|current| normalize(current, maximum));
-            Ok(Control::available(levels.level(
-                &display.uuid,
-                value,
-                |levels| &mut levels.volume,
-            )))
+            Ok(Control::available(
+                levels.level(&display.uuid, value, |levels| &mut levels.volume),
+            ))
         })
         .unwrap_or_default()
 }
@@ -392,10 +390,7 @@ fn resolve_display(display: &Display) -> Result<Display, String> {
     matching_display(&displays, display).cloned()
 }
 
-fn matching_display<'a>(
-    displays: &'a [Display],
-    requested: &Display,
-) -> Result<&'a Display, String> {
+fn matching_display<'a>(displays: &'a [Display], requested: &Display) -> Result<&'a Display, String> {
     displays
         .iter()
         .find(|candidate| {
@@ -405,11 +400,7 @@ fn matching_display<'a>(
 }
 
 fn builtin_id(display: &Display) -> Option<u32> {
-    display
-        .uuid
-        .strip_prefix(BUILTIN_PREFIX)?
-        .parse::<u32>()
-        .ok()
+    display.uuid.strip_prefix(BUILTIN_PREFIX)?.parse::<u32>().ok()
 }
 
 #[cfg(target_os = "macos")]
@@ -482,9 +473,7 @@ fn is_uuid(value: &str) -> bool {
         && [8, 4, 4, 4, 12]
             .into_iter()
             .zip(parts)
-            .all(|(length, part)| {
-                part.len() == length && part.bytes().all(|byte| byte.is_ascii_hexdigit())
-            })
+            .all(|(length, part)| part.len() == length && part.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
 fn parse_integer(output: &str) -> Option<i32> {
@@ -513,9 +502,8 @@ fn unavailable() -> String {
 
 fn run(args: &[&str]) -> Result<String, String> {
     let _guard = DDC_COMMAND.lock().map_err(|_| unavailable())?;
-    let executable = executable().ok_or_else(|| {
-        "The packaged m1ddc helper is unavailable because verification failed".to_owned()
-    })?;
+    let executable = executable()
+        .ok_or_else(|| "The packaged m1ddc helper is unavailable because verification failed".to_owned())?;
     let output = Command::new(executable)
         .args(args)
         .stdin(Stdio::null())
@@ -548,10 +536,9 @@ mod builtin {
         CFBoolean, CFRunLoop, CFRunLoopSource, CFString, CFType, kCFRunLoopCommonModes,
     };
     use objc2_io_kit::{
-        IODisplayCreateInfoDictionary, IONotificationPort, IOObjectRelease,
-        IORegistryEntryCreateCFProperty, IOServiceAddInterestNotification,
-        IOServiceGetMatchingService, IOServiceMatching, io_object_t, io_service_t,
-        kIODisplayOnlyPreferredName, kIOPMMessageClamshellStateChange,
+        IODisplayCreateInfoDictionary, IONotificationPort, IOObjectRelease, IORegistryEntryCreateCFProperty,
+        IOServiceAddInterestNotification, IOServiceGetMatchingService, IOServiceMatching, io_object_t,
+        io_service_t, kIODisplayOnlyPreferredName, kIOPMMessageClamshellStateChange,
     };
 
     use objc2_core_foundation::{CFArray, CFDictionary, CFRetained, CFUUID, kCFBooleanTrue};
@@ -560,9 +547,8 @@ mod builtin {
         CGConfigureDisplayWithDisplayMode, CGConfigureOption, CGDirectDisplayID as DisplayId,
         CGDisplayChangeSummaryFlags, CGDisplayCopyAllDisplayModes, CGDisplayCopyDisplayMode,
         CGDisplayIsActive, CGDisplayIsBuiltin, CGDisplayIsInMirrorSet, CGDisplayMirrorsDisplay,
-        CGDisplayMode, CGDisplayRegisterReconfigurationCallback,
-        CGDisplayRemoveReconfigurationCallback, CGError, CGGetOnlineDisplayList, CGMainDisplayID,
-        kCGDisplayShowDuplicateLowResolutionModes,
+        CGDisplayMode, CGDisplayRegisterReconfigurationCallback, CGDisplayRemoveReconfigurationCallback,
+        CGError, CGGetOnlineDisplayList, CGMainDisplayID, kCGDisplayShowDuplicateLowResolutionModes,
     };
     use patchbay_callback::{self as callback, Unregister};
     use std::ffi::{c_char, c_void};
@@ -622,9 +608,7 @@ mod builtin {
         pub fn new(on_change: impl Fn(bool) + Send + Sync + 'static) -> Result<Self, String> {
             let handler: ChangeHandler = Box::new(on_change);
             let registration = callback::register(handler, |info| {
-                let status = unsafe {
-                    CGDisplayRegisterReconfigurationCallback(Some(display_changed), info)
-                };
+                let status = unsafe { CGDisplayRegisterReconfigurationCallback(Some(display_changed), info) };
                 if status == CGError::Success {
                     Ok(Reconfiguration)
                 } else {
@@ -708,9 +692,9 @@ mod builtin {
                     )
                 };
                 let notification = std::num::NonZero::new(notification).map(IoObject);
-                let source = source.filter(|_| status == 0).ok_or_else(|| {
-                    format!("Could not watch the MacBook lid (IOKit status {status})")
-                })?;
+                let source = source
+                    .filter(|_| status == 0)
+                    .ok_or_else(|| format!("Could not watch the MacBook lid (IOKit status {status})"))?;
                 run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
                 Ok(LidNotification {
                     run_loop,
@@ -738,8 +722,7 @@ mod builtin {
 
     fn power_service() -> Option<IoObject> {
         let matching = unsafe { IOServiceMatching(c"IOPMrootDomain".as_ptr()) }?;
-        let service =
-            unsafe { IOServiceGetMatchingService(0, Some(CFRetained::cast_unchecked(matching))) };
+        let service = unsafe { IOServiceGetMatchingService(0, Some(CFRetained::cast_unchecked(matching))) };
         std::num::NonZero::new(service).map(IoObject)
     }
 
@@ -778,8 +761,7 @@ mod builtin {
         let mut screens = online_display_ids()
             .into_iter()
             .filter(|id| {
-                CGDisplayIsActive(*id)
-                    && (!CGDisplayIsInMirrorSet(*id) || CGDisplayMirrorsDisplay(*id) == 0)
+                CGDisplayIsActive(*id) && (!CGDisplayIsInMirrorSet(*id) || CGDisplayMirrorsDisplay(*id) == 0)
             })
             .filter_map(|id| {
                 let mut screen = Screen {
@@ -796,9 +778,7 @@ mod builtin {
             })
             .collect::<Vec<_>>();
         disambiguate_screen_names(&mut screens);
-        screens.sort_by(|a, b| {
-            (!a.builtin, a.id != main, &a.name).cmp(&(!b.builtin, b.id != main, &b.name))
-        });
+        screens.sort_by(|a, b| (!a.builtin, a.id != main, &a.name).cmp(&(!b.builtin, b.id != main, &b.name)));
         screens
     }
 
@@ -829,8 +809,8 @@ mod builtin {
                 &[kCGDisplayShowDuplicateLowResolutionModes],
                 &[kCFBooleanTrue.ok_or_else(unavailable)?],
             );
-            let modes = CGDisplayCopyAllDisplayModes(id, Some(options.as_opaque()))
-                .ok_or_else(unavailable)?;
+            let modes =
+                CGDisplayCopyAllDisplayModes(id, Some(options.as_opaque())).ok_or_else(unavailable)?;
             Ok(CFRetained::cast_unchecked(modes))
         }
     }
@@ -856,10 +836,7 @@ mod builtin {
             .iter()
             .map(|mode| (mode_info(&mode), mode))
             .collect::<Vec<_>>();
-        let infos = modes_with_info
-            .iter()
-            .map(|(info, _)| *info)
-            .collect::<Vec<_>>();
+        let infos = modes_with_info.iter().map(|(info, _)| *info).collect::<Vec<_>>();
         let current = current_mode(id);
         let unavailable = || "That resolution is no longer available".to_owned();
         let picked = modes::find(&infos, resolution, current.as_ref()).ok_or_else(unavailable)?;
@@ -901,8 +878,7 @@ mod builtin {
     fn online_display_ids() -> Vec<DisplayId> {
         let mut display_ids = [0; MAX_DISPLAYS as usize];
         let mut count = 0;
-        let status =
-            unsafe { CGGetOnlineDisplayList(MAX_DISPLAYS, display_ids.as_mut_ptr(), &mut count) };
+        let status = unsafe { CGGetOnlineDisplayList(MAX_DISPLAYS, display_ids.as_mut_ptr(), &mut count) };
         if status != CGError::Success {
             return Vec::new();
         }
@@ -1008,25 +984,21 @@ mod builtin {
     fn display_services() -> Option<&'static DisplayServices> {
         DISPLAY_SERVICES
             .get_or_init(|| unsafe {
-                let path =
-                    c"/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices";
+                let path = c"/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices";
                 let handle = dlopen(path.as_ptr(), RTLD_LAZY);
                 if handle.is_null() {
                     return None;
                 }
                 let get_brightness = dlsym(handle, c"DisplayServicesGetBrightness".as_ptr());
                 let set_brightness = dlsym(handle, c"DisplayServicesSetBrightness".as_ptr());
-                let can_change_brightness =
-                    dlsym(handle, c"DisplayServicesCanChangeBrightness".as_ptr());
+                let can_change_brightness = dlsym(handle, c"DisplayServicesCanChangeBrightness".as_ptr());
                 Some(DisplayServices {
                     get_brightness: (!get_brightness.is_null())
                         .then(|| std::mem::transmute::<*mut c_void, GetBrightness>(get_brightness)),
                     set_brightness: (!set_brightness.is_null())
                         .then(|| std::mem::transmute::<*mut c_void, SetBrightness>(set_brightness)),
                     can_change_brightness: (!can_change_brightness.is_null()).then(|| {
-                        std::mem::transmute::<*mut c_void, CanChangeBrightness>(
-                            can_change_brightness,
-                        )
+                        std::mem::transmute::<*mut c_void, CanChangeBrightness>(can_change_brightness)
                     }),
                     _handle: handle as usize,
                 })
@@ -1127,13 +1099,7 @@ mod tests {
             )
             .is_empty()
         );
-        assert!(
-            join_ddc(
-                &[candidates[0].clone(), (1, SECOND_UUID.into())],
-                &[display]
-            )
-            .is_empty()
-        );
+        assert!(join_ddc(&[candidates[0].clone(), (1, SECOND_UUID.into())], &[display]).is_empty());
     }
 
     #[test]
@@ -1254,12 +1220,7 @@ mod tests {
             name: "Dell".into(),
         };
         let mut levels = RememberedAudio::default();
-        assert!(
-            write_mute(&display, &mut levels, true, |_| panic!(
-                "unexpected mute write"
-            ))
-            .is_err()
-        );
+        assert!(write_mute(&display, &mut levels, true, |_| panic!("unexpected mute write")).is_err());
         read_mute(&display, &mut levels, |_| Ok("2".into()));
         write_mute(&display, &mut levels, true, |args| {
             assert_eq!(args, ["display", DELL_UUID, "set", "mute", "on"]);
@@ -1353,18 +1314,12 @@ mod tests {
             name: "DELL U5226KW".to_owned(),
         };
         let displays = [dell.clone()];
-        assert_eq!(
-            match_audio_display(&displays, "Dell U5226KW (HDMI)"),
-            Some(&dell)
-        );
+        assert_eq!(match_audio_display(&displays, "Dell U5226KW (HDMI)"), Some(&dell));
         assert_eq!(match_audio_display(&displays, "DELL"), None);
         let duplicate = Display {
             uuid: SECOND_UUID.to_owned(),
             ..dell.clone()
         };
-        assert_eq!(
-            match_audio_display(&[dell, duplicate], "DELL U5226KW"),
-            None
-        );
+        assert_eq!(match_audio_display(&[dell, duplicate], "DELL U5226KW"), None);
     }
 }

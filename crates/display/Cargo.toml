@@ -1,10 +1,11 @@
 [package]
 name = "patchbay-display"
-version = "0.0.0"
-edition = "2024"
-rust-version = "1.100"
-publish = false
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+homepage.workspace = true
+license.workspace = true
 
 [lints]
 workspace = true
@@ -17,10 +18,28 @@ serde_json.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 patchbay-callback = { path = "../callback" }
 libc = "0.2"
-objc2-security = { version = "0.3", default-features = false, features = ["std", "CSCommon", "SecCode", "SecRequirement", "SecStaticCode"] }
-objc2-core-foundation = { workspace = true, features = ["CFArray", "CFDictionary", "CFString", "CFNumber", "CFUUID", "CFRunLoop"] }
+objc2-security = { version = "0.3", default-features = false, features = [
+	"std",
+	"CSCommon",
+	"SecCode",
+	"SecRequirement",
+	"SecStaticCode",
+] }
+objc2-core-foundation = { workspace = true, features = [
+	"CFArray",
+	"CFDictionary",
+	"CFString",
+	"CFNumber",
+	"CFUUID",
+	"CFRunLoop",
+] }
 objc2-io-kit = { workspace = true, features = ["libc", "graphics", "pwr_mgt"] }
-objc2-core-graphics = { workspace = true, features = ["CGDirectDisplay", "CGDisplayConfiguration", "CGError", "libc"] }
+objc2-core-graphics = { workspace = true, features = [
+	"CGDirectDisplay",
+	"CGDisplayConfiguration",
+	"CGError",
+	"libc",
+] }
 
 [dev-dependencies]
 tempfile = "3"

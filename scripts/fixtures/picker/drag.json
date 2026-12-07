@@ -1,9 +1,29 @@
-{"events": [
-  {"t": 0.10, "type": "drag", "key": "device-Output-AirPods Pro", "to": "device-Output-Studio Display", "dur": 0.30},
-  {"t": 0.60, "type": "drag", "key": "device-Output-MacBook Pro Speakers", "to": "device-Input-USB Audio Interface", "dur": 0.30},
-  {"t": 1.00, "type": "tap", "key": "device-Output-MacBook Pro Speakers"},
-  {"t": 1.20, "type": "key", "name": "t", "cmd": true},
-  {"t": 1.50, "type": "drag", "key": "device-Output-AirPods Pro", "to": "device-Output-MacBook Pro Speakers", "dur": 0.30},
-  {"t": 2.15, "type": "tap", "key": "device-Output-Studio Display"},
-  {"t": 2.25, "type": "key", "name": "Enter"}
-]}
+{
+	"events": [
+		{
+			"t": 0.1,
+			"type": "drag",
+			"key": "device-Output-AirPods Pro",
+			"to": "device-Output-Studio Display",
+			"dur": 0.3
+		},
+		{
+			"t": 0.6,
+			"type": "drag",
+			"key": "device-Output-MacBook Pro Speakers",
+			"to": "device-Input-USB Audio Interface",
+			"dur": 0.3
+		},
+		{ "t": 1.0, "type": "tap", "key": "device-Output-MacBook Pro Speakers" },
+		{ "t": 1.2, "type": "key", "name": "t", "cmd": true },
+		{
+			"t": 1.5,
+			"type": "drag",
+			"key": "device-Output-AirPods Pro",
+			"to": "device-Output-MacBook Pro Speakers",
+			"dur": 0.3
+		},
+		{ "t": 2.15, "type": "tap", "key": "device-Output-Studio Display" },
+		{ "t": 2.25, "type": "key", "name": "Enter" }
+	]
+}

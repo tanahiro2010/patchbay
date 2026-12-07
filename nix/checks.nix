@@ -107,7 +107,6 @@
         clippy =
           withStableLayers craneLib.cargoClippy
             {
-              CLIPPY_CONF_DIR = clippySrc;
               cargoClippyExtraArgs = "--workspace --all-targets -- -D warnings";
             }
             {
@@ -115,6 +114,27 @@
               cargoExtraArgs = "--locked --manifest-path ${clippySrc}/Cargo.toml";
               preBuild = ''export CARGO_TARGET_DIR="$PWD/target"'';
             };
+        treefmt-typos-report-only =
+          pkgs.runCommand "patchbay-treefmt-typos-report-only"
+            { nativeBuildInputs = [ config.treefmt.build.wrapper ]; }
+            ''
+              export HOME=$TMPDIR
+              mkdir repo
+              cd repo
+              touch flake.nix
+              cp ${../typos.toml} typos.toml
+              text='teh behaviour' # spellchecker:disable-line
+              printf '%s\n' "$text" > notes.txt
+              if treefmt --no-cache notes.txt; then
+                echo "treefmt accepted a typo instead of reporting it" >&2
+                exit 1
+              fi
+              if [ "$(cat notes.txt)" != "$text" ]; then
+                echo "typos rewrote notes.txt: $(cat notes.txt)" >&2
+                exit 1
+              fi
+              touch $out
+            '';
         dependency-cache-keys = import ./tests/dependency-cache-keys.nix {
           inherit
             craneLib

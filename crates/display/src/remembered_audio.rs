@@ -96,15 +96,9 @@ mod tests {
         audio.level("def", Some(0.7), |levels| &mut levels.volume);
 
         let mut audio = RememberedAudio::load(path);
-        assert_eq!(
-            audio.level("AbC", None, |levels| &mut levels.volume),
-            Some(0.2)
-        );
+        assert_eq!(audio.level("AbC", None, |levels| &mut levels.volume), Some(0.2));
         assert_eq!(audio.mute("abc"), Control::Known(true));
-        assert_eq!(
-            audio.level("def", None, |levels| &mut levels.volume),
-            Some(0.7)
-        );
+        assert_eq!(audio.level("def", None, |levels| &mut levels.volume), Some(0.7));
         assert_eq!(audio.mute("def"), Control::Unavailable);
     }
 
@@ -120,14 +114,8 @@ mod tests {
         let mut audio = RememberedAudio::load(path.clone());
         assert_eq!(audio.mute("abc"), Control::Unavailable);
         assert_eq!(audio.mute("def"), Control::Unknown);
-        assert_eq!(
-            audio.level("abc", None, |levels| &mut levels.volume),
-            Some(0.2)
-        );
+        assert_eq!(audio.level("abc", None, |levels| &mut levels.volume), Some(0.2));
         audio.record_mute_reading("abc", true);
-        assert_eq!(
-            RememberedAudio::load(path).mute("abc"),
-            Control::Known(true)
-        );
+        assert_eq!(RememberedAudio::load(path).mute("abc"), Control::Known(true));
     }
 }

@@ -1,9 +1,11 @@
-{"events": [
-  {"t": 0.30, "type": "key", "name": ",", "cmd": true},
-  {"t": 0.50, "type": "tap", "key": "hardware-keys"},
-  {"t": 0.80, "type": "key", "name": "F8"},
-  {"t": 0.95, "type": "key", "name": "F6"},
-  {"t": 1.10, "type": "tap", "key": "hardware-keys-allow"},
-  {"t": 1.70, "type": "key", "name": "F6"},
-  {"t": 1.90, "type": "key", "name": "F7"}
-]}
+{
+	"events": [
+		{ "t": 0.3, "type": "key", "name": ",", "cmd": true },
+		{ "t": 0.5, "type": "tap", "key": "hardware-keys" },
+		{ "t": 0.8, "type": "key", "name": "F8" },
+		{ "t": 0.95, "type": "key", "name": "F6" },
+		{ "t": 1.1, "type": "tap", "key": "hardware-keys-allow" },
+		{ "t": 1.7, "type": "key", "name": "F6" },
+		{ "t": 1.9, "type": "key", "name": "F7" }
+	]
+}

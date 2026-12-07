@@ -13,16 +13,14 @@ use objc2_security::{
 };
 
 pub(super) fn packaged() -> Option<&'static Path> {
-    static HELPER: LazyLock<Option<VerifiedHelper>> = LazyLock::new(|| {
-        VerifiedHelper::new(&process_executable()?, signing_team, verify_signature)
-    });
+    static HELPER: LazyLock<Option<VerifiedHelper>> =
+        LazyLock::new(|| VerifiedHelper::new(&process_executable()?, signing_team, verify_signature));
     HELPER.as_ref()?.path()
 }
 
 fn process_executable() -> Option<PathBuf> {
     let mut path = [0; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    let len =
-        unsafe { libc::proc_pidpath(libc::getpid(), path.as_mut_ptr().cast(), path.len() as u32) };
+    let len = unsafe { libc::proc_pidpath(libc::getpid(), path.as_mut_ptr().cast(), path.len() as u32) };
     if len <= 0 {
         return None;
     }
@@ -76,9 +74,7 @@ fn helper_metadata(path: &Path) -> Option<Metadata> {
 /// # Safety
 ///
 /// `copy` calls a Security.framework Create or Copy function, which returns an owned reference on success.
-unsafe fn copy_object<T: Type>(
-    copy: impl FnOnce(NonNull<*const T>) -> i32,
-) -> Result<CFRetained<T>, ()> {
+unsafe fn copy_object<T: Type>(copy: impl FnOnce(NonNull<*const T>) -> i32) -> Result<CFRetained<T>, ()> {
     let mut raw = ptr::null();
     if copy(NonNull::from(&mut raw)) != 0 {
         return Err(());
@@ -95,16 +91,13 @@ fn signing_team() -> Result<Option<String>, ()> {
         status if status == errSecCSUnsigned => return Ok(None),
         _ => return Err(()),
     }
-    let static_code =
-        unsafe { copy_object(|out| code.copy_static_code(SecCSFlags::DefaultFlags, out))? };
+    let static_code = unsafe { copy_object(|out| code.copy_static_code(SecCSFlags::DefaultFlags, out))? };
     team_from_signature(&static_code)
 }
 
 fn team_from_signature(code: &SecStaticCode) -> Result<Option<String>, ()> {
     let info = unsafe {
-        copy_object(|out| {
-            SecCode::copy_signing_information(code, SecCSFlags(kSecCSSigningInformation), out)
-        })?
+        copy_object(|out| SecCode::copy_signing_information(code, SecCSFlags(kSecCSSigningInformation), out))?
     };
     let info = unsafe { info.cast_unchecked::<CFString, CFType>() };
     if let Some(team) = info.get(unsafe { kSecCodeInfoTeamIdentifier }) {
@@ -132,9 +125,7 @@ fn verify_signature(path: &Path, team: &str) -> Result<(), ()> {
         r#"anchor apple generic and certificate leaf[subject.OU] = "{team}""#
     ));
     unsafe {
-        let code = copy_object(|out| {
-            SecStaticCode::create_with_path(&url, SecCSFlags::DefaultFlags, out)
-        })?;
+        let code = copy_object(|out| SecStaticCode::create_with_path(&url, SecCSFlags::DefaultFlags, out))?;
         let requirement: CFRetained<SecRequirement> = copy_object(|out| {
             SecRequirement::create_with_string(&text, SecCSFlags::DefaultFlags, out.cast())
         })?;
@@ -259,14 +250,10 @@ mod tests {
         .unwrap();
         assert_eq!(team_from_signature(&code), Ok(None));
         let verified =
-            VerifiedHelper::new(&executable, || team_from_signature(&code), verify_signature)
-                .unwrap();
+            VerifiedHelper::new(&executable, || team_from_signature(&code), verify_signature).unwrap();
         assert_eq!(
             verified.path().unwrap(),
-            bundle
-                .canonicalize()
-                .unwrap()
-                .join("Contents/Helpers/m1ddc")
+            bundle.canonicalize().unwrap().join("Contents/Helpers/m1ddc")
         );
     }
 }

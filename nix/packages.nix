@@ -1,5 +1,9 @@
 { inputs, self, ... }:
 {
+  flake.packages.x86_64-linux.rust-toolchain = import ./rust-toolchain.nix {
+    rust-bin = inputs.rust-overlay.lib.mkRustBin { } inputs.nixpkgs.legacyPackages.x86_64-linux;
+  };
+
   perSystem =
     { pkgs, ... }:
     let

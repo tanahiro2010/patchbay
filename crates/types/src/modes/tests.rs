@@ -37,10 +37,7 @@ fn dell_offers_hidpi_and_native_1x() {
 #[test]
 fn dell_hides_non_gui_and_other_aspect() {
     for id in [65, 72, 74, 230] {
-        assert_eq!(
-            find(&FIXTURE_ULTRAWIDE, dell_mode(id).resolution, None),
-            None
-        );
+        assert_eq!(find(&FIXTURE_ULTRAWIDE, dell_mode(id).resolution, None), None);
     }
     for flags in [
         VALID,
@@ -98,19 +95,11 @@ fn keeps_current_refresh() {
     assert_eq!(choice.target.refresh_mhz, 59_940);
     assert!(choice.default);
     assert_eq!(
-        find(
-            &FIXTURE_ULTRAWIDE,
-            dell_mode(137).resolution,
-            Some(&current)
-        ),
+        find(&FIXTURE_ULTRAWIDE, dell_mode(137).resolution, Some(&current)),
         Some(*dell_mode(140))
     );
     assert_eq!(
-        find(
-            &FIXTURE_ULTRAWIDE,
-            dell_mode(143).resolution,
-            Some(&current)
-        ),
+        find(&FIXTURE_ULTRAWIDE, dell_mode(143).resolution, Some(&current)),
         Some(*dell_mode(143))
     );
 }
@@ -142,13 +131,9 @@ fn builtin_drops_below_notch() {
 fn zero_refresh_is_valid() {
     let current = &SYNTHETIC_MACBOOK[2];
     assert_eq!(
-        find(
-            &SYNTHETIC_MACBOOK,
-            SYNTHETIC_MACBOOK[4].resolution,
-            Some(current)
-        )
-        .unwrap()
-        .refresh_mhz,
+        find(&SYNTHETIC_MACBOOK, SYNTHETIC_MACBOOK[4].resolution, Some(current))
+            .unwrap()
+            .refresh_mhz,
         0
     );
     assert_eq!(refresh_label(0), "Variable");

@@ -15,8 +15,5 @@ pub fn tray_glyph(mode: MenuBarIcon, output: Option<&Device>) -> TrayGlyph {
 }
 
 pub fn tray_label(output: Option<&Device>) -> String {
-    output.map_or_else(
-        || TITLE.into(),
-        |device| format!("{} — {}", TITLE, device.name),
-    )
+    output.map_or_else(|| TITLE.into(), |device| format!("{} — {}", TITLE, device.name))
 }

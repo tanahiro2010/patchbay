@@ -1,4 +1,6 @@
-{"events": [
-  {"t": 0.1, "type": "double-click", "key": "device-Input-Bluetooth:08-00-27-10-20-30"},
-  {"t": 0.9, "type": "double-click", "key": "device-Output-MacBook Pro Speakers"}
-]}
+{
+	"events": [
+		{ "t": 0.1, "type": "double-click", "key": "device-Input-Bluetooth:08-00-27-10-20-30" },
+		{ "t": 0.9, "type": "double-click", "key": "device-Output-MacBook Pro Speakers" }
+	]
+}

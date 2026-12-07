@@ -27,20 +27,20 @@ The menu bar icon shows the current output, such as earbuds, headphones, a displ
 
 ## Keyboard
 
-| Keys | Action |
-| --- | --- |
-| ↑ / ↓ | Move through the device list |
-| ← / → | Jump to outputs or inputs |
-| Return | Set the selected device as the macOS default when automatic switching is off, or connect a disconnected Bluetooth device |
-| ⌘K / ⌘J or ⌘↑ / ⌘↓ | Move the selected device up or down in its priority list |
-| ⌘− / ⌘= | Lower or raise the current output level by 5% |
-| ⌘M | Toggle the current output mute |
-| ⌘[ / ⌘] | Lower or raise the selected display’s brightness while **Displays** is expanded |
-| ⌘, | Expand or collapse Settings |
-| ⌘T | Turn **Auto-switch by priority** on or off |
-| ⌘I | Turn **Microphone activity** alerts on or off |
-| ⌘O | Turn **Audio output activity** alerts on or off |
-| Esc | Close Settings or dismiss the picker |
+| Keys               | Action                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| ↑ / ↓              | Move through the device list                                                                                             |
+| ← / →              | Jump to outputs or inputs                                                                                                |
+| Return             | Set the selected device as the macOS default when automatic switching is off, or connect a disconnected Bluetooth device |
+| ⌘K / ⌘J or ⌘↑ / ⌘↓ | Move the selected device up or down in its priority list                                                                 |
+| ⌘− / ⌘=            | Lower or raise the current output level by 5%                                                                            |
+| ⌘M                 | Toggle the current output mute                                                                                           |
+| ⌘[ / ⌘]            | Lower or raise the selected display’s brightness while **Displays** is expanded                                          |
+| ⌘,                 | Expand or collapse Settings                                                                                              |
+| ⌘T                 | Turn **Auto-switch by priority** on or off                                                                               |
+| ⌘I                 | Turn **Microphone activity** alerts on or off                                                                            |
+| ⌘O                 | Turn **Audio output activity** alerts on or off                                                                          |
+| Esc                | Close Settings or dismiss the picker                                                                                     |
 
 ## Volume and mute
 

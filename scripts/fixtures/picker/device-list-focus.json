@@ -1,19 +1,21 @@
-{"events": [
-  {"t": 0.1, "type": "tap", "key": "airpods-stereo"},
-  {"t": 0.2, "type": "key", "name": "Enter"},
-  {"t": 0.3, "type": "key", "name": "ArrowDown"},
-  {"t": 0.45, "type": "tap", "key": "mute-Output"},
-  {"t": 0.55, "type": "key", "name": "Enter"},
-  {"t": 0.7, "type": "drag", "key": "volume-slider-Output", "dx": 15, "dur": 0.15},
-  {"t": 0.9, "type": "key", "name": "Enter"},
-  {"t": 1.05, "type": "tap", "key": "device-Output-Studio Display"},
-  {"t": 1.2, "type": "drag", "key": "volume-slider-Output", "dx": -10, "dur": 0.15},
-  {"t": 1.8, "type": "tap", "key": "device-Output-Studio Display"},
-  {"t": 1.95, "hold": "cmd"},
-  {"t": 2.1, "hold": ""},
-  {"t": 2.5, "type": "tap", "key": "device-Output-Studio Display"},
-  {"t": 2.65, "type": "key", "name": "Tab"},
-  {"t": 3.2, "type": "tap", "key": "settings"},
-  {"t": 3.5, "type": "tap", "key": "device-Output-Studio Display"},
-  {"t": 3.6, "type": "key", "name": "Enter"}
-]}
+{
+	"events": [
+		{ "t": 0.1, "type": "tap", "key": "airpods-stereo" },
+		{ "t": 0.2, "type": "key", "name": "Enter" },
+		{ "t": 0.3, "type": "key", "name": "ArrowDown" },
+		{ "t": 0.45, "type": "tap", "key": "mute-Output" },
+		{ "t": 0.55, "type": "key", "name": "Enter" },
+		{ "t": 0.7, "type": "drag", "key": "volume-slider-Output", "dx": 15, "dur": 0.15 },
+		{ "t": 0.9, "type": "key", "name": "Enter" },
+		{ "t": 1.05, "type": "tap", "key": "device-Output-Studio Display" },
+		{ "t": 1.2, "type": "drag", "key": "volume-slider-Output", "dx": -10, "dur": 0.15 },
+		{ "t": 1.8, "type": "tap", "key": "device-Output-Studio Display" },
+		{ "t": 1.95, "hold": "cmd" },
+		{ "t": 2.1, "hold": "" },
+		{ "t": 2.5, "type": "tap", "key": "device-Output-Studio Display" },
+		{ "t": 2.65, "type": "key", "name": "Tab" },
+		{ "t": 3.2, "type": "tap", "key": "settings" },
+		{ "t": 3.5, "type": "tap", "key": "device-Output-Studio Display" },
+		{ "t": 3.6, "type": "key", "name": "Enter" }
+	]
+}

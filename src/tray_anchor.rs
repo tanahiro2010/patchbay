@@ -57,13 +57,10 @@ pub fn place<T: 'static>(
             inset: 14.0,
         },
     );
-    displays
-        .iter()
-        .find(|display| display.primary)
-        .map(|display| {
-            let top = display.work_area().0.1 + (34.0 * display.scale).round() as i32;
-            available_height(display, top)
-        })
+    displays.iter().find(|display| display.primary).map(|display| {
+        let top = display.work_area().0.1 + (34.0 * display.scale).round() as i32;
+        available_height(display, top)
+    })
 }
 
 fn available_height(display: &Display, top: i32) -> f32 {

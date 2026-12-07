@@ -153,10 +153,7 @@ impl MacPlatform {
                 }
                 changed
             }
-            AudioReport::PollStopped {
-                identity,
-                cancelled,
-            } => {
+            AudioReport::PollStopped { identity, cancelled } => {
                 let slot = &mut self.audio.slots[control_index(Direction::Output)];
                 if slot.device.as_ref() == Some(&identity)
                     && slot
@@ -224,9 +221,7 @@ impl MacPlatform {
     fn update_controls(&mut self) {
         for direction in [Direction::Input, Direction::Output] {
             let device = self.audio.devices[control_index(direction)].clone();
-            let identity = device
-                .as_ref()
-                .map(|device| (device.id, device.uid.clone()));
+            let identity = device.as_ref().map(|device| (device.id, device.uid.clone()));
             let slot = &mut self.audio.slots[control_index(direction)];
             if slot.device != identity {
                 if let Some(cancelled) = slot.external_cancelled.take() {
@@ -341,18 +336,14 @@ impl MacPlatform {
             let writer = slot
                 .external_writer
                 .get_or_insert_with(|| start_external_writer(handle, device, identity));
-            if writer
-                .send(ExternalWrite::Volume { value, original })
-                .is_err()
-            {
+            if writer.send(ExternalWrite::Volume { value, original }).is_err() {
                 slot.external_writer = None;
                 slot.controls.volume = if slot.external_volume.is_available() {
                     slot.external_volume
                 } else {
                     original
                 };
-                self.audio.problem =
-                    Some(Some("Output volume control stopped responding".to_owned()));
+                self.audio.problem = Some(Some("Output volume control stopped responding".to_owned()));
             } else {
                 slot.volume_writes_pending = slot.volume_writes_pending.saturating_add(1);
             }
@@ -372,8 +363,7 @@ impl MacPlatform {
         }
         let next = !muted.value().unwrap_or(false);
         if let Some(device) = self.audio.devices[control_index(direction)].clone() {
-            if direction == Direction::Output && !self.native_controls(&device).muted.is_available()
-            {
+            if direction == Direction::Output && !self.native_controls(&device).muted.is_available() {
                 let handle = self.handle.clone();
                 let identity = (device.id, device.uid.clone());
                 let slot = &mut self.audio.slots[control_index(direction)];
@@ -395,9 +385,8 @@ impl MacPlatform {
                     } else {
                         muted
                     };
-                    self.audio.problem = Some(Some(
-                        "External control writer stopped unexpectedly".to_owned(),
-                    ));
+                    self.audio.problem =
+                        Some(Some("External control writer stopped unexpectedly".to_owned()));
                 } else {
                     slot.mute_writes_pending = slot.mute_writes_pending.saturating_add(1);
                 }

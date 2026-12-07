@@ -1,10 +1,11 @@
 [package]
 name = "patchbay-types"
-version = "0.0.0"
-edition = "2024"
-rust-version = "1.100"
-publish = false
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+homepage.workspace = true
+license.workspace = true
 
 [lints]
 workspace = true

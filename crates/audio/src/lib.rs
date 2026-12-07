@@ -18,9 +18,8 @@ use objc2_core_audio::{
     AudioObjectPropertyAddress, AudioObjectPropertyElement, AudioObjectPropertyScope,
     AudioObjectPropertySelector, AudioObjectRemovePropertyListener, AudioObjectSetPropertyData,
     kAudioDevicePropertyDeviceCanBeDefaultDevice as PROPERTY_CAN_BE_DEFAULT,
-    kAudioDevicePropertyDeviceIsAlive as PROPERTY_IS_ALIVE,
-    kAudioDevicePropertyDeviceUID as PROPERTY_UID, kAudioDevicePropertyMute as PROPERTY_MUTE,
-    kAudioDevicePropertyStreams as PROPERTY_STREAMS,
+    kAudioDevicePropertyDeviceIsAlive as PROPERTY_IS_ALIVE, kAudioDevicePropertyDeviceUID as PROPERTY_UID,
+    kAudioDevicePropertyMute as PROPERTY_MUTE, kAudioDevicePropertyStreams as PROPERTY_STREAMS,
     kAudioDevicePropertyTransportType as PROPERTY_TRANSPORT,
     kAudioDevicePropertyVolumeScalar as PROPERTY_VOLUME_SCALAR,
     kAudioDeviceTransportTypeBluetooth as TRANSPORT_BLUETOOTH,
@@ -189,17 +188,12 @@ pub fn devices() -> Result<Vec<Device>, String> {
         if !device_is_alive(id) {
             continue;
         }
-        let (Ok(name), Ok(uid)) = (
-            get_cf_string(id, PROPERTY_NAME),
-            get_cf_string(id, PROPERTY_UID),
-        ) else {
+        let (Ok(name), Ok(uid)) = (get_cf_string(id, PROPERTY_NAME), get_cf_string(id, PROPERTY_UID)) else {
             continue;
         };
         let transport = get_property::<u32>(id, PROPERTY_TRANSPORT, SCOPE_GLOBAL).ok();
-        let bluetooth = matches!(
-            transport,
-            Some(TRANSPORT_BLUETOOTH | TRANSPORT_BLUETOOTH_LE)
-        ) || address_from_audio_uid(&uid).is_some();
+        let bluetooth = matches!(transport, Some(TRANSPORT_BLUETOOTH | TRANSPORT_BLUETOOTH_LE))
+            || address_from_audio_uid(&uid).is_some();
         for direction in [Direction::Output, Direction::Input] {
             if !has_streams(id, direction.scope()) {
                 continue;
@@ -215,18 +209,14 @@ pub fn devices() -> Result<Vec<Device>, String> {
                 can_be_default: can_be_default(id, direction.scope()),
                 bluetooth,
                 built_in: transport == Some(TRANSPORT_BUILT_IN),
-                supports_stereo_hfp: direction == Direction::Output
-                    && airpods::supports_stereo_hfp(id),
+                supports_stereo_hfp: direction == Direction::Output && airpods::supports_stereo_hfp(id),
             });
         }
     }
     devices.retain(|device| device_is_alive(device.id));
     for direction in [Direction::Input, Direction::Output] {
         if let Ok(id) = default_device_id(direction) {
-            for device in devices
-                .iter_mut()
-                .filter(|device| device.direction == direction)
-            {
+            for device in devices.iter_mut().filter(|device| device.direction == direction) {
                 device.active = device.id == id;
             }
         }
@@ -244,8 +234,7 @@ pub fn active_routes(input: bool, output: bool) -> Result<Vec<ActiveRoute>, Stri
         return Ok(Vec::new());
     }
 
-    let process_ids =
-        get_array::<AudioObjectId>(SYSTEM_OBJECT, PROPERTY_PROCESS_OBJECTS, SCOPE_GLOBAL)?;
+    let process_ids = get_array::<AudioObjectId>(SYSTEM_OBJECT, PROPERTY_PROCESS_OBJECTS, SCOPE_GLOBAL)?;
     let mut routes = HashMap::new();
 
     for process_id in process_ids {
@@ -260,15 +249,14 @@ pub fn active_routes(input: bool, output: bool) -> Result<Vec<ActiveRoute>, Stri
                 continue;
             }
 
-            let running =
-                match get_property_with_error::<u32>(process_id, running_property, SCOPE_GLOBAL) {
-                    Ok(running) => running != 0,
-                    Err(error) if error.is_stale_object() => {
-                        stale_process = true;
-                        break;
-                    }
-                    Err(error) => return Err(error.message()),
-                };
+            let running = match get_property_with_error::<u32>(process_id, running_property, SCOPE_GLOBAL) {
+                Ok(running) => running != 0,
+                Err(error) if error.is_stale_object() => {
+                    stale_process = true;
+                    break;
+                }
+                Err(error) => return Err(error.message()),
+            };
             if !running {
                 continue;
             }
@@ -302,20 +290,14 @@ pub fn active_routes(input: bool, output: bool) -> Result<Vec<ActiveRoute>, Stri
 
         if !stale_process {
             for route in process_routes {
-                routes
-                    .entry((route.id, route.direction))
-                    .or_insert(route.name);
+                routes.entry((route.id, route.direction)).or_insert(route.name);
             }
         }
     }
 
     let mut routes = routes
         .into_iter()
-        .map(|((id, direction), name)| ActiveRoute {
-            id,
-            name,
-            direction,
-        })
+        .map(|((id, direction), name)| ActiveRoute { id, name, direction })
         .collect::<Vec<_>>();
     routes.sort_by(|left, right| {
         let direction_order = |direction| match direction {
@@ -362,9 +344,7 @@ pub fn macos_controls_volume(device: &Device) -> bool {
     let virtual_main = probe_property_access(
         unsafe { objc2_audio_toolbox::AudioHardwareServiceHasProperty(device.id, &address) },
         |settable| unsafe {
-            objc2_audio_toolbox::AudioHardwareServiceIsPropertySettable(
-                device.id, &address, settable,
-            )
+            objc2_audio_toolbox::AudioHardwareServiceIsPropertySettable(device.id, &address, settable)
         },
     );
     volume_owned_by_macos(virtual_main, |element| {
@@ -418,9 +398,7 @@ fn volume_ownership_checks_virtual_main_and_all_output_elements() {
 
 pub fn macos_controls_mute(device: &Device) -> bool {
     !device_is_current(device)
-        || (0..=1).any(|element| {
-            output_property_access(device.id, PROPERTY_MUTE, element).owned_by_macos()
-        })
+        || (0..=1).any(|element| output_property_access(device.id, PROPERTY_MUTE, element).owned_by_macos())
 }
 
 fn output_property_access(id: u32, selector: u32, element: u32) -> PropertyAccess {
@@ -435,10 +413,7 @@ fn output_property_access(id: u32, selector: u32, element: u32) -> PropertyAcces
     )
 }
 
-fn probe_property_access(
-    has_property: bool,
-    query_settable: impl FnOnce(&mut u8) -> i32,
-) -> PropertyAccess {
+fn probe_property_access(has_property: bool, query_settable: impl FnOnce(&mut u8) -> i32) -> PropertyAccess {
     if !has_property {
         return PropertyAccess::Absent;
     }
@@ -511,8 +486,7 @@ fn device_is_alive(id: AudioObjectId) -> bool {
 }
 
 pub fn device_is_current(device: &Device) -> bool {
-    device_is_alive(device.id)
-        && get_cf_string(device.id, PROPERTY_UID).is_ok_and(|uid| uid == device.uid)
+    device_is_alive(device.id) && get_cf_string(device.id, PROPERTY_UID).is_ok_and(|uid| uid == device.uid)
 }
 
 fn ensure_current_device(device: &Device) -> Result<(), String> {
@@ -528,9 +502,8 @@ fn property_is_settable(
     address: &AudioObjectPropertyAddress,
 ) -> Result<bool, String> {
     let mut is_settable = 0u8;
-    let status = unsafe {
-        AudioObjectIsPropertySettable(object_id, address.into(), (&mut is_settable).into())
-    };
+    let status =
+        unsafe { AudioObjectIsPropertySettable(object_id, address.into(), (&mut is_settable).into()) };
     if status != 0 {
         return Err(format!("CoreAudio returned status {status}"));
     }
@@ -686,10 +659,7 @@ fn read_property<T: Copy>(
     Ok(unsafe { value.assume_init() })
 }
 
-fn get_cf_string(
-    object_id: AudioObjectId,
-    selector: AudioObjectPropertySelector,
-) -> Result<String, String> {
+fn get_cf_string(object_id: AudioObjectId, selector: AudioObjectPropertySelector) -> Result<String, String> {
     get_cf_string_with_error(object_id, selector).map_err(|error| error.message())
 }
 

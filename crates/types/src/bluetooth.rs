@@ -30,10 +30,7 @@ pub fn address_from_audio_uid(uid: &str) -> Option<String> {
                 if start
                     .checked_sub(1)
                     .is_some_and(|before| suffix.as_bytes()[before].is_ascii_alphanumeric())
-                    || suffix
-                        .as_bytes()
-                        .get(end)
-                        .is_some_and(u8::is_ascii_alphanumeric)
+                    || suffix.as_bytes().get(end).is_some_and(u8::is_ascii_alphanumeric)
                 {
                     return None;
                 }
@@ -108,10 +105,7 @@ mod tests {
             expected
         );
         assert_eq!(address_from_audio_uid("USB:08-00-27-10-20-3A:input"), None);
-        assert_eq!(
-            address_from_audio_uid("VirtualBluetooth:08002710203aff"),
-            None
-        );
+        assert_eq!(address_from_audio_uid("VirtualBluetooth:08002710203aff"), None);
         assert_eq!(address_from_audio_uid("Bluetooth:08002710203aff"), None);
     }
 }

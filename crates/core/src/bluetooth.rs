@@ -18,10 +18,7 @@ impl Request {
     pub fn timeout(self) -> String {
         match self.action {
             Action::Connect(direction) => {
-                format!(
-                    "macOS did not expose the Bluetooth {} route",
-                    direction.label()
-                )
+                format!("macOS did not expose the Bluetooth {} route", direction.label())
             }
             Action::Disconnect => "macOS still reports a Bluetooth audio route".to_owned(),
         }
@@ -59,13 +56,8 @@ impl Connections {
             id: self.next_id,
             action,
         };
-        self.operations.insert(
-            address,
-            Operation {
-                request,
-                error: None,
-            },
-        );
+        self.operations
+            .insert(address, Operation { request, error: None });
         Some(request)
     }
 
@@ -109,19 +101,14 @@ impl Connections {
             return Status::Pending(operation.request.action);
         };
         match operation.request.action {
-            Action::Connect(_) if !device.available => {
-                Status::Failed(operation.request.action, error)
-            }
-            Action::Disconnect if device.available => {
-                Status::Failed(operation.request.action, error)
-            }
+            Action::Connect(_) if !device.available => Status::Failed(operation.request.action, error),
+            Action::Disconnect if device.available => Status::Failed(operation.request.action, error),
             _ => Status::Idle,
         }
     }
 
     pub(crate) fn clear_failures(&mut self) {
-        self.operations
-            .retain(|_, operation| operation.error.is_none());
+        self.operations.retain(|_, operation| operation.error.is_none());
     }
 }
 
@@ -158,9 +145,7 @@ mod tests {
             Status::Pending(Action::Connect(Direction::Output))
         ));
         assert!(connections.observe(&[route(Direction::Output, true)]));
-        let next = connections
-            .start(ADDRESS.into(), Action::Disconnect)
-            .unwrap();
+        let next = connections.start(ADDRESS.into(), Action::Disconnect).unwrap();
         assert!(!connections.fail(ADDRESS, first, first.timeout()));
         assert!(connections.fail(ADDRESS, next, next.timeout()));
         assert!(matches!(

@@ -2,9 +2,7 @@ use objc2_service_management::{SMAppService, SMAppServiceStatus};
 use patchbay_audio as audio;
 use patchbay_core::activity::Popup;
 use patchbay_core::displays::{DisplayEffect, Write};
-use patchbay_core::effects::{
-    AudioEffect, AudioReply, LoginItemStatus, MediaKeys, Platform, Probe,
-};
+use patchbay_core::effects::{AudioEffect, AudioReply, LoginItemStatus, MediaKeys, Platform, Probe};
 use patchbay_core::media_keys::{KeyAccess, TAP_ERROR};
 use patchbay_core::{
     effects::{Receipt, SystemEffect, Window},
@@ -96,16 +94,14 @@ impl Platform for MacPlatform {
                         .map_err(|error| format!("Could not disable Open at login: {error}"))?;
                 }
             }
-            SystemEffect::OpenLoginItemsSettings => unsafe {
-                SMAppService::openSystemSettingsLoginItems()
-            },
+            SystemEffect::OpenLoginItemsSettings => unsafe { SMAppService::openSystemSettingsLoginItems() },
             SystemEffect::SelectDefault(device) => {
                 audio::select(device)?;
                 receipt.close_after_selection = true;
             }
-            SystemEffect::Bluetooth {
-                address, request, ..
-            } => crate::audio_worker::bluetooth(self.handle.clone(), address, request),
+            SystemEffect::Bluetooth { address, request, .. } => {
+                crate::audio_worker::bluetooth(self.handle.clone(), address, request)
+            }
             SystemEffect::MediaKeys(command) => match command {
                 MediaKeys::SetWanted { on, prompt } => {
                     let sent = self
@@ -126,9 +122,8 @@ impl Platform for MacPlatform {
                         .get()
                         .is_some_and(crate::media_keys::Handle::allow)
                     {
-                        receipt.access = Some(KeyAccess::Failed(
-                            "Could not open Accessibility settings".into(),
-                        ));
+                        receipt.access =
+                            Some(KeyAccess::Failed("Could not open Accessibility settings".into()));
                     }
                 }
                 MediaKeys::Recheck => {
@@ -159,8 +154,7 @@ impl Platform for MacPlatform {
             }
             SystemEffect::SetAlerts(bits) => self.alerts.store(bits, Ordering::Relaxed),
             SystemEffect::SetPanelOpacity(opacity) => {
-                self.popup
-                    .update(move |popup, _| popup.panel_opacity = opacity);
+                self.popup.update(move |popup, _| popup.panel_opacity = opacity);
             }
             SystemEffect::SavePriorities(priorities) => self.file.save(priorities)?,
         }

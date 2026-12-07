@@ -179,11 +179,7 @@ mod tests {
             (3, MediaKey::BrightnessDown),
             (7, MediaKey::Mute),
         ] {
-            for (state, phase) in [
-                (0xA00, Phase::Down),
-                (0xA01, Phase::Repeat),
-                (0xB00, Phase::Up),
-            ] {
+            for (state, phase) in [(0xA00, Phase::Down), (0xA01, Phase::Repeat), (0xB00, Phase::Up)] {
                 assert_eq!(decode(8, code << 16 | state), Some((key, phase)));
             }
         }
@@ -335,17 +331,8 @@ mod tests {
             ..Gate::default()
         };
         let mut latch = Latch::default();
-        let mut press = |key, phase, gate| {
-            decide(
-                key,
-                phase,
-                Some(Step::Coarse),
-                None,
-                gate,
-                false,
-                &mut latch,
-            )
-        };
+        let mut press =
+            |key, phase, gate| decide(key, phase, Some(Step::Coarse), None, gate, false, &mut latch);
         let key = MediaKey::VolumeDown;
         let action = Action::Volume {
             device: 8,

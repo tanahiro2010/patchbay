@@ -76,7 +76,7 @@ let
       args = artifactArgs // {
         pname = "patchbay-${layer.name}";
         src = sourceFor crates [ ];
-        cargoArtifacts = previous.cargoArtifacts;
+        inherit (previous) cargoArtifacts;
         doInstallCargoArtifacts = true;
       };
       cargoArtifacts = craneLib.mkCargoDerivation (
@@ -103,7 +103,7 @@ let
   };
 in
 {
-  clippySrc = sourceFor stable.crates [ ../clippy.toml ];
+  clippySrc = sourceFor stable.crates [ ];
   stableLayerArgs = stable.args // {
     inherit (stable) cargoArtifacts;
   };
