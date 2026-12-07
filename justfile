@@ -1,7 +1,7 @@
 set lazy
 set positional-arguments
 
-rust_checks := "app app-stable lint-and-test hawk picker stable-identity changelogithub"
+rust_checks := "app lint-and-test hawk picker changelogithub"
 system := `nix eval --impure --raw --expr builtins.currentSystem`
 
 [private]
@@ -24,7 +24,7 @@ ci-check:
     done
     nix build --no-link "${checks[@]}"
 
-# Clippy, tests, Hawk, the stable and nightly app bundles and the picker fixtures
+# Clippy, tests, Hawk, the app bundle and the picker fixtures
 ci-build:
     nix build --no-link {{ prepend('.#checks.' + system + '.', rust_checks) }}
     nix build .#app
@@ -50,8 +50,13 @@ e2e app="result" *args:
 nightly-check repo head *args:
     ./scripts/nightly.nu "$@"
 
-package-release channel *args:
-    ./scripts/package-app.nu "$@"
+# Sign and package the app for `channel` into dist (scripts/package-app.nu)
+package channel="nightly" identity="-":
+    ./scripts/package-app.nu --channel "$1" --identity "$2"
+
+# Sign with the Developer ID identity, notarise and package the app for `channel` (scripts/package-app.nu)
+package-release channel:
+    ./scripts/package-app.nu --channel "$1" --notarize
 
 # Hold a pull request title to Conventional Commits (scripts/commit-title.nu title)
 pr-title-check title:

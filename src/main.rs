@@ -38,16 +38,26 @@ const ID: &str = "com.ryoppippi.patchbay";
 fn version_label() -> String {
     use objc2_foundation::{NSBundle, NSString};
 
-    let revision = NSBundle::mainBundle()
-        .objectForInfoDictionaryKey(&NSString::from_str("PatchbayNightlyRevision"))
+    let version = NSBundle::mainBundle()
+        .objectForInfoDictionaryKey(&NSString::from_str("CFBundleShortVersionString"))
         .and_then(|value| value.downcast::<NSString>().ok())
-        .map(|value| value.to_string())
-        .filter(|value| !value.is_empty());
-    match revision {
-        Some(rev) => format!("Nightly {rev}"),
-        None => format!("Version {}", VERSION.trim()),
+        .map(|value| value.to_string());
+    label_for(version.as_deref())
+}
+
+fn label_for(version: Option<&str>) -> String {
+    let version = version
+        .filter(|version| !version.is_empty())
+        .unwrap_or(VERSION.trim());
+    match version.split_once("-nightly") {
+        Some((_, nightly)) => {
+            let revision = nightly.rsplit_once('+').map_or(nightly, |(_, revision)| revision);
+            format!("Nightly {revision}")
+        }
+        None => format!("Version {version}"),
     }
 }
+
 fn configure(picker: Root) -> Root {
     picker.configured(version_label(), || {
         if rune::tooling::is_headless() {
@@ -276,4 +286,17 @@ fn install_tray(handle: rune::AppHandle<Root>) -> Result<Tray, rune::TrayError> 
         TrayEvent::Menu(id) if id == "quit" => handle.quit(),
         _ => {}
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_the_version_the_bundle_was_stamped_with() {
+        assert_eq!(label_for(Some("1.2.0")), "Version 1.2.0");
+        assert_eq!(label_for(Some("1.2.0-nightly.417+912be04")), "Nightly 912be04");
+        assert_eq!(label_for(None), format!("Version {}", VERSION.trim()));
+        assert_eq!(label_for(Some("")), format!("Version {}", VERSION.trim()));
+    }
 }

@@ -4,67 +4,35 @@ on:
   workflow_call:
     inputs:
       channel:
-        description: stable or nightly
+        description: '"stable" or "nightly"'
         required: true
         type: string
       ref:
-        description: The stable tag or nightly commit to build
+        description: The commit or tag to build
         required: true
         type: string
     secrets:
       RELEASE_APP_CLIENT_ID:
-        description: Release App client ID for the protected nightly tag
+        description: The release App's client ID, to move the protected nightly tag
       RELEASE_APP_PRIVATE_KEY:
-        description: Release App private key for the protected nightly tag
+        description: The release App's private key, to move the protected nightly tag
       DEVELOPER_ID_P12:
+        description: The Developer ID Application certificate and key, as base64 of a .p12
         required: true
-        description: Base64-encoded Developer ID Application certificate and private key
       DEVELOPER_ID_P12_PASSWORD:
         required: true
-        description: Password for the PKCS#12 file
       NOTARY_KEY:
+        description: An App Store Connect API key (.p8 contents) for notarytool
         required: true
-        description: Contents of the App Store Connect API key (.p8)
       NOTARY_KEY_ID:
         required: true
-        description: App Store Connect key ID
       NOTARY_ISSUER:
         required: true
-        description: App Store Connect issuer ID
 
 permissions: {}
 
 jobs:
-  build:
-    runs-on: ${{ inputs.channel == 'nightly' && github.event_name == 'schedule' && 'blacksmith-12vcpu-macos-26;scheduling=flex' || 'blacksmith-12vcpu-macos-26' }}
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      actions: read
-    env:
-      CHANNEL: ${{ inputs.channel }}
-      RELEASE_REF: ${{ inputs.ref }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.channel == 'stable' && format('refs/tags/{0}', inputs.ref) || inputs.ref }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: ./.github/actions/setup-nix-cache
-        with:
-          save: 'false'
-      - name: Build the app for signing
-        run: ./scripts/package-ci.nu "$CHANNEL" "$RELEASE_REF"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: unsigned-app
-          path: ${{ runner.temp }}/Patchbay.app.tar.gz
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
-
   package:
-    needs: build
     runs-on: ${{ inputs.channel == 'nightly' && github.event_name == 'schedule' && 'blacksmith-12vcpu-macos-26;scheduling=flex' || 'blacksmith-12vcpu-macos-26' }}
     timeout-minutes: 60
     permissions:
@@ -72,77 +40,79 @@ jobs:
       actions: read
     env:
       CHANNEL: ${{ inputs.channel }}
-      RELEASE_REF: ${{ inputs.ref }}
     steps:
-      - name: Mint a token for the nightly tag update
-        id: nightly-token
+      - id: nightly-token
         if: inputs.channel == 'nightly'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.channel == 'stable' && format('refs/tags/{0}', inputs.ref) || inputs.ref }}
+          ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
+
       - uses: ./.github/actions/setup-nix-cache
         with:
           save: 'false'
-      - name: Prepare packaging tools before importing signing credentials
-        run: ./scripts/package-app.nu --help
-      - if: inputs.channel == 'stable'
-        run: nix build --no-link .#changelogithub
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: unsigned-app
-          path: ${{ runner.temp }}/unsigned
-      - name: Unpack the app
-        working-directory: ${{ runner.temp }}/unsigned
-        run: |
-          tar -xzf Patchbay.app.tar.gz Patchbay.app
-          test -d Patchbay.app
-          special=$(find Patchbay.app ! -type f ! -type d -print)
-          test -z "$special"
+
       - name: Import the Developer ID certificate
-        shell: bash
         env:
           P12: ${{ secrets.DEVELOPER_ID_P12 }}
           P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
         run: |
-          : "${P12:?Missing DEVELOPER_ID_P12}" "${P12_PASSWORD:?Missing DEVELOPER_ID_P12_PASSWORD}"
-          umask 077
-          ./scripts/import-signing.nu
-      - name: Store notarisation credentials in the signing keychain
-        shell: bash
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/developer-id.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain"
+
+      - name: Package
         env:
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: |
-          export -n NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER
-          : "${NOTARY_KEY:?Missing NOTARY_KEY}" "${NOTARY_KEY_ID:?Missing NOTARY_KEY_ID}" "${NOTARY_ISSUER:?Missing NOTARY_ISSUER}"
-          umask 077
-          key="$RUNNER_TEMP/notary.p8"
-          trap 'rm -f "$key"' EXIT
-          printf '%s' "$NOTARY_KEY" > "$key"
-          unset NOTARY_KEY
-          /usr/bin/xcrun notarytool store-credentials patchbay --key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --keychain "$RUNNER_TEMP/signing.keychain-db"
-      - name: Sign the app and disk image and submit them for notarisation
-        run: >-
-          ./scripts/package-app.nu "$CHANNEL"
-          --app "$RUNNER_TEMP/unsigned/Patchbay.app"
-          --identity 'Developer ID Application'
-          --notary-keychain "$RUNNER_TEMP/signing.keychain-db"
-      - name: Remove signing credentials
-        if: always()
-        shell: bash
-        run: |
-          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/developer-id.p12"
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          if [ -e "$keychain" ]; then /usr/bin/security delete-keychain "$keychain"; fi
-      - name: Publish the release
+          export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"
+          printf '%s' "$NOTARY_KEY" > "$NOTARY_KEY_PATH"
+          nix run --inputs-from . nixpkgs#just -- package-release "$CHANNEL"
+          rm "$NOTARY_KEY_PATH"
+
+      - name: Publish the stable release
+        if: inputs.channel == 'stable'
         env:
-          GITHUB_TOKEN: ${{ inputs.channel == 'stable' && github.token || steps.nightly-token.outputs.token }}
-        run: ./scripts/publish-release.nu "$CHANNEL" "$RELEASE_REF" "$GITHUB_REPOSITORY"
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.ref }}
+        run: |
+          nix run .#changelogithub -- --to "$TAG"
+          gh release upload "$TAG" dist/Patchbay-macos-arm64.zip dist/Patchbay-macos-arm64.dmg --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Publish the nightly prerelease
+        if: inputs.channel == 'nightly'
+        env:
+          GH_TOKEN: ${{ steps.nightly-token.outputs.token }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          draft="$(gh release view nightly --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2> /dev/null || echo missing)"
+          if [ "$draft" = missing ]; then
+            gh release create nightly --repo "$GITHUB_REPOSITORY" --draft --prerelease --title Nightly --notes ""
+          fi
+          gh release upload nightly dist/Patchbay-macos-arm64.zip dist/Patchbay-macos-arm64.dmg --clobber --repo "$GITHUB_REPOSITORY"
+          if [ "$draft" = false ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$sha" -F force=true > /dev/null
+          else
+            gh release edit nightly --repo "$GITHUB_REPOSITORY" --draft=false --target "$sha"
+          fi
+          gh release edit nightly --repo "$GITHUB_REPOSITORY" --prerelease --notes "Built from $sha."
+
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true

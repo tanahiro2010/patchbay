@@ -8,9 +8,15 @@ Patchbay publishes signed and notarised macOS builds on the stable and nightly c
 
 ## Stable channel
 
-tagpr uses the release GitHub App to open a release PR against main with the next `VERSION`. Once CI passes and the owner merges the PR, tagpr creates the corresponding `v` tag. The workflow packages the stable app, creates a draft with changelogithub and publishes it after uploading the signed assets. Settings shows the version from `VERSION`.
+tagpr uses the release GitHub App to open a release PR against main with the next `VERSION`. Once CI passes and the owner merges the PR, tagpr creates the corresponding `v` tag. The workflow packages the stable app, creates its release with changelogithub's notes and uploads the signed assets to it. Settings shows the version from `VERSION`.
 
-For local packaging, `just package-release nightly` creates ad-hoc-signed ZIP and DMG files under `dist`. `just package-release stable` selects the stable build. CI adds Developer ID signing and notarisation.
+## Signed builds
+
+The Nix package (`nix build .#app`) is the same for both channels: its `Info.plist` carries `VERSION`, and it ships both the stable and the nightly icon. `scripts/package-app.nu` copies it out of the store and stamps the channel into `Info.plist`: `CFBundleShortVersionString` is `VERSION` for stable or `VERSION-nightly.<build>+<commit>` for nightly, `CFBundleVersion` is the build number (the commit count), and a nightly switches to the nightly icon. The build number and commit never enter a Nix derivation, so a commit that changes no source reuses the cached app. The script then signs the m1ddc helper and the app with the Developer ID under the hardened runtime, notarises and staples the app, and writes `Patchbay-macos-arm64.zip` and `Patchbay-macos-arm64.dmg` (signed, notarised and stapled, with a background that shows where to drag the app) to `dist`.
+
+`.github/workflows/package.yml` runs `just package-release <channel>` in one job for both channels, then publishes the files: stable creates the tag's release with changelogithub and uploads them to it; nightly replaces them on the `nightly` prerelease and moves the `nightly` tag with the release App's token.
+
+Try a bundle locally with `just package` (nightly, ad-hoc signed) or `just package stable "Developer ID Application: …"`; `just package-release <channel>` also notarises and needs the variables below.
 
 ## Release App
 
@@ -22,8 +28,12 @@ For local packaging, `just package-release nightly` creates ad-hoc-signed ZIP an
 
 ## Signing and notarisation
 
-The repository has `DEVELOPER_ID_P12` (base64-encoded Developer ID Application certificate and key), `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY` (the App Store Connect API key's `.p8` contents), `NOTARY_KEY_ID` and `NOTARY_ISSUER`. All five secrets are required. An empty or missing credential fails packaging. The build runs on a separate runner. The signing runner imports the certificate and notarisation profile into a temporary keychain and removes them before publishing.
+The repository has `DEVELOPER_ID_P12` (base64-encoded Developer ID Application certificate and key), `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY` (the App Store Connect API key's `.p8` contents), `NOTARY_KEY_ID` and `NOTARY_ISSUER`. All five secrets are required. The packaging job imports the certificate into a temporary keychain, which it always deletes at the end, and passes the notary key to `scripts/package-app.nu` as `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NOTARY_ISSUER`.
 
 ## Distribution
 
-Download the ZIP or DMG from the [latest stable release](https://github.com/x-ryoppippi/patchbay/releases/latest) or the [nightly prerelease](https://github.com/x-ryoppippi/patchbay/releases/tag/nightly). To install nightly with Homebrew, run `brew install --cask x-ryoppippi/tap/patchbay@nightly`.
+Download the ZIP or DMG from the [latest stable release](https://github.com/x-ryoppippi/patchbay/releases/latest) or the [nightly prerelease](https://github.com/x-ryoppippi/patchbay/releases/tag/nightly). To install with Homebrew, run `brew install --cask x-ryoppippi/tap/patchbay`, or `brew install --cask x-ryoppippi/tap/patchbay@nightly` for nightly.
+
+### Homebrew
+
+`packaging/homebrew/Casks` holds the casks for the [`x-ryoppippi/homebrew-tap`](https://github.com/x-ryoppippi/homebrew-tap) repository. `patchbay@nightly` always downloads the current nightly. `patchbay` names a version and checksum, so bump both in the tap after a release.

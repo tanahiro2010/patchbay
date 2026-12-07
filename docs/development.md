@@ -213,7 +213,7 @@ Stop a box when finished; the idle timeout is a fallback and the workflow has a 
 
 ## Packaging and licences
 
-`just bundle-archive` copies the Nix app into a portable tarball. `just package-release nightly` produces a local ZIP and DMG. See [Releasing](releasing.md) for the signed nightly and stable workflows.
+`just bundle-archive` copies the Nix app into a portable tarball. `just package` produces a local ad-hoc-signed ZIP and DMG under `dist`. See [Releasing](releasing.md) for the signed nightly and stable workflows.
 
 The Nix bundle carries the third-party notices and m1ddc licence in `Contents/Resources`. `deny.toml` governs Cargo licences and `packaging/third-party.toml` records copyright notices for vendored code and assets.
 

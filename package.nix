@@ -16,10 +16,6 @@
   rustToolchain,
   stdenvNoCC,
 }:
-{
-  build ? 0,
-  nightlyRev ? null,
-}:
 let
   version = lib.fileContents ./VERSION;
   src = lib.fileset.toSource {
@@ -99,33 +95,12 @@ let
         nu --no-config-file ${./packaging/notices.nu} "$out" ${src} \
           ${vendored}/config.toml ${./deny.toml} ${./packaging/third-party.toml} ${noticeTexts}
       '';
-  plist = stdenvNoCC.mkDerivation {
-    name = "patchbay-Info.plist";
-    nativeBuildInputs = [ nushell ];
-    dontUnpack = true;
-    installPhase = ''
-      install -m 644 ${./packaging/Info.plist} "$out"
-      nu --no-config-file -c '
-        use ${./scripts/bundle.nu} stamp-version
-        stamp-version $env.out "${version}" ${toString build} "${
-          if nightlyRev == null then "" else nightlyRev
-        }"
-      '
-    ''
-    + lib.optionalString (nightlyRev != null) ''
-      /usr/bin/plutil -insert PatchbayNightlyRevision -string "${nightlyRev}" "$out"
-    '';
-  };
-  iconSources = lib.fileset.toSource {
-    root = ./packaging;
-    fileset = lib.fileset.unions [
-      ./packaging/icon.svg
-      ./packaging/nightly-icon.svg
-    ];
-  };
-  iconSvg = if nightlyRev == null then ./packaging/icon.svg else "${iconSources}/nightly-icon.svg";
-  appIcon =
-    runCommand "patchbay.icns"
+  plist = runCommand "patchbay-Info.plist" { } ''
+    substitute ${./packaging/Info.plist} "$out" --subst-var-by version ${version}
+  '';
+  icns =
+    name: svg:
+    runCommand name
       {
         nativeBuildInputs = [
           nushell
@@ -135,8 +110,10 @@ let
         ];
       }
       ''
-        nu --no-config-file ${./scripts/render-icon.nu} ${iconSvg} ${inter}/share/fonts "$out"
+        nu --no-config-file ${./scripts/render-icon.nu} ${svg} ${inter}/share/fonts "$out"
       '';
+  appIcon = icns "patchbay.icns" ./packaging/icon.svg;
+  nightlyIcon = icns "patchbay-nightly.icns" ./packaging/nightly-icon.svg;
 in
 stdenvNoCC.mkDerivation {
   pname = "patchbay-app";
@@ -149,7 +126,7 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
     ${lib.getExe nushell} --no-config-file ${./scripts/install-app.nu} \
       ${binary}/bin/patchbay ${m1ddc}/bin/m1ddc ${m1ddc.src}/LICENSE \
-      ${licences} ${plist} "$out" ${appIcon}
+      ${licences} ${plist} "$out" ${appIcon} ${nightlyIcon}
     runHook postInstall
   '';
 

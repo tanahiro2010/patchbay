@@ -26,17 +26,7 @@
     in
     {
       checks = {
-        inherit (config.packages) app app-stable changelogithub;
-        stable-identity =
-          pkgs.runCommand "patchbay-stable-identity" { nativeBuildInputs = [ pkgs.nushell ]; }
-            ''
-              nu --no-config-file -c '
-                use std/assert
-                let plist = ^/usr/bin/plutil -convert json -o - ${config.packages.app-stable}/Contents/Info.plist | from json
-                assert ("PatchbayNightlyRevision" not-in ($plist | columns))
-              '
-              touch "$out"
-            '';
+        inherit (config.packages) app changelogithub;
         inherit (patchbay) licences hawk;
         lint-and-test = patchbay.lintAndTest;
         e2e-assets =
@@ -44,7 +34,6 @@
             ''
               nu scripts/tests/e2e-state.nu
               nu scripts/tests/nightly.nu
-              nu scripts/tests/publish-release.nu
               nu scripts/tests/e2e-assets.nu
               nu scripts/tests/e2e-comment.nu
               nu scripts/tests/e2e-recording.nu

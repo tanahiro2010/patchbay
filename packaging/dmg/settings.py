@@ -1,14 +1,15 @@
 import os.path
 
 app = defines["app"]
+background = defines["background"]
 
 format = "UDZO"
 files = [app]
 symlinks = {"Applications": "/Applications"}
 hide_extensions = [os.path.basename(app)]
 
-window_rect = ((200, 200), (540, 300))
-icon_size = 96
+window_rect = ((200, 200), (660, 400))
+icon_size = 128
 text_size = 13
 show_status_bar = False
 show_tab_view = False
@@ -16,4 +17,7 @@ show_toolbar = False
 show_pathbar = False
 show_sidebar = False
 default_view = "icon-view"
-icon_locations = {os.path.basename(app): (140, 140), "Applications": (400, 140)}
+icon_locations = {
+    os.path.basename(app): (165, 175),
+    "Applications": (495, 175),
+}

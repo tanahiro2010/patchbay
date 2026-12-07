@@ -6,6 +6,7 @@ def main [
     plist: path
     app: path
     icon: path
+    nightly_icon: path
 ] {
     let contents = $app | path join Contents
     let executable = $contents | path join MacOS patchbay
@@ -18,6 +19,7 @@ def main [
     ^install -m 644 $licence ($resources | path join m1ddc-LICENSE)
     ^install -m 644 $notices ($resources | path join Third-Party-Notices.txt)
     ^install -m 644 $icon ($resources | path join patchbay.icns)
+    ^install -m 644 $nightly_icon ($resources | path join patchbay-nightly.icns)
     ^install -m 644 $plist ($contents | path join Info.plist)
 
     for file in [$executable $helper_path] {
