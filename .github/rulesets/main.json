@@ -12,12 +12,6 @@
   },
   "rules": [
     {
-      "type": "deletion"
-    },
-    {
-      "type": "non_fast_forward"
-    },
-    {
       "type": "required_status_checks",
       "parameters": {
         "strict_required_status_checks_policy": false,
@@ -41,6 +35,12 @@
           }
         ]
       }
+    },
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
     },
     {
       "type": "merge_queue",

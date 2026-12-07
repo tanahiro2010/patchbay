@@ -21,7 +21,7 @@ const KINDS = [
     {
         dir: actions-policies
         endpoint: actions/policies
-        list: actions/policies
+        list: 'actions/policies?has_parents=false'
         fields: [name enforcement conditions rules]
         admin_field: null
     }
