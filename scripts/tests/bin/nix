@@ -1,0 +1,7 @@
+#!/usr/bin/env -S nu --no-config-file
+
+def --wrapped main [...args: string] {
+    if $env.GITHUB_TOKEN? != 'fixture' { error make {msg: 'Missing fixture token'} }
+    [nix ...$args] | to json --raw | $in + "\n" | save --append $env.TEST_COMMANDS
+    if $env.FAIL_CHANGELOG == 'yes' { exit 1 }
+}

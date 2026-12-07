@@ -1,7 +1,27 @@
 def main [repo: string, head: string, --force] {
-    let result = if $force { {build: true, message: 'Manual nightly requested'} } else { check-published $repo $head }
+    let published = if $force { {build: true, message: 'Manual nightly requested'} } else { check-published $repo $head }
+    let result = if $published.build and not (ci-passed $repo $head) {
+        {
+            build: false
+            message: $'Skipping ($head) until its main push CI succeeds'
+        }
+    } else {
+        $published
+    }
     print $'::notice title=Nightly::($result.message)'
     $"sha=($head)\nbuild=($result.build)\n" | save --append $env.GITHUB_OUTPUT
+}
+
+def ci-passed [repo: string, head: string]: nothing -> bool {
+    let query = {
+        branch: main
+        event: push
+        head_sha: $head
+        per_page: 1
+    } | url build-query
+    let runs = ^gh api $'repos/($repo)/actions/workflows/ci.yml/runs?($query)' | from json
+    let run = $runs.workflow_runs | get 0?
+    $run != null and $run.status == completed and $run.conclusion == success
 }
 
 def check-published [repo: string, head: string]: nothing -> record {

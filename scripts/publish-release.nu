@@ -6,14 +6,18 @@ def main [channel: string, ref: string, repo: string] {
     match $channel {
         stable => {
             let release = release-state $repo $ref
+            if $release != null and not $release.isDraft {
+                let missing = $assets | where {|asset| ($asset | path basename) not-in $release.assets.name }
+                if ($missing | is-not-empty) {
+                    ^gh release upload $ref ...$missing --repo $repo
+                }
+                return
+            }
             if $release == null {
-                ^nix run .#changelogithub -- --to $ref --github $repo --output dist/release-notes.md
-                ^gh release create $ref --verify-tag --repo $repo --draft --title $ref --notes-file dist/release-notes.md
+                ^nix run .#changelogithub -- --to $ref --github $repo --draft
             }
             ^gh release upload $ref ...$assets --clobber --repo $repo
-            if $release == null or $release.isDraft {
-                ^gh release edit $ref --repo $repo --draft=false
-            }
+            ^gh release edit $ref --repo $repo --draft=false
         }
         nightly => {
             let release = release-state $repo nightly
@@ -38,7 +42,7 @@ def main [channel: string, ref: string, repo: string] {
 }
 
 def release-state [repo: string, ref: string] {
-    let result = ^gh release view $ref --repo $repo --json isDraft | complete
+    let result = ^gh release view $ref --repo $repo --json isDraft,assets | complete
     if $result.exit_code == 0 { return ($result.stdout | from json) }
     if ($result.stderr | str trim) == 'release not found' { return null }
     error make {msg: $result.stderr}

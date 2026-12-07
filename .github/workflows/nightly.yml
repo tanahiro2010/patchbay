@@ -26,6 +26,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-nix-cache
         with:
+          github-token: ${{ github.token }}
           save: 'false'
       - run: nix profile install --inputs-from . nixpkgs#nushell
       - name: Check whether main needs a nightly
@@ -52,6 +53,8 @@ jobs:
       channel: nightly
       ref: ${{ needs.changed.outputs.sha }}
     secrets:
+      RELEASE_APP_CLIENT_ID: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
       DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
       NOTARY_KEY: ${{ secrets.NOTARY_KEY }}

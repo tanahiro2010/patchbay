@@ -24,6 +24,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-nix-cache
         with:
+          github-token: ${{ github.token }}
           cache-scope: check
           save: ${{ github.ref == 'refs/heads/main' }}
       - run: nix profile install --inputs-from . nixpkgs#just nixpkgs#nushell
@@ -39,6 +40,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-nix-cache
         with:
+          github-token: ${{ github.token }}
           cache-scope: build
           save: ${{ github.ref == 'refs/heads/main' }}
       - run: nix profile install --inputs-from . nixpkgs#just nixpkgs#nushell
@@ -74,6 +76,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-nix-cache
         with:
+          github-token: ${{ github.token }}
           cache-scope: e2e
           save: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/e2e

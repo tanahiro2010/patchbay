@@ -4,5 +4,4 @@
 	changelog = false
 	release = false
 	versionFile = VERSION
-	postVersionCommand = ./scripts/tagpr-version.nu
 	template = .github/tagpr-template.md

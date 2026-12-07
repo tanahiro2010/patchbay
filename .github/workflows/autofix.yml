@@ -29,6 +29,7 @@ jobs:
 
       - uses: ./.github/actions/setup-nix-cache
         with:
+          github-token: ${{ github.token }}
           cache-scope: autofix
       - run: nix profile install --inputs-from . nixpkgs#just nixpkgs#nushell
 

@@ -1,6 +1,9 @@
 name: Setup Nix with a persistent store
 description: Install Nix and share build artefacts through Hestia
 inputs:
+  github-token:
+    description: Token for Nix GitHub fetches (empty disables authentication)
+    default: ''
   cache-scope:
     description: Cache namespace for this job
     default: ''
@@ -12,6 +15,7 @@ runs:
   steps:
     - uses: x-ryoppippi/setup-nix@4307512a7a89ac90f1268b1a4f3e138df1b1a29b # v0.0.11
       with:
+        github-token: ${{ inputs.github-token }}
         cache: auto
         cache-scope: ${{ inputs.cache-scope }}
         save: ${{ inputs.save }}

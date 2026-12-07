@@ -15,6 +15,7 @@ ci-check:
     nix shell --inputs-from . nixpkgs#zizmor --command zizmor --offline .github
     nix shell --inputs-from . nixpkgs#typos --command typos
     nu --no-config-file scripts/tests/e2e-state.nu
+    nu --no-config-file scripts/tests/nightly.nu
     nu --no-config-file scripts/tests/publish-release.nu
     nu --no-config-file scripts/tests/parse.nu
     nix build --no-link {{ check_prefix }}dependency-cache-keys {{ check_prefix }}layer-boundaries {{ check_prefix }}core-portable
@@ -34,7 +35,7 @@ e2e app="result" *args:
 
 [script("nu", "--no-config-file")]
 package-release channel *args:
-    def --wrapped main [channel: string, ...args: string] { ^nu --no-config-file scripts/package-app.nu $channel ...$args }
+    def --wrapped main [channel: string, ...args: string] { ^nix shell --inputs-from . nixpkgs#python3Packages.dmgbuild --command nu --no-config-file scripts/package-app.nu $channel ...$args }
 
 [script("nu", "--no-config-file")]
 pr-title-check title:

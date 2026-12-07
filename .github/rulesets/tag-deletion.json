@@ -1,0 +1,15 @@
+{
+  "name": "retain-release-tags",
+  "target": "tag",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "exclude": [],
+      "include": ["refs/tags/v*", "refs/tags/nightly"]
+    }
+  },
+  "rules": [
+    { "type": "deletion" }
+  ],
+  "bypass_actors": []
+}
