@@ -6,7 +6,7 @@
 
 Bluetooth headphones use two different connections. For listening, they use A2DP, which carries high-quality stereo but has no microphone channel. As soon as an app opens the AirPods’ microphone, macOS switches to the Hands-Free Profile (HFP), which carries the microphone but traditionally sends low-rate mono audio back to your ears. That is why music and the other people on a call sound flat as soon as you unmute.
 
-Recent AirPods and macOS versions also support a stereo form of HFP at 48 kHz. macOS does not offer a switch for it. Patchbay turns it on through the private Bluetooth audio selector documented by [Airband](https://tangled.org/kaeden.codes/airband).
+Recent AirPods and macOS versions also support a stereo form of HFP at 48 kHz. macOS does not offer a switch for it. Patchbay turns it on through the private Bluetooth audio selector documented by [Airband](https://tangled.org/kaeden.codes/airband). Kaeden, Airband’s author, [showed 48 kHz Stereo HFP on AirPods](https://x.com/kaeden_dev/status/2128662832321605728) in a post on X.
 
 ## Using it
 
