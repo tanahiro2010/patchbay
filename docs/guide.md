@@ -1,5 +1,7 @@
 # User guide
 
+To read why Patchbay exists and which projects it builds on, see [Inspiration](inspiration.md).
+
 - [The picker](#the-picker)
 - [Keyboard](#keyboard)
 - [Volume and mute](#volume-and-mute)
@@ -9,8 +11,6 @@
 - [Settings](#settings)
 - [Activity alerts](#activity-alerts)
 - [AirPods Stereo HFP](#airpods-stereo-hfp)
-- [Why Patchbay](#why-patchbay)
-- [Credits](#credits)
 
 ## The picker
 
@@ -94,16 +94,3 @@ Expand **Settings** below the device lists.
 Set compatible AirPods as your output to see the experimental **Stereo HFP** toggle under that row. Enable the toggle and let playback pause before starting a call. The app lets the call app open the microphone.
 
 The feature is off by default and uses the private Bluetooth audio selector documented by [Airband](https://github.com/kaedendev/airband). Availability depends on the model, firmware and macOS Bluetooth state.
-
-## Why Patchbay
-
-Patchbay started from a wish to have device priorities and automatic switching as free, open-source software that anyone can read, build and improve, signed and notarised so it opens like any other Mac app.
-
-It also brings together jobs that used to take several menu bar apps. Audio priorities, Bluetooth connections, display volume, brightness and resolution, and microphone activity alerts all live in one panel, with one set of keyboard shortcuts and one place to change settings.
-
-## Credits
-
-- [Rune](https://github.com/anomalyco/rune) draws the picker and menu bar icon.
-- [AudioPriorityBar](https://github.com/tobi/AudioPriorityBar) inspired device priorities and automatic switching.
-- [Airband](https://tangled.org/kaeden.codes/airband) inspired the AirPods Stereo HFP feature.
-- [m1ddc](https://github.com/waydabber/m1ddc) provides direct DDC/CI control for external displays.
