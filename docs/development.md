@@ -140,7 +140,7 @@ nix build .#app
 
 ## Verifying before a pull request
 
-Before opening a pull request that could change the app, run the change on a [Testbox](#remote-development-with-testbox) and put a video of it working in the pull request body. Prose-only changes are exempt. Passing unit tests, clippy or CI does not replace this. The [verify-on-testbox skill](../.agents/skills/verify-on-testbox/SKILL.md) has the steps.
+Attach screenshots to a pull request that changes what the app shows. CI's native E2E records the picker for every pull request that changes the app. To see a change running on a real Mac, run it on a [Testbox](#remote-development-with-testbox) with the [verify-on-testbox skill](../.agents/skills/verify-on-testbox/SKILL.md); a recording is optional.
 
 E2E is the evidence that counts. Extend it first, and add a unit test only for what E2E can't reach or pin down, never to repeat what it already shows.
 

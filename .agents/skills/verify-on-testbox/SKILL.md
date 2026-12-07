@@ -1,6 +1,6 @@
 ---
 name: verify-on-testbox
-description: Run a change on a Blacksmith Testbox and record a video of it for the pull request body. Use before opening any pull request that could change the app.
+description: Run a change on a Blacksmith Testbox and record a video of it for the pull request body. Use when a change needs to be seen running on a real Mac.
 ---
 
 # Verify on Testbox
@@ -33,7 +33,5 @@ If a fix is needed, push it and record again.
 
 ## Boundaries
 
-- Don't open the pull request without the video. A change with nothing to see has no video; put the Testbox command and its result in the body instead.
-- If Testbox is unavailable, a local recording is the last resort; say why in the body.
 - Never run the E2E suite on a Mac in use: its snapshots and video hold whatever the panel lists. Use the headless fixture picker (`scripts/check-picker.nu`, `just docs-images`) instead.
 - Check which files the first run will sync; untracked files are sent too.
