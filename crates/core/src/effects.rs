@@ -13,7 +13,6 @@ pub enum LoginItemStatus {
     NotRegistered,
     Enabled,
     RequiresApproval,
-    Unavailable,
 }
 
 pub enum SystemEffect<'a> {

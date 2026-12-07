@@ -495,9 +495,7 @@ fn open_at_login(status: LoginItemStatus, error: Option<&str>, palette: &Palette
         palette,
         Setting::OpenAtLogin(!enabled),
     );
-    let mut row_group = col()
-        .w_full()
-        .child(toggle.disabled(status == LoginItemStatus::Unavailable));
+    let mut row_group = col().w_full().child(toggle);
     if status == LoginItemStatus::RequiresApproval {
         row_group = row_group.child(
             row()
@@ -525,9 +523,7 @@ fn open_at_login(status: LoginItemStatus, error: Option<&str>, palette: &Palette
                 ),
         );
     }
-    if let Some(message) =
-        error.or((status == LoginItemStatus::Unavailable).then_some("Login item unavailable"))
-    {
+    if let Some(message) = error {
         row_group =
             row_group.child(
                 el().px(8.0)

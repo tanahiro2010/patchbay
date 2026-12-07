@@ -171,10 +171,9 @@ impl Platform for MacPlatform {
 impl Probe for MacPlatform {
     fn login_item_status(&self) -> LoginItemStatus {
         match unsafe { SMAppService::mainAppService().status() } {
-            SMAppServiceStatus::NotRegistered => LoginItemStatus::NotRegistered,
             SMAppServiceStatus::Enabled => LoginItemStatus::Enabled,
             SMAppServiceStatus::RequiresApproval => LoginItemStatus::RequiresApproval,
-            _ => LoginItemStatus::Unavailable,
+            _ => LoginItemStatus::NotRegistered,
         }
     }
     fn native_controls(&self, device: &Device) -> patchbay_types::Controls {
