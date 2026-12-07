@@ -15,6 +15,7 @@ use patchbay_core::media_keys::KeyAccess;
 use patchbay_core::messages::{DisplayMsg, Msg, Setting};
 use patchbay_core::picker::{AUDIO_HEADER, DEVICE_LIST, Root, RowState, device_key};
 use patchbay_core::priorities::{MenuBarIcon, PanelOpacity};
+use patchbay_core::update::{Status, UpdateEffect};
 use patchbay_types::{Device, Direction, address_from_audio_uid};
 
 const ROW_HEIGHT: f32 = 28.0;
@@ -432,6 +433,9 @@ fn settings(picker: &Root, palette: &Palette) -> El {
         .child(divider())
         .child(alerts)
         .child(divider());
+    if let Some(updates) = updates_settings(picker, palette) {
+        body = body.child(updates).child(divider());
+    }
     if !picker.devices().is_empty() {
         body = body.child(visibility_settings(picker, palette));
     }
@@ -443,6 +447,56 @@ fn settings(picker: &Root, palette: &Palette) -> El {
             palette.tertiary,
         )),
     ))
+}
+
+fn updates_settings(picker: &Root, palette: &Palette) -> Option<El> {
+    let updates = picker.updates()?;
+    let auto_update = picker.priorities.auto_update;
+    let (title, action) = match &updates.status {
+        Status::Ready(_) => ("Restart to Update", UpdateEffect::Install),
+        Status::Download { .. } => ("Download", UpdateEffect::OpenDownload),
+        _ => ("Check for Updates", UpdateEffect::Check),
+    };
+    let enabled = action != UpdateEffect::Check || updates.status.can_check();
+    let button = settings_button("update-action", title, title, palette).disabled(!enabled);
+    let button = if enabled {
+        button.on_press_tx(move |picker: &mut Root, tx| {
+            send(picker, tx, Msg::Update(action));
+        })
+    } else {
+        button
+    };
+    Some(
+        col()
+            .key("settings-updates")
+            .w_full()
+            .child(heading("Updates", palette))
+            .child(switch(
+                "auto-update",
+                "Install updates automatically",
+                13.0,
+                auto_update,
+                None,
+                palette,
+                Setting::AutoUpdate,
+            ))
+            .child(
+                row()
+                    .key("update-status")
+                    .w_full()
+                    .px(8.0)
+                    .h(26.0)
+                    .center_y()
+                    .child(label(
+                        updates.status.text(auto_update, updates.download_only),
+                        11.0,
+                        400.0,
+                        palette.secondary,
+                    ))
+                    .child(spacer())
+                    .child(button),
+            ),
+    )
 }
 
 fn settings_button(key: &str, title: &str, accessible_name: &str, palette: &Palette) -> El {

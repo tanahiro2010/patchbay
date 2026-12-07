@@ -4,6 +4,7 @@ use patchbay_core::activity::Popup;
 use patchbay_core::displays::{DisplayEffect, Write};
 use patchbay_core::effects::{AudioEffect, AudioReply, LoginItemStatus, MediaKeys, Platform, Probe};
 use patchbay_core::media_keys::{KeyAccess, TAP_ERROR};
+use patchbay_core::update::{UpdateEffect, Updates};
 use patchbay_core::{
     effects::{Receipt, SystemEffect, Window},
     picker::{Root, WIDTH},
@@ -35,6 +36,7 @@ pub struct MacPlatform {
 pub struct Services {
     pub tray: OnceLock<Weak<Tray>>,
     pub keys: OnceLock<crate::media_keys::Handle>,
+    pub updater: OnceLock<crate::update::Updater>,
 }
 
 impl MacPlatform {
@@ -157,6 +159,20 @@ impl Platform for MacPlatform {
                 self.popup.update(move |popup, _| popup.panel_opacity = opacity);
             }
             SystemEffect::SavePriorities(priorities) => self.file.save(priorities)?,
+            SystemEffect::Update(effect) => {
+                if let Some(updater) = self.services.updater.get() {
+                    match effect {
+                        UpdateEffect::SetEnabled(on) => updater.set_enabled(on),
+                        UpdateEffect::Check => updater.check_now(),
+                        UpdateEffect::OpenDownload => updater.open_download(),
+                        UpdateEffect::Install => {
+                            if updater.install_staged()? {
+                                self.handle.relaunch();
+                            }
+                        }
+                    }
+                }
+            }
         }
         Ok(receipt)
     }
@@ -184,6 +200,12 @@ impl Probe for MacPlatform {
     }
     fn default_device_id(&self, direction: Direction) -> Option<u32> {
         audio::default_device_id(direction).ok()
+    }
+    fn updates(&self) -> Option<Updates> {
+        self.services
+            .updater
+            .get()
+            .and_then(crate::update::Updater::updates)
     }
 }
 

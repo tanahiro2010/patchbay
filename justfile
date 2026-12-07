@@ -47,7 +47,7 @@ e2e app="result" *args:
     ./scripts/e2e.nu run "$@"
 
 # Whether the nightly at `repo` was already built from `head` (scripts/nightly.nu)
-nightly-check repo head *args:
+nightly-check repo head:
     ./scripts/nightly.nu "$@"
 
 # Sign and package the app for `channel` into dist (scripts/package-app.nu)

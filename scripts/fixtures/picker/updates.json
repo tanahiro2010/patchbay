@@ -1,0 +1,6 @@
+{
+	"events": [
+		{ "t": 0.2, "type": "tap", "key": "update-action" },
+		{ "t": 0.4, "type": "tap", "key": "auto-update" }
+	]
+}

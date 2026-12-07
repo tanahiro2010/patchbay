@@ -2,79 +2,42 @@
 #! nix shell --inputs-from ../.. nixpkgs#nushell --command nu --no-config-file
 
 use std/assert
+use ../nightly.nu [published-commit decide]
 
-const NIGHTLY = path self ../nightly.nu
-const STUBS = path self bin
+const HEAD = "912be04539fb0590f9feaa7fa2a4ee0af5ebfafd"
 
-def main [] {
-    $env.PATH = [
-        $STUBS
-        ($nu.current-exe | path dirname)
-    ]
-    $env.GITHUB_OUTPUT = mktemp
-    $env.TEST_NIGHTLY_SHA = 'previous'
-    for case in [
-        {
-            runs: []
-            build: false
-        }
-        {
-            runs: [
-                {status: queued, conclusion: null}
-            ]
-            build: false
-        }
-        {
-            runs: [
-                {status: in_progress, conclusion: null}
-            ]
-            build: false
-        }
-        {
-            runs: [
-                {status: completed, conclusion: failure}
-            ]
-            build: false
-        }
-        {
-            runs: [
-                {status: completed, conclusion: cancelled}
-            ]
-            build: false
-        }
-        {
-            runs: [
-                {status: completed, conclusion: success}
-            ]
-            build: true
-        }
-    ] {
-        $env.TEST_CI_RESPONSE = {workflow_runs: $case.runs} | to json --raw
-        let skip = 'Skipping candidate until its main push CI succeeds'
-        check $case.build (
-            if $case.build { 'Nightly moved from previous to candidate' } else { $skip }
-        )
-        check true 'Manual nightly requested' --force
-    }
-
-    hide-env TEST_NIGHTLY_SHA
-    check true 'No nightly tag exists yet'
-    $env.TEST_NIGHTLY_SHA = 'candidate'
-    check false 'Nightly is already up to date at candidate'
-    check true 'Manual nightly requested' --force
-    $env.TEST_NIGHTLY_SHA = 'previous'
-    $env.TEST_CI_RESPONSE = 'api-error'
-    '' | save --force $env.GITHUB_OUTPUT
-    let failed = ^$nu.current-exe --no-config-file $NIGHTLY fixture/repo candidate | complete
-    assert ($failed.exit_code != 0)
-    assert equal (open --raw $env.GITHUB_OUTPUT) ''
-    rm $env.GITHUB_OUTPUT
+def feed [version]: nothing -> string {
+    {
+        version: $version
+        build: 417
+        url: "https://example.invalid/Patchbay-macos-arm64.zip"
+        sha256: "00"
+    } | to json
 }
 
-def check [build: bool, message: string, --force] {
-    '' | save --force $env.GITHUB_OUTPUT
-    let flags = if $force { [--force] } else { [] }
-    let notice = ^$nu.current-exe --no-config-file $NIGHTLY fixture/repo candidate ...$flags
-    assert equal ($notice | lines) [$'::notice title=Nightly::($message)']
-    assert equal (open --raw $env.GITHUB_OUTPUT | lines) [sha=candidate $'build=($build)']
+def main [] {
+    assert equal (published-commit (feed "0.1.0-nightly.417+912be04")) {commit: "912be04", problem: null}
+    assert equal (published-commit (feed $"0.1.0-nightly.417+($HEAD)")) {commit: $HEAD, problem: null}
+
+    assert ((published-commit "not json").problem != null)
+    assert ((published-commit "[]").problem != null)
+    assert ((published-commit (feed null)).problem != null)
+    assert ((published-commit (feed 417)).problem != null)
+    assert ((published-commit (feed "0.1.0")).problem != null)
+    assert ((published-commit (feed "0.1.0-nightly.417+")).problem != null)
+    assert ((published-commit (feed "0.1.0-nightly.417+912b")).problem != null)
+
+    assert equal (decide $HEAD {commit: "912be04", problem: null}).build false
+    assert equal (decide $HEAD {commit: $HEAD, problem: null}).build false
+    assert equal (decide $HEAD {commit: "912be04", problem: null}).level notice
+
+    assert equal (decide $HEAD {commit: "140998e", problem: null}).build true
+    assert equal (decide $HEAD {commit: null, problem: null}) {
+        build: true
+        level: notice
+        message: $"No nightly is published yet; building ($HEAD)"
+    }
+    let unreadable = decide $HEAD {commit: null, problem: "update.json has no version"}
+    assert equal $unreadable.build true
+    assert equal $unreadable.level warning
 }

@@ -91,6 +91,7 @@ impl From<i32> for PanelOpacity {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Priorities {
+    pub auto_update: bool,
     pub automatic: bool,
     pub compact_rows: bool,
     pub menu_bar_icon: MenuBarIcon,
@@ -116,6 +117,7 @@ pub struct Priorities {
 impl Default for Priorities {
     fn default() -> Self {
         Self {
+            auto_update: true,
             automatic: false,
             compact_rows: false,
             menu_bar_icon: MenuBarIcon::default(),

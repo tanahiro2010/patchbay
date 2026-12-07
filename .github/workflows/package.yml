@@ -93,7 +93,7 @@ jobs:
           TAG: ${{ inputs.ref }}
         run: |
           nix run .#changelogithub -- --to "$TAG"
-          gh release upload "$TAG" dist/Patchbay-macos-arm64.zip dist/Patchbay-macos-arm64.dmg --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" dist/Patchbay-macos-arm64.zip dist/Patchbay-macos-arm64.dmg dist/update.json --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Publish the nightly prerelease
         if: inputs.channel == 'nightly'
@@ -106,6 +106,7 @@ jobs:
             gh release create nightly --repo "$GITHUB_REPOSITORY" --draft --prerelease --title Nightly --notes ""
           fi
           gh release upload nightly dist/Patchbay-macos-arm64.zip dist/Patchbay-macos-arm64.dmg --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload nightly dist/update.json --clobber --repo "$GITHUB_REPOSITORY"
           if [ "$draft" = false ]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$sha" -F force=true > /dev/null
           else

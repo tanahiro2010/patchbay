@@ -7,14 +7,23 @@ def main [
     --notarize
     --app: path
     --out: path = "dist"
-]: nothing -> nothing {
+]: nothing -> record {
     let root = $env.FILE_PWD | path dirname
     cd $root
+    let repo = "x-ryoppippi/patchbay"
     let base = cat VERSION | str trim
     let build = ^git rev-list --count HEAD | str trim
-    let version = match $channel {
-        stable => $base
-        nightly => $"($base)-nightly.($build)+(^git rev-parse --short HEAD | str trim)"
+    let release = match $channel {
+        stable => {
+            version: $base
+            feed: $"https://github.com/($repo)/releases/latest/download/update.json"
+            download: $"https://github.com/($repo)/releases/download/v($base)/Patchbay-macos-arm64.zip"
+        }
+        nightly => {
+            version: $"($base)-nightly.($build)+(^git rev-parse --short HEAD | str trim)"
+            feed: $"https://github.com/($repo)/releases/download/nightly/update.json"
+            download: $"https://github.com/($repo)/releases/download/nightly/Patchbay-macos-arm64.zip"
+        }
         _ => { error make {msg: $"unknown channel: ($channel)"} }
     }
 
@@ -28,8 +37,9 @@ def main [
     ^chmod -R u+w $bundle
 
     let plist = $bundle | path join Contents/Info.plist
-    ^/usr/bin/plutil -replace CFBundleShortVersionString -string $version $plist
+    ^/usr/bin/plutil -replace CFBundleShortVersionString -string $release.version $plist
     ^/usr/bin/plutil -replace CFBundleVersion -string $build $plist
+    ^/usr/bin/plutil -insert PatchbayUpdateFeed -string $release.feed $plist
     if $channel == nightly {
         ^/usr/bin/plutil -replace CFBundleIconFile -string patchbay-nightly $plist
     }
@@ -57,6 +67,15 @@ def main [
         ^/usr/bin/xcrun stapler staple $dmg
         ^/usr/sbin/spctl --assess --type open --context context:primary-signature --verbose=2 $dmg
     }
+
+    let feed = {
+        version: $release.version
+        build: ($build | into int)
+        url: $release.download
+        sha256: (open --raw $zip | hash sha256)
+    }
+    $feed | to json | save ($out | path join update.json)
+    $feed
 }
 
 def dmg-background []: nothing -> string {

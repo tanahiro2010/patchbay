@@ -1,58 +1,80 @@
 #!/usr/bin/env nix
 #! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
 
-def main [repo: string, head: string, --force] {
-    let result = if $force {
-        {build: true, message: 'Manual nightly requested'}
-    } else {
-        scheduled $repo $head
+export def published-commit [feed: string]: nothing -> record {
+    let parsed = try {
+        $feed | from json
+    } catch {
+        null
     }
-    print $'::notice title=Nightly::($result.message)'
-    $"sha=($head)\nbuild=($result.build)\n" | save --append $env.GITHUB_OUTPUT
+    let version = if ($parsed | describe | str starts-with record) { $parsed.version? } else { null }
+    if ($version | describe) != string {
+        return {commit: null, problem: "update.json has no version"}
+    }
+    let commit = $version | parse --regex '\+(?<commit>[0-9a-f]+)$' | get commit?.0?
+    if $commit == null or ($commit | str length) < 7 {
+        return {
+            commit: null
+            problem: $"update.json's version ($version) names no commit"
+        }
+    }
+    {commit: $commit, problem: null}
 }
 
-def scheduled [repo: string, head: string]: nothing -> record {
-    let published = check-published $repo $head
-    if $published.build and not (ci-passed $repo $head) {
-        {
-            build: false
-            message: $'Skipping ($head) until its main push CI succeeds'
-        }
-    } else {
-        $published
-    }
-}
-
-def ci-passed [repo: string, head: string]: nothing -> bool {
-    let query = {
-        branch: main
-        event: push
-        head_sha: $head
-        per_page: 1
-    } | url build-query
-    let runs = ^gh api $'repos/($repo)/actions/workflows/ci.yml/runs?($query)' | from json
-    let run = $runs.workflow_runs | get 0?
-    $run != null and $run.status == completed and $run.conclusion == success
-}
-
-def check-published [repo: string, head: string]: nothing -> record {
-    let result = ^gh api $'repos/($repo)/git/ref/tags/nightly' | complete
-    if $result.exit_code != 0 {
-        if ($result.stderr | str contains 'HTTP 404') {
-            return {build: true, message: 'No nightly tag exists yet'}
-        }
-        error make {msg: $result.stderr}
-    }
-    let published = ($result.stdout | from json).object.sha
-    if $published == $head {
-        {
-            build: false
-            message: $'Nightly is already up to date at ($head)'
-        }
-    } else {
-        {
+export def decide [head: string, published: record]: nothing -> record {
+    if $published.problem? != null {
+        return {
             build: true
-            message: $'Nightly moved from ($published) to ($head)'
+            level: warning
+            message: $"($published.problem); building ($head) anyway"
         }
+    }
+    if $published.commit == null {
+        return {
+            build: true
+            level: notice
+            message: $"No nightly is published yet; building ($head)"
+        }
+    }
+    if ($head | str starts-with $published.commit) {
+        return {
+            build: false
+            level: notice
+            message: $"Nightly is already up to date with main at ($head)"
+        }
+    }
+    {
+        build: true
+        level: notice
+        message: $"main moved from ($published.commit) to ($head); building it"
+    }
+}
+
+def fetch-published [repo: string]: nothing -> record {
+    let release = ^gh api $"repos/($repo)/releases/tags/nightly" | complete
+    if $release.exit_code != 0 {
+        if ($release.stderr | str contains "HTTP 404") {
+            return {commit: null, problem: null}
+        }
+        return {
+            commit: null
+            problem: $"Couldn't read the nightly release: ($release.stderr | str trim)"
+        }
+    }
+    let feed = ^gh release download nightly --repo $repo --pattern update.json --output - | complete
+    if $feed.exit_code != 0 {
+        return {
+            commit: null
+            problem: $"Couldn't download update.json: ($feed.stderr | str trim)"
+        }
+    }
+    published-commit $feed.stdout
+}
+
+def main [repo: string, head: string] {
+    let decision = decide $head (fetch-published $repo)
+    print $"::($decision.level) title=Nightly::($decision.message)"
+    if "GITHUB_OUTPUT" in $env {
+        $"build=($decision.build)\n" | save --append $env.GITHUB_OUTPUT
     }
 }

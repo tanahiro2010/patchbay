@@ -68,6 +68,8 @@ patchbay-display = { path = "crates/display" }
 libc = "0.2"
 objc2-foundation.workspace = true
 rune.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]

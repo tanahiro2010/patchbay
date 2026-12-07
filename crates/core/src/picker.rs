@@ -13,6 +13,7 @@ use crate::priorities::{MenuBarIcon, PanelOpacity, Priorities, PriorityFile, pri
 #[cfg(test)]
 use crate::tray::TrayGlyph;
 use crate::tray::{tray_glyph, tray_label};
+use crate::update::{UpdateEffect, UpdateNotice, Updates};
 use patchbay_types::{self as types, Control, Device, Direction};
 
 pub const WIDTH: f32 = 360.0;
@@ -61,6 +62,7 @@ pub struct Model {
     shortcut_deadline: Option<f64>,
     pending_selection: Option<(String, f64)>,
     pub preview_accent: Option<usize>,
+    restart_pending: bool,
 }
 
 impl Model {
@@ -91,6 +93,7 @@ impl Model {
             shortcut_deadline: None,
             pending_selection: None,
             preview_accent: None,
+            restart_pending: false,
         }
     }
 
@@ -433,6 +436,10 @@ impl Root {
         self.platform.login_item_status()
     }
 
+    pub fn updates(&self) -> Option<Updates> {
+        self.platform.updates()
+    }
+
     pub fn priority_error(&self) -> Option<&str> {
         self.platform.preferences().load_error()
     }
@@ -536,6 +543,7 @@ impl Model {
             Msg::PreviewPanelOpacity(opacity) => self.preview_opacity = opacity,
             Msg::Setting(setting) => match setting {
                 Setting::OpenAtLogin(on) => self.set_open_at_login(platform, on),
+                Setting::AutoUpdate => self.toggle_auto_update(platform),
                 Setting::Automatic => self.toggle_automatic(platform),
                 Setting::CompactRows => self.toggle_compact_rows(platform),
                 Setting::InputAlert => self.toggle_input_alert(platform),
@@ -598,6 +606,7 @@ impl Model {
                 tx.effects
                     .push(Effect::System(SystemEffect::OpenLoginItemsSettings));
             }
+            Msg::Update(effect) => tx.effects.push(Effect::System(SystemEffect::Update(effect))),
             Msg::AllowHardwareKeys => self.allow_hardware_keys(platform, tx),
             Msg::SelectAfterClick(key) => self.select_after_click(&key, tx),
             Msg::DoubleClick(key) => self.double_click(platform, &key, tx),
@@ -658,6 +667,15 @@ impl Model {
                 error.is_some_and(|error| self.bluetooth.fail(&address, request, error)) || changed
             }
             Report::Audio(report) => self.audio(platform, AudioEffect::Report(report)),
+            Report::Update(UpdateNotice::Changed) => true,
+            Report::Update(UpdateNotice::Ready) => {
+                if self.shown {
+                    self.restart_pending = true;
+                } else {
+                    self.install_update(platform);
+                }
+                true
+            }
         }
     }
 
@@ -740,6 +758,15 @@ impl Model {
         self.bluetooth.clear_failures();
         self.drop_target = None;
         self.window(platform, Window::Hide);
+        if std::mem::take(&mut self.restart_pending) {
+            self.install_update(platform);
+        }
+    }
+
+    fn install_update(&mut self, platform: &mut dyn Platform) {
+        if let Err(error) = platform.perform(SystemEffect::Update(UpdateEffect::Install)) {
+            self.problem = Some(error);
+        }
     }
 
     fn window(&mut self, platform: &mut dyn Platform, window: Window) {
@@ -942,6 +969,21 @@ impl Model {
         self.settings_open = !self.settings_open;
         tx.ui.push(UiEffect::Animate(Motion::Standard));
         tx.ui.push(UiEffect::Focus("settings".into(), tx.frame.by_keys));
+    }
+
+    fn toggle_auto_update(&mut self, platform: &mut dyn Platform) {
+        let mut priorities = self.priorities.clone();
+        priorities.auto_update = !priorities.auto_update;
+        let enabled = priorities.auto_update;
+        if self.save(platform, priorities) {
+            self.set_update_enabled(platform, enabled);
+        }
+    }
+
+    fn set_update_enabled(&mut self, platform: &mut dyn Platform, enabled: bool) {
+        if let Err(error) = platform.perform(SystemEffect::Update(UpdateEffect::SetEnabled(enabled))) {
+            self.problem = Some(error);
+        }
     }
 
     fn toggle_compact_rows(&mut self, platform: &mut dyn Platform) {
@@ -1588,6 +1630,9 @@ mod tests {
                 SystemEffect::MediaKeys(_) => "media keys",
                 SystemEffect::Bluetooth { .. } => "bluetooth",
                 SystemEffect::SelectDefault(_) => "select",
+                SystemEffect::Update(UpdateEffect::Install) => "install update",
+                SystemEffect::Update(UpdateEffect::SetEnabled(_)) => "auto update",
+                SystemEffect::Update(_) => "update",
             });
             if matches!(effect, SystemEffect::SetOpenAtLogin(_))
                 && let Some(error) = self.login_item_failure.take()
@@ -1623,6 +1668,29 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_ready_update_waits_for_the_panel_to_close() {
+        let (mut picker, calls) = recording_picker();
+        picker.dispatch(Msg::Open(None), Frame::default());
+        calls.borrow_mut().clear();
+        picker.dispatch(Msg::Report(Report::Update(UpdateNotice::Ready)), Frame::default());
+        assert!(!calls.borrow().contains(&"install update"));
+        picker.dispatch(Msg::Dismiss, Frame::default());
+        assert_eq!(calls.borrow().last(), Some(&"install update"));
+        calls.borrow_mut().clear();
+        picker.dispatch(Msg::Report(Report::Update(UpdateNotice::Ready)), Frame::default());
+        assert_eq!(*calls.borrow(), ["install update"]);
+    }
+
+    #[test]
+    fn turning_off_automatic_updates_saves_and_tells_the_updater() {
+        let (mut picker, calls) = recording_picker();
+        assert!(picker.priorities.auto_update);
+        picker.dispatch(Msg::Setting(Setting::AutoUpdate), Frame::default());
+        assert!(!picker.priorities.auto_update);
+        assert!(calls.borrow().ends_with(&["save", "alerts", "auto update"]));
+    }
 
     #[test]
     fn open_at_login_follows_system_status_and_only_writes_on_request() {

@@ -17,6 +17,7 @@ mod media_keys;
 mod platform;
 mod settings;
 mod tray_anchor;
+mod update;
 
 use std::{
     cell::RefCell,
@@ -205,6 +206,16 @@ fn main() {
                 Ok(settings) => settings.load_priorities(),
                 Err(error) => priorities::PriorityFile::load(Err(error)),
             };
+            let notify = handle.clone();
+            let updater = update::Updater::start(
+                priorities.auto_update,
+                Box::new(move |notice| {
+                    notify.update(move |picker, tx| {
+                        send(picker, tx, Msg::Report(Report::Update(notice)));
+                    });
+                }),
+            );
+            let _ = services.updater.set(updater);
             let mut platform = platform::MacPlatform::new(handle, popup, services, alerts, file);
             let model = Model::live(priorities, &mut platform);
             configure(Root::new(model, Box::new(platform)))
@@ -213,7 +224,7 @@ fn main() {
     let resources = Rc::new(RefCell::new(None));
     let runtime_resources = resources.clone();
     rune::run_windows_with(RunOptions { accessory: true }, move |_| -> [AnyWindowSpec; 2] {
-        let tray = match install_tray(picker_handle.clone()) {
+        let tray = match install_tray(picker_handle.clone(), services.clone()) {
             Ok(tray) => Some(Arc::new(tray)),
             Err(error) => {
                 eprintln!("Menu bar item unavailable: {error}");
@@ -267,7 +278,10 @@ fn main() {
     });
 }
 
-fn install_tray(handle: rune::AppHandle<Root>) -> Result<Tray, rune::TrayError> {
+fn install_tray(
+    handle: rune::AppHandle<Root>,
+    services: Arc<platform::Services>,
+) -> Result<Tray, rune::TrayError> {
     let spec = TraySpec::new(ID, TITLE, ui::tray_icon(TrayGlyph::Mark))
         .tooltip(TITLE)
         .menu(vec![
@@ -283,7 +297,12 @@ fn install_tray(handle: rune::AppHandle<Root>) -> Result<Tray, rune::TrayError> 
             });
         }
         TrayEvent::Menu(id) if id == "open" => handle.update(ui::open),
-        TrayEvent::Menu(id) if id == "quit" => handle.quit(),
+        TrayEvent::Menu(id) if id == "quit" => {
+            if let Some(updater) = services.updater.get() {
+                updater.install_on_quit();
+            }
+            handle.quit();
+        }
         _ => {}
     })
 }

@@ -36,6 +36,7 @@ pub enum Msg {
     ToggleAudio,
     AllowHardwareKeys,
     OpenLoginItemsSettings,
+    Update(crate::update::UpdateEffect),
     SelectAfterClick(String),
     DoubleClick(String),
     Connect(String, bool),
@@ -75,6 +76,7 @@ pub enum Report {
         error: Option<String>,
     },
     Audio(crate::effects::AudioReport),
+    Update(crate::update::UpdateNotice),
 }
 
 pub enum DisplayMsg {
@@ -93,6 +95,7 @@ pub enum DisplayMsg {
 #[derive(Clone, Copy)]
 pub enum Setting {
     OpenAtLogin(bool),
+    AutoUpdate,
     Automatic,
     CompactRows,
     InputAlert,

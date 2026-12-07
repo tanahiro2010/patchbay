@@ -12,6 +12,7 @@ cask "patchbay" do
     strategy :github_latest
   end
 
+  auto_updates true
   conflicts_with cask: "patchbay@nightly"
   depends_on arch: :arm64
   depends_on macos: ">= :tahoe"

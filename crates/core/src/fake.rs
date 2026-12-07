@@ -6,6 +6,7 @@ use crate::effects::{
 };
 use crate::frame::{Key, KeyInput, Mods};
 use crate::picker::Model;
+use crate::update::{Status, UpdateEffect, Updates};
 use crate::{
     bluetooth::Action,
     bluetooth::Request,
@@ -17,6 +18,7 @@ use crate::{
 };
 use patchbay_types::{BluetoothDevice, Control, Controls, Device, Direction};
 const FIXTURE_DDC_OUTPUT: &str = "Studio Display";
+const FIXTURE_UPDATE: &str = "9.9.9";
 const FIXTURE_DISPLAYS: [(u32, &str); 2] = [(1001, "studio"), (1002, "desk")];
 
 pub type FixtureWindow = Box<dyn FnMut(Window) -> Option<f32>>;
@@ -33,6 +35,7 @@ pub(crate) struct FakePlatform {
     trusted: bool,
     trust_due: Option<f64>,
     connections: Vec<(String, Request, f64)>,
+    updates: Updates,
 }
 impl FakePlatform {
     pub(crate) fn new(file: PriorityFile, window: Option<FixtureWindow>) -> Self {
@@ -49,6 +52,10 @@ impl FakePlatform {
             trusted: false,
             trust_due: None,
             connections: Vec::new(),
+            updates: Updates {
+                status: Status::Current,
+                download_only: false,
+            },
         }
     }
 
@@ -185,6 +192,9 @@ impl Probe for FakePlatform {
     fn native_controls(&self, device: &Device) -> Controls {
         self.controls[usize::from(device.direction == Direction::Output)]
     }
+    fn updates(&self) -> Option<Updates> {
+        Some(self.updates.clone())
+    }
 }
 impl Platform for FakePlatform {
     fn preferences(&self) -> &PriorityFile {
@@ -257,7 +267,11 @@ impl Platform for FakePlatform {
                 self.trust_due = Some(now + 0.3);
                 r.wake = self.trust_due;
             }
-            SystemEffect::MediaKeys(MediaKeys::Recheck)
+            SystemEffect::Update(UpdateEffect::Check) if self.updates.status.can_check() => {
+                self.updates.status = Status::Ready(FIXTURE_UPDATE.into());
+            }
+            SystemEffect::Update(_)
+            | SystemEffect::MediaKeys(MediaKeys::Recheck)
             | SystemEffect::SetAlerts(_)
             | SystemEffect::SetPanelOpacity(_)
             | SystemEffect::SetTray(..) => {}

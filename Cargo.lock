@@ -2261,6 +2261,8 @@ dependencies = [
  "patchbay-types",
  "patchbay-ui",
  "rune",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

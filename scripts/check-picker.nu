@@ -243,6 +243,28 @@ def check-redesign [picker: list<string>, dir: path] {
     assert (element $approval open-login-items).focused
     let login_settings = a11y-element $approval open-login-items
     assert equal [$login_settings.role $login_settings.name] [button 'Open Login Items settings']
+    let auto_update = a11y-element $settings auto-update
+    assert equal [$auto_update.role $auto_update.name] [switch 'Install updates automatically']
+    assert (state-is $settings 'Install updates automatically' checked)
+    assert (text-is $settings 'Up to date')
+    let check = a11y-element $settings update-action
+    assert equal [$check.role $check.name] [button 'Check for Updates']
+    let updates = (render
+        $picker
+        $dir
+        updates
+        --scene
+        settings
+        --at
+        0.60
+        --tree-at
+        '0.30'
+    )
+    let ready = frame $dir updates 0
+    assert (text-is $ready 'Ready: 9.9.9')
+    assert equal (a11y-element $ready update-action).name 'Restart to Update'
+    assert (state-is $updates 'Install updates automatically' unchecked)
+    assert (text-is $updates 'Ready: 9.9.9')
     let opacity = a11y-element $settings panel-opacity
     assert equal [$opacity.role $opacity.name $opacity.value] [slider 'Panel opacity' '66%']
     let frosted = (render

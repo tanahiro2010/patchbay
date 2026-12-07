@@ -30,6 +30,7 @@ pub enum SystemEffect<'a> {
     SetAlerts(u8),
     SetPanelOpacity(crate::priorities::PanelOpacity),
     SavePriorities(&'a Priorities),
+    Update(crate::update::UpdateEffect),
 }
 
 #[derive(Clone, Copy)]
@@ -54,6 +55,9 @@ pub trait Probe {
     fn paired_devices(&self) -> Option<Vec<BluetoothDevice>>;
     fn lid_is_closed(&self) -> Option<bool>;
     fn default_device_id(&self, direction: Direction) -> Option<u32>;
+    fn updates(&self) -> Option<crate::update::Updates> {
+        None
+    }
 }
 
 use patchbay_types::{Control, Controls};

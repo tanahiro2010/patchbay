@@ -15,26 +15,33 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
     outputs:
-      sha: ${{ steps.published.outputs.sha }}
-      build: ${{ steps.published.outputs.build }}
+      sha: ${{ steps.head.outputs.sha }}
+      build: ${{ steps.published.outputs.build != 'false' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        with:
-          ref: main
-          persist-credentials: false
-      - uses: ./.github/actions/setup-nix-cache
-        with:
-          save: 'false'
-      - name: Check whether main needs a nightly
-        id: published
+      - id: head
         env:
           GH_TOKEN: ${{ github.token }}
-          FORCE: ${{ github.event_name == 'workflow_dispatch' }}
-          HEAD_SHA: ${{ steps.checkout.outputs.commit }}
-        run: nix run --inputs-from . nixpkgs#just -- nightly-check "$GITHUB_REPOSITORY" "$HEAD_SHA" --force="$FORCE"
+        run: |
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - if: github.event_name == 'schedule'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.head.outputs.sha }}
+          persist-credentials: false
+      - if: github.event_name == 'schedule'
+        uses: ./.github/actions/setup-nix-cache
+        with:
+          save: 'false'
+      - id: published
+        name: Check whether the nightly is already up to date
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.head.outputs.sha }}
+        run: nix run --inputs-from . nixpkgs#just -- nightly-check "$GITHUB_REPOSITORY" "$SHA"
 
   package:
     needs: changed

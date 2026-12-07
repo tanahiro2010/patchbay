@@ -87,6 +87,8 @@ Expand **Settings** below the device lists. Its options are grouped.
 
 The **Activity alerts** switches turn the [microphone and audio output alerts](#activity-alerts) on or off.
 
+**Updates** appears in a signed release. With **Install updates automatically** on, Patchbay checks its channel's feed a minute after launch and every six hours; with it off, it checks only when you click **Check for Updates**. When a check finds a newer build, Patchbay downloads it, checks its signature and installs it: straight away, restarting Patchbay, if the panel is closed, or otherwise when the panel next closes or Patchbay quits. **Restart to Update** installs it now. A copy Patchbay can't replace in place, such as one opened from a disk image, shows **Download** instead. Set `PATCHBAY_DISABLE_UPDATES=1` to turn the updater off.
+
 **Visible devices** groups devices by name. Use the microphone and speaker switches to hide inputs and outputs independently and restore them at the same priority, or click a device’s name to hide or show all of its routes at once. A hidden device remains listed while it is in use.
 
 On a nightly build, **Settings** shows **Nightly** and the commit it was built from. To quit Patchbay, right-click the menu bar icon and choose **Quit Patchbay**.

@@ -10,5 +10,6 @@ pub mod messages;
 pub mod picker;
 pub mod priorities;
 pub mod tray;
+pub mod update;
 
 pub const TITLE: &str = "Patchbay";
