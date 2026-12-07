@@ -1240,7 +1240,6 @@ impl Model {
             tx.ui.push(UiEffect::Focus(key.into(), tx.frame.by_keys));
         } else {
             tx.ui.push(UiEffect::Focus(DEVICE_LIST.into(), false));
-            // Rune also dispatches a single press for each half of a double-click.
             let deadline = tx.frame.now + tx.frame.double_click_interval;
             self.pending_selection = Some((key.to_owned(), deadline));
             tx.ui.push(UiEffect::WakeAt(deadline));

@@ -4,7 +4,6 @@ use crate::icons::{TRAY_MARK, kind_glyph};
 use patchbay_core::tray::TrayGlyph;
 use patchbay_types::Direction;
 
-// Rune reports the tray rectangle in physical pixels, without its backing scale.
 const CANVAS: u32 = 44;
 
 fn pixels(glyph: TrayGlyph, canvas: u32) -> Vec<u8> {

@@ -581,13 +581,11 @@ mod builtin {
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
-        // The deprecated framebuffer lookup is absent from the generated bindings.
         fn CGDisplayIOServicePort(display: DisplayId) -> io_service_t;
     }
 
     #[link(name = "ColorSync", kind = "framework")]
     unsafe extern "C" {
-        // ColorSync can return NULL for a removed display; the generated binding requires a UUID.
         fn CGDisplayCreateUUIDFromDisplayID(display: DisplayId) -> *mut CFUUID;
     }
 
@@ -827,7 +825,6 @@ mod builtin {
     fn display_modes(id: DisplayId) -> Result<CFRetained<CFArray<CGDisplayMode>>, String> {
         let unavailable = || "Couldn't list display resolutions".to_owned();
         unsafe {
-            // Some displays omit every HiDPI mode without this option.
             let options = CFDictionary::from_slices(
                 &[kCGDisplayShowDuplicateLowResolutionModes],
                 &[kCFBooleanTrue.ok_or_else(unavailable)?],
@@ -876,7 +873,6 @@ mod builtin {
             .into_iter()
             .find(|(info, _)| *info == picked)
             .ok_or_else(unavailable)?;
-        // The ID can be reassigned while the mode list is being copied.
         if !display_uuid(id).is_some_and(|actual| actual.eq_ignore_ascii_case(uuid)) {
             return Err("Display changed; try again".to_owned());
         }

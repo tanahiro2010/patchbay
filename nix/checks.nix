@@ -92,7 +92,6 @@
               cargoClippyExtraArgs = "--workspace --all-targets -- -D warnings";
             }
             {
-              # Clippy also records the workspace manifest by absolute path for member crates.
               src = clippySrc;
               cargoExtraArgs = "--locked --manifest-path ${clippySrc}/Cargo.toml";
               preBuild = ''export CARGO_TARGET_DIR="$PWD/target"'';

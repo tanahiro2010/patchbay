@@ -22,7 +22,6 @@
         bin = "patchbay"
         reason = "the distributed menu bar application"
       '';
-      # Hawk fingerprints the absolute workspace root. Only its external dependencies are portable.
       hawkArtifacts = craneLib.buildDepsOnly (
         builtins.removeAttrs hawkArgs [ "src" ]
         // {

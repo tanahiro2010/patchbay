@@ -36,7 +36,7 @@ CI runs recipes with the flake’s pinned `just`, for example `nix run --inputs-
 
 To add a picker action, define its `Msg` in core and send it from the Rune handler in ui. The UI builds a `Frame` from the current transaction and calls `Root::dispatch`. The root owns the `Model` and its `Platform`. Core can probe the platform synchronously, for example to read the selected route after a write. It applies platform effects in order and returns UI effects for the same handler to apply to Rune’s `Tx`, including focus, animation and wake deadlines.
 
-Native framework calls use the objc2 framework crates. Pass a native callback a token from `patchbay_callback::register` rather than a raw pointer, and run its body through `dispatch`, so a late delivery finds no context and a panic stays out of the native caller. For a new hardware operation, implement the effect on `MacPlatform` and model the fixture response in `FakePlatform`. Workers queue results through `AppHandle<Root>` as `Msg::Report`. Dispatch tells Rune whether the report needs a view update. Keep platform preferences live where input depends on them. For example, the app supplies the function that reads the current double-click interval for a frame.
+Native framework calls use the objc2 framework crates. Pass a native callback a token from `patchbay_callback::register` rather than a raw pointer, and run its body through `dispatch`, so a late delivery finds no context and a panic stays out of the native caller. If `subscribe` fails, it must first undo any native registration it made. Callbacks already in flight when `unregister` runs may still dispatch the token, so keep every step that can panic inside the `dispatch` closure. For a new hardware operation, implement the effect on `MacPlatform` and model the fixture response in `FakePlatform`. Workers queue results through `AppHandle<Root>` as `Msg::Report`. Dispatch tells Rune whether the report needs a view update. Keep platform preferences live where input depends on them. For example, the app supplies the function that reads the current double-click interval for a frame.
 
 `just ci-check` verifies that the normal dependency graphs of types and core exclude Rune, objc2 and the hardware crates. The ui check inspects direct dependencies for objc2, its framework crates, libc, audio, display and callback. Rune brings its own native dependencies. The portability check compiles types, core and their tests for Linux.
 
@@ -98,3 +98,13 @@ Run `just social-preview` to render `packaging/social-preview.svg` with the dark
 `just bundle-archive` copies the Nix app into a portable tarball. `just package-release nightly` produces a local ZIP and DMG. See [Releasing](releasing.md) for the signed nightly and stable workflows.
 
 The Nix bundle carries the third-party notices and m1ddc licence in `Contents/Resources`. `deny.toml` governs Cargo licences and `packaging/third-party.toml` records copyright notices for vendored code and assets.
+
+## Formatting
+
+On every pull request, the `autofix.ci` workflow runs `nix fmt`, and autofix.ci commits the fixes, so unformatted files come back formatted instead of failing CI. autofix.ci accepts fixes only from a workflow with that exact name. The flake, and with it the treefmt formatter, targets only aarch64-darwin, so the workflow runs on a macOS runner. `just ci-check` still fails on what the formatters report but can't fix, such as a [comment](#comments). The workflow also runs on every push to `main`, without formatting or committing anything, because Blacksmith saves the job's Nix store only from `main`; without it, every pull request would start from a cold store.
+
+## Comments
+
+Code has no comments: they go stale, and they excuse code that should be fixed. Say it in names, types and tests, or in the commit message; what a reader needs across changes goes in `docs/`. treefmt fails on one, doc comments included, with [ast-grep](https://ast-grep.github.io) and the rules in `nix/comment-lint.nix`. It cannot be suppressed and only reports, so a comment's content is moved or dropped by a person. Shell inside another language's string, such as a workflow's `run` or a `just` recipe's body, is not checked.
+
+It allows only what a program or a licence needs: `// SAFETY:` and `/// # Safety`, copyright and SPDX notices, shebangs, `zizmor: ignore` directives, an action's version beside its pinned SHA, and the help text of a Nushell `main` and of a `just` recipe.

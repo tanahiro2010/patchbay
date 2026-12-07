@@ -45,13 +45,10 @@ impl Drop for Entry {
     }
 }
 
-/// A native subscription that can stop future deliveries to its context.
 pub trait Unregister {
-    /// Stop new deliveries. Callbacks already in flight may still dispatch the token.
     fn unregister(self, user_info: *mut c_void);
 }
 
-/// Keeps the context available until the native subscription has been removed.
 pub struct Registration<T, H: Unregister> {
     entry: Entry,
     context: Arc<T>,
@@ -59,12 +56,10 @@ pub struct Registration<T, H: Unregister> {
 }
 
 impl<T, H: Unregister> Registration<T, H> {
-    /// Borrow the context shared with in-flight deliveries.
     pub fn context(&self) -> &T {
         &self.context
     }
 
-    /// Return the opaque token to pass to the native API.
     pub fn user_info(&self) -> *mut c_void {
         self.entry.user_info()
     }
@@ -78,8 +73,6 @@ impl<T, H: Unregister> Drop for Registration<T, H> {
     }
 }
 
-/// Publish the context before subscribing so synchronous callbacks can use it.
-/// On error the closure must have undone any partial native registrations.
 pub fn register<T: Send + Sync + 'static, H: Unregister, E>(
     context: T,
     subscribe: impl FnOnce(*mut c_void) -> Result<H, E>,
@@ -87,8 +80,6 @@ pub fn register<T: Send + Sync + 'static, H: Unregister, E>(
     register_with_context(context, |registration| subscribe(registration.user_info()))
 }
 
-/// Like [`register`], with access to the context so setup can store handles returned
-/// by the native API before scheduling delivery.
 pub fn register_with_context<T: Send + Sync + 'static, H: Unregister, E>(
     context: T,
     subscribe: impl FnOnce(&Registration<T, H>) -> Result<H, E>,
@@ -103,17 +94,12 @@ pub fn register_with_context<T: Send + Sync + 'static, H: Unregister, E>(
     Ok(registration)
 }
 
-/// The callback could not complete.
 #[derive(Debug, Eq, PartialEq)]
 pub enum Missed {
-    /// The token is absent or belongs to a different context type.
     Unregistered,
-    /// The callback panicked.
     Panicked,
 }
 
-/// Run a callback without holding the registry lock. Keep all potentially
-/// panicking callback work inside the closure to protect the native caller.
 pub fn dispatch<T: Send + Sync + 'static, R>(
     user_info: *mut c_void,
     callback: impl FnOnce(&T) -> R,
@@ -133,12 +119,15 @@ pub fn dispatch<T: Send + Sync + 'static, R>(
     match result {
         Ok(delivery) => delivery,
         Err(payload) => {
-            // A custom panic payload can itself panic in Drop at the FFI boundary.
-            if let Err(second) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
-                std::mem::forget(second);
-            }
+            drop_without_unwinding(payload);
             Err(Missed::Panicked)
         }
+    }
+}
+
+fn drop_without_unwinding(payload: Box<dyn Any + Send>) {
+    if let Err(second) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
+        std::mem::forget(second);
     }
 }
 

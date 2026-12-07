@@ -358,7 +358,6 @@ pub fn macos_controls_volume(device: &Device) -> bool {
         return true;
     }
     let address = property_address(PROPERTY_VIRTUAL_MAIN_VOLUME, SCOPE_OUTPUT);
-    // The virtual main volume is queried through AudioHardwareService for legacy drivers.
     #[allow(deprecated)]
     let virtual_main = probe_property_access(
         unsafe { objc2_audio_toolbox::AudioHardwareServiceHasProperty(device.id, &address) },

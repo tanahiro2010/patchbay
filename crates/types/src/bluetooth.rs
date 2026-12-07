@@ -7,8 +7,6 @@ pub struct BluetoothDevice {
     pub has_input: bool,
 }
 
-/// Extracts a Bluetooth MAC address from a CoreAudio route UID and normalises it to
-/// uppercase, hyphen-separated octets.
 pub fn address_from_audio_uid(uid: &str) -> Option<String> {
     let uid = uid.trim();
     if let Some((address, direction)) = uid.rsplit_once(':')

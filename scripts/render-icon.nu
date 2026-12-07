@@ -8,7 +8,6 @@ def main [svg: path, fonts: path, output: path] {
                 let stem = $scratch | path join $'icon_($size)x($size)($suffix)'
                 let png = $'($stem).png'
                 ^resvg --skip-system-fonts --use-fonts-dir $fonts --width $pixels --height $pixels $svg $png
-                # macOS iconutil misdecodes PNG entries for these two non-Retina sizes.
                 if $scale == 1 and $size in [16 32] {
                     ^icnsutil convert $'($stem).argb' $png
                     rm $png

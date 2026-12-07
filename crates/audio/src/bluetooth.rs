@@ -24,7 +24,6 @@ const SDP_UUID_HEADSET: u16 = 0x1108;
 const SDP_UUID_AUDIO_SINK: u16 = 0x110b;
 const SDP_UUID_HANDS_FREE: u16 = 0x111e;
 
-/// Lists paired devices and any audio capabilities advertised in their cached records.
 pub fn paired_devices() -> Result<Vec<BluetoothDevice>, String> {
     autoreleasepool(|_| {
         Ok(paired_device_iter()?
@@ -44,10 +43,6 @@ pub fn paired_devices() -> Result<Vec<BluetoothDevice>, String> {
     })
 }
 
-/// Synchronously asks macOS to open a Bluetooth connection for this known audio route.
-///
-/// The IOBluetooth call can block while macOS attempts the connection. Run it away from
-/// the UI thread.
 pub fn reconnect(address: &str) -> Result<(), String> {
     with_paired_device(address, |device, name| {
         if unsafe { device.isConnected() } {
@@ -66,7 +61,6 @@ pub fn reconnect(address: &str) -> Result<(), String> {
     })
 }
 
-/// Synchronously closes the Bluetooth connection for this known audio route.
 pub fn disconnect(address: &str) -> Result<(), String> {
     with_paired_device(address, |device, name| {
         if !unsafe { device.isConnected() } {

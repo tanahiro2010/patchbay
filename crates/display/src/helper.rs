@@ -55,7 +55,6 @@ impl VerifiedHelper {
     }
 
     fn path(&self) -> Option<&Path> {
-        // An update can replace the bundle while the old app is still running.
         let current = helper_metadata(&self.path)?;
         let original = &self.metadata;
         (current.dev() == original.dev()
@@ -74,7 +73,9 @@ fn helper_metadata(path: &Path) -> Option<Metadata> {
     metadata.is_file().then_some(metadata)
 }
 
-// Security.framework's Create and Copy functions return an owned reference on success.
+/// # Safety
+///
+/// `copy` calls a Security.framework Create or Copy function, which returns an owned reference on success.
 unsafe fn copy_object<T: Type>(
     copy: impl FnOnce(NonNull<*const T>) -> i32,
 ) -> Result<CFRetained<T>, ()> {

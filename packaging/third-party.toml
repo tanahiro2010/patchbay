@@ -1,4 +1,3 @@
-# Copyright lines for crates whose MIT text cargo-about supplies from a template.
 [[crate]]
 names = ["rune", "rune-core", "rune-edit", "rune-gpu", "rune-image", "rune-media", "rune-spell", "rune-taffy", "rune-text"]
 copyright = ["Copyright (c) 2026 Anomaly"]

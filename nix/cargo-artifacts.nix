@@ -82,7 +82,6 @@ let
       cargoArtifacts = craneLib.mkCargoDerivation (
         args
         // {
-          # Building the app target unifies dependency features exactly as in the final binary.
           buildPhaseCargoCommand = appBuild;
         }
       );

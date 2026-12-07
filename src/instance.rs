@@ -44,7 +44,7 @@ pub fn start(open_picker: impl Fn() + Send + 'static) -> io::Result<Launch> {
 
 fn runtime_dir() -> io::Result<PathBuf> {
     let mut bytes = [0u8; libc::PATH_MAX as usize];
-    // confstr includes the terminating NUL in its size and retains no pointer.
+    // SAFETY: `bytes` is a writable buffer of `bytes.len()` bytes, confstr writes at most that many including the terminating NUL, and it keeps no pointer after returning.
     let len = unsafe {
         libc::confstr(
             libc::_CS_DARWIN_USER_DIR,
@@ -80,7 +80,6 @@ fn bind_or_reopen(dir: &Path) -> io::Result<Option<UnixDatagram>> {
     match client.send_to(&[1], &path) {
         Ok(_) => Ok(None),
         Err(error) if error.kind() == ErrorKind::ConnectionRefused => {
-            // Every launcher holds the directory lock here, so none can unlink a new owner's socket.
             fs::remove_file(&path)?;
             UnixDatagram::bind(path).map(Some)
         }

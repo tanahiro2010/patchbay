@@ -85,7 +85,6 @@ export def shortcuts [context: record] {
     poll $context.out title-removed {|reply| $reply.ok and (not (has-match $reply)) } find --app $context.bundle_id --role statictext --name 'Patchbay' --exact --first | ignore
     absent $context footer-removed '⌘J/K'
     absent $context hints-initially-hidden '⌘− ⌘='
-    # The fixture sends modifier changes through Rune's hook without holding a global key.
     press $context hold-command f10
     present $context volume-shortcuts '⌘− ⌘='
     evidence $context shortcuts-held
@@ -165,7 +164,6 @@ def click [
     action $context $step click $ref
 }
 
-# agent-desktop's semantic right-click cannot open Rune's context menu, so click the row's centre on screen.
 def secondary-click [
     context: record
     step: string

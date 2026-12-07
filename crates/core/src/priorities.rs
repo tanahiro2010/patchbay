@@ -329,7 +329,6 @@ fn default_notify_input() -> bool {
 fn preserve_unreadable_file(path: &Path) -> Result<(), String> {
     for number in 1..=u64::MAX {
         let backup = path.with_added_extension(format!("bad-{number}"));
-        // A hard link keeps the original intact until the atomic replacement succeeds.
         match fs::hard_link(path, backup) {
             Ok(()) => return Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),

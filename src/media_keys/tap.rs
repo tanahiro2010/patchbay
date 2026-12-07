@@ -24,7 +24,6 @@ const SYSTEM_DEFINED: CGEventType = CGEventType(NSEventType::SystemDefined.0 as 
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C-unwind" {
-    // Disabled-tap notifications may have a null event; the generated callback requires NonNull.
     fn CGEventTapCreate(
         tap: CGEventTapLocation,
         place: CGEventTapPlacement,
@@ -51,7 +50,7 @@ struct TapControl {
     port: CFRetained<CFMachPort>,
 }
 
-// The receiving thread only enables the event tap or stops its run loop.
+// SAFETY: the receiving thread only enables the event tap or stops its run loop.
 unsafe impl Send for TapControl {}
 
 type Ready = Result<TapControl, TapError>;
@@ -224,11 +223,9 @@ unsafe extern "C-unwind" fn run_loop_entered(
             .unwrap_or_else(PoisonError::into_inner);
         if let Some(state) = guard.as_mut()
             && let Some(ready) = state.ready.take()
+            && ready.send(Ok(state.control.clone())).is_err()
         {
-            // CFRunLoopStop needs an active invocation of CFRunLoopRun.
-            if ready.send(Ok(state.control.clone())).is_err() {
-                state.control.run_loop.stop();
-            }
+            state.control.run_loop.stop();
         }
     });
 }

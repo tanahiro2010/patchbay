@@ -1,6 +1,6 @@
 import os.path
 
-app = defines["app"]  # noqa: F821
+app = defines["app"]
 
 format = "UDZO"
 files = [app]

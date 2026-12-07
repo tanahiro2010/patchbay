@@ -24,7 +24,6 @@ def main [
         let linkage = ^/usr/bin/otool -L $file | complete
         let lines = $linkage.stdout | lines
         let header = $lines | get 0? | default ''
-        # otool can report a non-object file on stdout with exit status zero.
         if $linkage.exit_code != 0 or not ($header | str ends-with ':') {
             let diagnostic = [$linkage.stderr $linkage.stdout] | str join | str trim
             error make {msg: $'Could not inspect linkage for ($file): ($diagnostic)'}

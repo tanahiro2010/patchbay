@@ -6,7 +6,6 @@ pub enum Mode {
 }
 
 pub fn mode(mut args: Vec<String>) -> Mode {
-    // Older Launch Services versions pass a process serial number when opening a bundle.
     if args.first().is_some_and(|arg| arg.starts_with("-psn_")) {
         args.remove(0);
     }

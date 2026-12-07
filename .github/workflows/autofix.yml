@@ -1,10 +1,7 @@
-# autofix.ci only accepts fixes from a workflow with this exact name.
 name: autofix.ci
 
 on:
   pull_request:
-  # Blacksmith commits the job's sticky /nix store only from main, so without this run every
-  # pull request would start from a cold store.
   push:
     branches: [main]
 
@@ -14,12 +11,10 @@ concurrency:
 
 permissions:
   contents: read
-  # setup-nix's Hestia cache checks for evicted packs up front.
   actions: read
 
 jobs:
   autofix:
-    # The flake, and with it the treefmt formatter, only targets aarch64-darwin.
     runs-on: blacksmith-12vcpu-macos-26
     timeout-minutes: 30
     steps:
@@ -32,7 +27,6 @@ jobs:
           github-token: ${{ github.token }}
           cache-scope: autofix
 
-      # A finding no formatter can fix still lets the fixes through; CI's treefmt check fails on it.
       - if: github.event_name == 'pull_request'
         run: nix fmt
         continue-on-error: true
