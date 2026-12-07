@@ -63,7 +63,6 @@ pub fn send(picker: &mut Root, tx: &mut Tx, msg: Msg) -> bool {
             UiEffect::Focus(key, visible) => tx.focus(key, visible),
             UiEffect::ScrollIntoView(key) => tx.scroll_into_view(key),
             UiEffect::WakeAt(time) => tx.wake_at(time),
-            UiEffect::Quit => tx.quit(),
         }
     }
     handled

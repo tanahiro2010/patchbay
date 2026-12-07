@@ -37,7 +37,6 @@ The menu bar icon shows the current output, such as earbuds, headphones, a displ
 | ⌘T | Turn **Auto-switch by priority** on or off |
 | ⌘I | Turn **Microphone activity** alerts on or off |
 | ⌘O | Turn **Audio output activity** alerts on or off |
-| ⌘Q | Quit Patchbay |
 | Esc | Close Settings or dismiss the picker |
 
 ## Volume and mute
@@ -64,16 +63,27 @@ Pick each display’s scaled (“looks like”) resolution. macOS saves the choi
 
 ## Settings
 
-Expand **Settings** below the device lists.
+Expand **Settings** below the device lists. Its options are grouped.
 
-- **Compact rows** reduces row spacing.
-- **Auto-switch by priority** keeps the first visible, available device as the macOS default for its list. With it off, press Return to switch manually. Priority is saved by device identity, so unplugging a device preserves its place.
-- **Skip built-in mic when lid is closed** dims the built-in input and skips it even when **Auto-switch by priority** is off. If the built-in mic is the default, the highest-priority eligible input takes over when one is available.
-- **Hardware keys control the display** lets the Mac’s media keys adjust a compatible DDC monitor and requires Accessibility access. See [Hardware keys](#hardware-keys).
+**Appearance**
+
 - **Menu bar icon** shows the current **Output device**, or stays on the five bars with **Default**.
 - **Panel opacity** sets how much the panel tints the Liquid Glass behind it. Lower values show more of the desktop, and higher values make text easier to read. With **Reduce Transparency** on in System Settings, the panel stays opaque.
-- On a nightly build, **Settings** shows **Nightly** and the commit it was built from.
-- **Visible devices** groups devices by name. Use the microphone and speaker switches to hide inputs and outputs independently and restore them at the same priority. A hidden device remains listed while it is in use.
+- **Compact rows** reduces row spacing.
+
+**Behaviour**
+
+- **Open at login** starts Patchbay when you log in. If you turned it off under **System Settings → General → Login Items**, Patchbay shows a button that opens that page.
+- **Auto-switch by priority** keeps the first visible, available device as the macOS default for its list. With it off, press Return to switch manually. Priority is saved by device identity, so unplugging a device preserves its place.
+- **Skip built-in mic when lid is closed** dims the built-in input and skips it even when **Auto-switch by priority** is off. If the built-in mic is the default, the highest-priority eligible input takes over when one is available.
+- **Bluetooth disconnection** adds **Disconnect** to the right-click menu on connected Bluetooth rows.
+- **Hardware keys control the display** lets the Mac’s media keys adjust a compatible DDC monitor and requires Accessibility access. See [Hardware keys](#hardware-keys).
+
+The **Activity alerts** switches turn the [microphone and audio output alerts](#activity-alerts) on or off.
+
+**Visible devices** groups devices by name. Use the microphone and speaker switches to hide inputs and outputs independently and restore them at the same priority, or click a device’s name to hide or show all of its routes at once. A hidden device remains listed while it is in use.
+
+On a nightly build, **Settings** shows **Nightly** and the commit it was built from. To quit Patchbay, right-click the menu bar icon and choose **Quit Patchbay**.
 
 ![Settings expanded with microphone and speaker switches beside each device name, above the keyboard shortcut reference](images/settings-dark.png)
 

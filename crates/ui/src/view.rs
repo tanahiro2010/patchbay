@@ -330,69 +330,34 @@ fn settings(picker: &Root, palette: &Palette) -> El {
         return section;
     }
     let login_item = picker.login_item_status();
-    let options: [SettingsSwitch; 7] = [
-        (
-            "automatic",
-            "Auto-switch by priority",
-            picker.priorities.automatic,
-            Some("⌘T"),
-            None,
-            Setting::Automatic,
-        ),
-        (
-            "compact-rows",
-            "Compact rows",
-            picker.priorities.compact_rows,
-            None,
-            None,
-            Setting::CompactRows,
-        ),
-        (
-            "mic-popups",
-            "Microphone activity",
-            picker.priorities.notify_input,
-            Some("⌘I"),
-            None,
-            Setting::InputAlert,
-        ),
-        (
-            "speaker-popups",
-            "Audio output activity",
-            picker.priorities.notify_output,
-            Some("⌘O"),
-            None,
-            Setting::OutputAlert,
-        ),
-        (
-            "bluetooth-disconnection",
-            "Bluetooth disconnection",
-            picker.priorities.bluetooth_disconnection,
-            None,
-            None,
-            Setting::BluetoothDisconnection,
-        ),
-        (
-            "skip-closed-lid-mic",
-            "Skip built-in mic when lid is closed",
-            picker.priorities.skip_closed_lid_mic,
-            None,
-            None,
-            Setting::SkipClosedLidMic,
-        ),
-        (
-            "hardware-keys",
-            "Hardware keys control the display",
-            picker.priorities.hardware_keys,
-            None,
-            Some(
-                "Volume, mute and brightness keys adjust a DDC monitor that macOS can't control. Requires Accessibility access.",
-            ),
-            Setting::HardwareKeys,
-        ),
-    ];
-    let mut body = col()
-        .key("settings-options")
+    let setting = |(key, title, on, keys, help, action): SettingsSwitch| {
+        let hint = keys
+            .filter(|_| picker.show_shortcuts)
+            .map(|keys| shortcut_hint(keys, 12.0, palette));
+        let mut control = switch(key, title, 13.0, on, hint, palette, action);
+        if let Some(help) = help {
+            control = control.help(help);
+        }
+        if let Some(keys) = keys {
+            control
+                .help(title)
+                .help_keys(help_keys(keys.trim_start_matches('⌘')))
+                .shortcut_hint(keys)
+        } else {
+            control
+        }
+    };
+    let divider = || {
+        el().h(1.0)
+            .mx(8.0)
+            .my(4.0)
+            .fill(palette.separator)
+            .a11y_hidden()
+    };
+    let appearance = col()
+        .key("settings-appearance")
         .w_full()
+        .child(heading("Appearance", palette))
         .child(segmented(
             "settings-menu-bar-icon",
             "Menu bar icon",
@@ -410,33 +375,87 @@ fn settings(picker: &Root, palette: &Palette) -> El {
             palette,
         ))
         .child(panel_opacity_row(picker, palette))
+        .child(setting((
+            "compact-rows",
+            "Compact rows",
+            picker.priorities.compact_rows,
+            None,
+            None,
+            Setting::CompactRows,
+        )));
+    let behaviour = col()
+        .key("settings-behaviour")
+        .w_full()
+        .child(heading("Behaviour", palette))
         .child(open_at_login(
             login_item,
             picker.login_item_error.as_deref(),
             palette,
         ))
-        .children(
-            options
-                .into_iter()
-                .map(|(key, title, on, keys, help, action)| {
-                    let hint = keys
-                        .filter(|_| picker.show_shortcuts)
-                        .map(|keys| shortcut_hint(keys, 12.0, palette));
-                    let mut control = switch(key, title, 13.0, on, hint, palette, action);
-                    if let Some(help) = help {
-                        control = control.help(help);
-                    }
-                    if let Some(keys) = keys {
-                        control
-                            .help(title)
-                            .help_keys(help_keys(keys.trim_start_matches('⌘')))
-                            .shortcut_hint(keys)
-                    } else {
-                        control
-                    }
-                }),
-        )
+        .child(setting((
+            "automatic",
+            "Auto-switch by priority",
+            picker.priorities.automatic,
+            Some("⌘T"),
+            None,
+            Setting::Automatic,
+        )))
+        .child(setting((
+            "skip-closed-lid-mic",
+            "Skip built-in mic when lid is closed",
+            picker.priorities.skip_closed_lid_mic,
+            None,
+            None,
+            Setting::SkipClosedLidMic,
+        )))
+        .child(setting((
+            "bluetooth-disconnection",
+            "Bluetooth disconnection",
+            picker.priorities.bluetooth_disconnection,
+            None,
+            None,
+            Setting::BluetoothDisconnection,
+        )))
+        .child(setting((
+            "hardware-keys",
+            "Hardware keys control the display",
+            picker.priorities.hardware_keys,
+            None,
+            Some(
+                "Volume, mute and brightness keys adjust a DDC monitor that macOS can't control. Requires Accessibility access.",
+            ),
+            Setting::HardwareKeys,
+        )))
         .children(hardware_keys_permission(picker, palette));
+    let alerts = col()
+        .key("settings-alerts")
+        .w_full()
+        .child(heading("Activity alerts", palette))
+        .child(setting((
+            "mic-popups",
+            "Microphone activity",
+            picker.priorities.notify_input,
+            Some("⌘I"),
+            None,
+            Setting::InputAlert,
+        )))
+        .child(setting((
+            "speaker-popups",
+            "Audio output activity",
+            picker.priorities.notify_output,
+            Some("⌘O"),
+            None,
+            Setting::OutputAlert,
+        )));
+    let mut body = col()
+        .key("settings-options")
+        .w_full()
+        .child(appearance)
+        .child(divider())
+        .child(behaviour)
+        .child(divider())
+        .child(alerts)
+        .child(divider());
     if !picker.devices().is_empty() {
         body = body.child(visibility_settings(picker, palette));
     }
@@ -797,7 +816,6 @@ fn shortcuts_reference(picker: &Root, palette: &Palette) -> El {
             ("Audio output activity", "⌘O"),
             ("Settings", "⌘,"),
             ("Close", "esc"),
-            ("Quit", "⌘Q"),
         ]
         .map(|(action, keys)| {
             row()
@@ -1219,6 +1237,8 @@ fn stereo_hfp_row(picker: &Root, device: &Device, palette: &Palette) -> El {
 
 fn heading(title: &str, palette: &Palette) -> El {
     row()
+        .role("heading")
+        .label(title)
         .h(HEADING_HEIGHT)
         .px(8.0)
         .center_y()

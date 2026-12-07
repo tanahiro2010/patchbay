@@ -12,7 +12,6 @@ pub enum UiEffect {
     Focus(String, bool),
     ScrollIntoView(String),
     WakeAt(f64),
-    Quit,
 }
 
 #[derive(Default)]

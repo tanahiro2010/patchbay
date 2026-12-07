@@ -1536,7 +1536,6 @@ impl Model {
             Key::Escape => self.dismiss(platform),
             Key::Command(',') if !tx.frame.repeat => self.toggle_settings(tx),
             Key::Command('t') if !tx.frame.repeat => self.toggle_automatic(platform),
-            Key::Command('q') => tx.ui.push(UiEffect::Quit),
             _ => return false,
         }
         true
