@@ -8,7 +8,7 @@ def main [channel: string, ref: string, repo: string] {
             let release = release-state $repo $ref
             if $release == null {
                 ^nix run .#changelogithub -- --to $ref --github $repo --output dist/release-notes.md
-                ^gh release create $ref --verify-tag --repo $repo --draft --notes-file dist/release-notes.md
+                ^gh release create $ref --verify-tag --repo $repo --draft --title $ref --notes-file dist/release-notes.md
             }
             ^gh release upload $ref ...$assets --clobber --repo $repo
             if $release == null or $release.isDraft {
