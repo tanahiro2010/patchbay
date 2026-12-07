@@ -8,8 +8,8 @@
         <a href="./docs/development.md">Development</a>
     </p>
     <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="./docs/images/picker-dark.png">
-        <img src="./docs/images/picker-light.png" alt="Patchbay with input gain under the input list and output volume under the output list" width="360">
+        <source media="(prefers-color-scheme: dark)" srcset="./docs/images/overview-dark.png">
+        <img src="./docs/images/overview-light.png" alt="Patchbay with the Audio and Displays sections open, showing device lists, volume sliders, display brightness and resolution" width="360">
     </picture>
 </div>
 

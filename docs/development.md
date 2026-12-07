@@ -91,6 +91,8 @@ Run these checks with the owner present and restore their starting resolution af
 - Change the menu-bar display’s scale and check whether the panel dismisses or remains anchored to the menu bar item. Check that the new mode is reported immediately and survives a logout.
 - Check the list with a BetterDisplay virtual display present.
 
+Run `just social-preview` to render `packaging/social-preview.svg` with the dark overview screenshot to `packaging/social-preview.png`, then upload it under the repository’s **Settings → General → Social preview**.
+
 ## Packaging and licences
 
 `just bundle-archive` copies the Nix app into a portable tarball. `just package-release nightly` produces a local ZIP and DMG. See [Releasing](releasing.md) for the signed nightly and stable workflows.

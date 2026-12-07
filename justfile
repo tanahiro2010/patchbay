@@ -52,5 +52,9 @@ hawk:
 docs-images *args:
     def --wrapped main [...args: string] { ^nu --no-config-file scripts/docs-images.nu ...$args }
 
+[script("nu", "--no-config-file")]
+social-preview *args:
+    def --wrapped main [...args: string] { ^./scripts/social-preview.nu ...$args }
+
 fmt:
     nix fmt

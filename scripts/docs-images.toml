@@ -3,6 +3,12 @@ name = "picker"
 crop = "audio-panel"
 
 [[image]]
+name = "overview"
+scene = "overview"
+size = "360x1100"
+crop = "audio-panel"
+
+[[image]]
 name = "picker-graphite"
 scene = "graphite"
 accent = "graphite"

@@ -66,6 +66,7 @@ fn main() {
         scenes: &[
             ("settings", Root::preview_settings),
             ("displays", Root::preview_displays),
+            ("overview", Root::preview_overview),
             ("bluetooth", Root::preview_bluetooth),
             ("graphite", Root::preview_graphite),
             ("states", Root::preview_states),

@@ -316,6 +316,11 @@ impl Root {
         self.model.priorities.displays_open = true;
     }
 
+    pub fn preview_overview(&mut self) {
+        self.model.priorities.audio_open = true;
+        self.model.priorities.displays_open = true;
+    }
+
     pub fn preview_shortcuts(&mut self) {
         self.preview_graphite();
         self.model.show_shortcuts = true;
