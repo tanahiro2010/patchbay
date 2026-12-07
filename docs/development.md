@@ -44,7 +44,7 @@ Crane builds external dependencies, then hardware (types, callback, audio and di
 
 A normal launch from Finder, a nightly or stable bundle, or `cargo run` shares one menu bar item per user. A second process sends an open-picker request to the first and exits. The socket lives under the bundle ID in macOS’s per-user runtime directory, so the executable path, home directory length and shell’s temporary directory do not affect handover.
 
-A directory lock lets one process at a time create or recover the socket. macOS releases the lock when setup finishes and closes the socket when the owner exits, even after a crash. The next launch can then replace the stale socket. Builds with another bundle ID, such as Device Switcher, never hand over, so quit them. When upgrading from a build that predates this protocol, quit the old copy once.
+A directory lock lets one process at a time create or recover the socket. macOS releases the lock when setup finishes and closes the socket when the owner exits, even after a crash. The next launch can then replace the stale socket. Builds with another bundle ID never hand over.
 
 ## Menu bar icon
 
