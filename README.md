@@ -33,4 +33,4 @@ Upgrading from Device Switcher? See [Upgrading from Device Switcher](./docs/guid
 
 Everything else is in the [user guide](./docs/guide.md). The [responsiveness design](./docs/performance.md) and [release process](./docs/releasing.md) are documented alongside it.
 
-Built in Rust with [Rune](https://github.com/anomalyco/rune). [MIT licence](./LICENSE).
+[MIT licence](./LICENSE).

@@ -112,6 +112,7 @@ Patchbay was previously called Device Switcher. It is a separate app to macOS, s
 
 ## Credits
 
+- [Rune](https://github.com/anomalyco/rune) draws the picker and menu bar icon.
 - [AudioPriorityBar](https://github.com/tobi/AudioPriorityBar) inspired device priorities and automatic switching.
 - [Airband](https://tangled.org/kaeden.codes/airband) inspired the AirPods Stereo HFP feature.
 - [m1ddc](https://github.com/waydabber/m1ddc) provides direct DDC/CI control for external displays.
