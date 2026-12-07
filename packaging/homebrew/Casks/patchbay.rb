@@ -15,7 +15,7 @@ cask "patchbay" do
   auto_updates true
   conflicts_with cask: "patchbay@nightly"
   depends_on arch: :arm64
-  depends_on macos: ">= :tahoe"
+  depends_on macos: :tahoe
 
   app "Patchbay.app"
 
