@@ -312,7 +312,11 @@ impl Platform for FakePlatform {
                     VolumeGesture::Set => {}
                 }
                 if v.is_finite() && self.controls[i].volume.is_available() {
-                    self.controls[i].volume = Control::Known(v.clamp(0.0, 1.0));
+                    let level = v.clamp(0.0, 1.0);
+                    self.controls[i].volume = Control::Known(level);
+                    if d == Direction::Output && self.controls[i].muted.is_available() {
+                        self.controls[i].muted = Control::Known(level == 0.0);
+                    }
                 }
             }
             AudioEffect::ToggleMute(d) => {
