@@ -25,6 +25,7 @@ pub enum Msg {
     TrayReady,
     MediaKeysReady,
     Open(Option<patchbay_types::ClickPoint>),
+    TrayClick(Option<patchbay_types::ClickPoint>),
     Key(crate::frame::KeyInput),
     ListKey(crate::frame::KeyInput),
     KeyUp(crate::frame::KeyInput),

@@ -50,6 +50,7 @@ pub struct Model {
     pub airpods_status: Option<(u32, String)>,
     controls: [types::Controls; 2],
     shown: bool,
+    focus_lost_at: Option<f64>,
     pub max_height: Option<f32>,
     lid_closed: bool,
     pub displays: DisplayPanel,
@@ -64,6 +65,8 @@ pub struct Model {
     pub preview_accent: Option<usize>,
     restart_pending: bool,
 }
+
+const TRAY_CLICK_AFTER_FOCUS_LOSS: f64 = 0.3;
 
 impl Model {
     fn empty() -> Self {
@@ -81,6 +84,7 @@ impl Model {
             airpods_status: None,
             controls: [types::Controls::default(); 2],
             shown: false,
+            focus_lost_at: None,
             max_height: None,
             lid_closed: false,
             displays: DisplayPanel::default(),
@@ -539,7 +543,10 @@ impl Model {
 
     fn handle(&mut self, platform: &mut dyn Platform, msg: Msg, tx: &mut Step<'_>) -> bool {
         match msg {
-            Msg::Dismiss => self.dismiss(platform),
+            Msg::Dismiss => {
+                self.focus_lost_at = Some(tx.frame.now);
+                self.dismiss(platform);
+            }
             Msg::PreviewPanelOpacity(opacity) => self.preview_opacity = opacity,
             Msg::Setting(setting) => match setting {
                 Setting::OpenAtLogin(on) => self.set_open_at_login(platform, on),
@@ -593,6 +600,7 @@ impl Model {
             Msg::MediaKeysReady => self.media_keys_ready(platform),
             Msg::Report(report) => return self.report(platform, report, tx),
             Msg::Open(click) => self.open_at(platform, tx, click),
+            Msg::TrayClick(click) => self.tray_click(platform, tx, click),
             Msg::Key(event) => return self.key(platform, &event, tx),
             Msg::ListKey(event) => return self.device_list_key(platform, &event, tx),
             Msg::KeyUp(event) => return self.fixture_key_up(platform, &event, tx),
@@ -699,6 +707,22 @@ impl Model {
     #[cfg(test)]
     fn open(&mut self, platform: &mut dyn Platform, tx: &mut Step<'_>) {
         self.open_at(platform, tx, None);
+    }
+
+    fn tray_click(
+        &mut self,
+        platform: &mut dyn Platform,
+        tx: &mut Step<'_>,
+        click: Option<patchbay_types::ClickPoint>,
+    ) {
+        let just_dismissed = self
+            .focus_lost_at
+            .is_some_and(|at| tx.frame.now - at < TRAY_CLICK_AFTER_FOCUS_LOSS);
+        if self.shown {
+            self.dismiss(platform);
+        } else if !just_dismissed {
+            self.open_at(platform, tx, click);
+        }
     }
 
     fn open_at(
@@ -1681,6 +1705,30 @@ mod tests {
         calls.borrow_mut().clear();
         picker.dispatch(Msg::Report(Report::Update(UpdateNotice::Ready)), Frame::default());
         assert_eq!(*calls.borrow(), ["install update"]);
+    }
+
+    #[test]
+    fn clicking_the_tray_icon_toggles_the_panel() {
+        let (mut picker, _) = recording_picker();
+        assert!(picker.shown);
+        picker.dispatch(Msg::TrayClick(None), Frame::default());
+        assert!(!picker.shown);
+        picker.dispatch(Msg::TrayClick(None), Frame::default());
+        assert!(picker.shown);
+    }
+
+    #[test]
+    fn the_tray_click_that_took_focus_does_not_reopen_the_panel() {
+        let (mut picker, _) = recording_picker();
+        let at = |now| Frame {
+            now,
+            ..Frame::default()
+        };
+        picker.dispatch(Msg::Dismiss, at(5.0));
+        picker.dispatch(Msg::TrayClick(None), at(5.05));
+        assert!(!picker.shown);
+        picker.dispatch(Msg::TrayClick(None), at(6.0));
+        assert!(picker.shown);
     }
 
     #[test]

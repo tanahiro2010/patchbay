@@ -293,7 +293,7 @@ fn install_tray(
         TrayEvent::Activate { .. } => {
             let click = tray_anchor::click_point();
             handle.update(move |picker, tx| {
-                send(picker, tx, Msg::Open(click));
+                send(picker, tx, Msg::TrayClick(click));
             });
         }
         TrayEvent::Menu(id) if id == "open" => handle.update(ui::open),
