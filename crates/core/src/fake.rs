@@ -224,6 +224,7 @@ impl Platform for FakePlatform {
                 Self::external_default(model.devices())
                     .map_or(ScriptAction::Handled(true), ScriptAction::Devices),
             ),
+            Key::Function(1) => Some(ScriptAction::TrayClick),
             Key::Function(9) => Some(ScriptAction::ToggleLid),
             Key::Function(10) => Some(ScriptAction::ToggleCommand),
             _ => None,

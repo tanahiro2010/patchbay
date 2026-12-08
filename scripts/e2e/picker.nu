@@ -92,6 +92,14 @@ export def shortcuts [context: record] {
     absent $context hints-hidden-after-release '⌘− ⌘='
 }
 
+export def tray [context: record] {
+    present $context tray-initially-open 'Patchbay'
+    press $context tray-click-closes f1
+    absent $context tray-panel-closed 'Patchbay'
+    press $context tray-click-reopens f1
+    present $context tray-panel-reopened 'Patchbay'
+}
+
 export def displays [context: record] {
     click $context open-displays button Displays
     let name = 'Editing Monitor resolution'

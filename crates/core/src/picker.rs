@@ -1553,6 +1553,7 @@ impl Model {
                 self.update_devices(platform, devices);
             }
             ScriptAction::ToggleLid => self.update_lid(platform, !self.lid_closed),
+            ScriptAction::TrayClick => self.tray_click(platform, tx, None),
             ScriptAction::ToggleCommand => {
                 let held = self.show_shortcuts || self.shortcut_deadline.is_some();
                 self.modifiers(
@@ -1714,6 +1715,22 @@ mod tests {
         picker.dispatch(Msg::TrayClick(None), Frame::default());
         assert!(!picker.shown);
         picker.dispatch(Msg::TrayClick(None), Frame::default());
+        assert!(picker.shown);
+    }
+
+    #[test]
+    fn the_fixture_tray_key_toggles_the_panel() {
+        let (mut picker, _) = recording_picker();
+        let tray_key = || {
+            Msg::Key(KeyInput {
+                key: Key::Function(1),
+                mods: Mods::default(),
+            })
+        };
+        assert!(picker.shown);
+        picker.dispatch(tray_key(), Frame::default());
+        assert!(!picker.shown);
+        picker.dispatch(tray_key(), Frame::default());
         assert!(picker.shown);
     }
 

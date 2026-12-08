@@ -159,4 +159,5 @@ pub enum ScriptAction {
     Devices(Vec<Device>),
     ToggleLid,
     ToggleCommand,
+    TrayClick,
 }
