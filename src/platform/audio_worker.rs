@@ -288,7 +288,7 @@ impl MacPlatform {
     }
 
     fn set_volume(&mut self, direction: Direction, value: f32) {
-        let value = value.clamp(0.0, 1.0);
+        let value = normalize_volume(direction, value);
         let controls = self.audio.slots[control_index(direction)].controls;
         if !needs_volume_write(direction, controls, value) {
             return;
@@ -511,6 +511,20 @@ impl ControlSlot {
     }
 }
 
+const ZERO_VOLUME_THRESHOLD: f32 = 0.005;
+
+fn normalize_volume(direction: Direction, value: f32) -> f32 {
+    if !value.is_finite() {
+        return value;
+    }
+    let clamped = value.clamp(0.0, 1.0);
+    if direction == Direction::Output && clamped < ZERO_VOLUME_THRESHOLD {
+        0.0
+    } else {
+        clamped
+    }
+}
+
 fn needs_volume_write(direction: Direction, controls: Controls, value: f32) -> bool {
     if !controls.volume.is_available() || !value.is_finite() {
         return false;
@@ -585,6 +599,9 @@ mod tests {
             muted: Control::Known(false),
         };
 
+        assert_eq!(normalize_volume(Direction::Output, 0.004), 0.0);
+        assert_eq!(normalize_volume(Direction::Output, 0.005), 0.005);
+        assert_eq!(normalize_volume(Direction::Input, 0.004), 0.004);
         assert!(needs_volume_write(Direction::Output, zero_unmuted, 0.0));
         assert!(!needs_volume_write(Direction::Output, zero_muted, 0.0));
         assert!(needs_volume_write(Direction::Output, half_muted, 0.5));
