@@ -464,7 +464,7 @@ pub fn set_volume(
     if !value.is_finite() || !(0.0..=1.0).contains(&value) {
         return Err("Volume must be between 0 and 1".to_owned());
     }
-    let value = normalize_output_volume(device.direction, value);
+    let value = normalize_volume(device.direction, value);
     ensure_current_device(device)?;
 
     let scope = device.direction.scope();
@@ -492,11 +492,15 @@ pub fn set_volume(
     }
 }
 
-fn normalize_output_volume(direction: Direction, value: f32) -> f32 {
-    if direction == Direction::Output && value < ZERO_VOLUME_THRESHOLD {
+pub fn normalize_volume(direction: Direction, value: f32) -> f32 {
+    if !value.is_finite() {
+        return value;
+    }
+    let clamped = value.clamp(0.0, 1.0);
+    if direction == Direction::Output && clamped < ZERO_VOLUME_THRESHOLD {
         0.0
     } else {
-        value
+        clamped
     }
 }
 
@@ -910,9 +914,9 @@ fn audio_names_are_decoded_as_unicode() {
 #[cfg(test)]
 #[test]
 fn output_volume_syncs_mute_at_zero_and_unmutes_above_zero() {
-    assert_eq!(normalize_output_volume(Direction::Output, 0.004), 0.0);
-    assert_eq!(normalize_output_volume(Direction::Output, 0.01), 0.01);
-    assert_eq!(normalize_output_volume(Direction::Input, 0.004), 0.004);
+    assert_eq!(normalize_volume(Direction::Output, 0.004), 0.0);
+    assert_eq!(normalize_volume(Direction::Output, 0.01), 0.01);
+    assert_eq!(normalize_volume(Direction::Input, 0.004), 0.004);
     assert_eq!(target_output_mute(Direction::Output, 0.0), Some(true));
     assert_eq!(target_output_mute(Direction::Output, 0.004), Some(true));
     assert_eq!(target_output_mute(Direction::Output, 0.01), Some(false));
