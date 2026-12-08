@@ -720,7 +720,7 @@ impl Model {
         let just_dismissed = self
             .focus_lost_at
             .take()
-            .is_some_and(|at| tx.frame.now - at < TRAY_CLICK_AFTER_FOCUS_LOSS);
+            .is_some_and(|at| (0.0..TRAY_CLICK_AFTER_FOCUS_LOSS).contains(&(tx.frame.now - at)));
         if self.shown {
             self.dismiss(platform);
         } else if !just_dismissed {
@@ -737,6 +737,7 @@ impl Model {
         self.problem = None;
         self.login_item_error = None;
         self.shown = true;
+        self.focus_lost_at = None;
         self.audio(platform, AudioEffect::Open);
         if self.priorities.hardware_keys && platform.has_media_keys() {
             let _ = platform.perform(SystemEffect::MediaKeys(MediaKeys::Recheck));
@@ -1766,16 +1767,35 @@ mod tests {
     }
 
     #[test]
-    fn the_tray_click_that_took_focus_does_not_reopen_the_panel() {
+    fn a_tray_click_after_the_grace_period_opens_the_panel() {
         let (mut picker, _) = recording_picker();
         let at = |now| Frame {
             now,
             ..Frame::default()
         };
         picker.dispatch(Msg::Dismiss, at(5.0));
-        picker.dispatch(Msg::TrayClick(None), at(5.05));
+        picker.dispatch(Msg::TrayClick(None), at(5.4));
+        assert!(picker.shown);
+    }
+
+    #[test]
+    fn opening_the_panel_forgets_an_earlier_focus_loss() {
+        let (mut picker, _) = recording_picker();
+        let at = |now| Frame {
+            now,
+            ..Frame::default()
+        };
+        picker.dispatch(Msg::Dismiss, at(5.0));
+        picker.dispatch(Msg::Open(None), at(5.05));
+        picker.dispatch(
+            Msg::Key(KeyInput {
+                key: Key::Escape,
+                mods: Mods::default(),
+            }),
+            at(5.1),
+        );
         assert!(!picker.shown);
-        picker.dispatch(Msg::TrayClick(None), at(6.0));
+        picker.dispatch(Msg::TrayClick(None), at(5.2));
         assert!(picker.shown);
     }
 

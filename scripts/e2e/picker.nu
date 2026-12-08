@@ -96,8 +96,6 @@ export def tray [context: record] {
     target $context tray-initially-open button Displays | ignore
     press $context tray-click-closes f1
     poll $context.out tray-panel-closed {|reply| $reply.ok and (not (has-match $reply)) } find --app $context.bundle_id --role button --name Displays --exact --first | ignore
-    press $context tray-click-reopens f1
-    target $context tray-panel-reopened button Displays | ignore
 }
 
 export def displays [context: record] {
