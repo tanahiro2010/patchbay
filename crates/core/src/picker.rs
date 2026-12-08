@@ -50,7 +50,6 @@ pub struct Model {
     pub airpods_status: Option<(u32, String)>,
     controls: [types::Controls; 2],
     shown: bool,
-    focus_lost_at: Option<f64>,
     pub max_height: Option<f32>,
     lid_closed: bool,
     pub displays: DisplayPanel,
@@ -65,8 +64,6 @@ pub struct Model {
     pub preview_accent: Option<usize>,
     restart_pending: bool,
 }
-
-const TRAY_CLICK_AFTER_FOCUS_LOSS: f64 = 0.3;
 
 impl Model {
     fn empty() -> Self {
@@ -84,7 +81,6 @@ impl Model {
             airpods_status: None,
             controls: [types::Controls::default(); 2],
             shown: false,
-            focus_lost_at: None,
             max_height: None,
             lid_closed: false,
             displays: DisplayPanel::default(),
@@ -543,12 +539,7 @@ impl Model {
 
     fn handle(&mut self, platform: &mut dyn Platform, msg: Msg, tx: &mut Step<'_>) -> bool {
         match msg {
-            Msg::Dismiss => {
-                if self.shown {
-                    self.focus_lost_at = Some(tx.frame.now);
-                }
-                self.dismiss(platform);
-            }
+            Msg::Dismiss => self.dismiss(platform),
             Msg::PreviewPanelOpacity(opacity) => self.preview_opacity = opacity,
             Msg::Setting(setting) => match setting {
                 Setting::OpenAtLogin(on) => self.set_open_at_login(platform, on),
@@ -717,13 +708,9 @@ impl Model {
         tx: &mut Step<'_>,
         click: Option<patchbay_types::ClickPoint>,
     ) {
-        let just_dismissed = self
-            .focus_lost_at
-            .take()
-            .is_some_and(|at| (0.0..TRAY_CLICK_AFTER_FOCUS_LOSS).contains(&(tx.frame.now - at)));
         if self.shown {
             self.dismiss(platform);
-        } else if !just_dismissed {
+        } else {
             self.open_at(platform, tx, click);
         }
     }
@@ -737,7 +724,6 @@ impl Model {
         self.problem = None;
         self.login_item_error = None;
         self.shown = true;
-        self.focus_lost_at = None;
         self.audio(platform, AudioEffect::Open);
         if self.priorities.hardware_keys && platform.has_media_keys() {
             let _ = platform.perform(SystemEffect::MediaKeys(MediaKeys::Recheck));
@@ -1723,30 +1709,11 @@ mod tests {
     }
 
     #[test]
-    fn only_the_first_tray_click_after_losing_focus_is_swallowed() {
+    fn a_tray_click_right_after_losing_focus_opens_the_panel() {
         let (mut picker, _) = recording_picker();
-        let at = |now| Frame {
-            now,
-            ..Frame::default()
-        };
-        picker.dispatch(Msg::Dismiss, at(5.0));
-        picker.dispatch(Msg::TrayClick(None), at(5.05));
+        picker.dispatch(Msg::Dismiss, Frame::default());
         assert!(!picker.shown);
-        picker.dispatch(Msg::TrayClick(None), at(5.1));
-        assert!(picker.shown);
-    }
-
-    #[test]
-    fn hiding_the_panel_from_the_tray_does_not_swallow_the_next_click() {
-        let (mut picker, _) = recording_picker();
-        let at = |now| Frame {
-            now,
-            ..Frame::default()
-        };
-        picker.dispatch(Msg::TrayClick(None), at(5.0));
-        assert!(!picker.shown);
-        picker.dispatch(Msg::Dismiss, at(5.01));
-        picker.dispatch(Msg::TrayClick(None), at(5.1));
+        picker.dispatch(Msg::TrayClick(None), Frame::default());
         assert!(picker.shown);
     }
 
@@ -1763,39 +1730,6 @@ mod tests {
         picker.dispatch(tray_key(), Frame::default());
         assert!(!picker.shown);
         picker.dispatch(tray_key(), Frame::default());
-        assert!(picker.shown);
-    }
-
-    #[test]
-    fn a_tray_click_after_the_grace_period_opens_the_panel() {
-        let (mut picker, _) = recording_picker();
-        let at = |now| Frame {
-            now,
-            ..Frame::default()
-        };
-        picker.dispatch(Msg::Dismiss, at(5.0));
-        picker.dispatch(Msg::TrayClick(None), at(5.4));
-        assert!(picker.shown);
-    }
-
-    #[test]
-    fn opening_the_panel_forgets_an_earlier_focus_loss() {
-        let (mut picker, _) = recording_picker();
-        let at = |now| Frame {
-            now,
-            ..Frame::default()
-        };
-        picker.dispatch(Msg::Dismiss, at(5.0));
-        picker.dispatch(Msg::Open(None), at(5.05));
-        picker.dispatch(
-            Msg::Key(KeyInput {
-                key: Key::Escape,
-                mods: Mods::default(),
-            }),
-            at(5.1),
-        );
-        assert!(!picker.shown);
-        picker.dispatch(Msg::TrayClick(None), at(5.2));
         assert!(picker.shown);
     }
 
