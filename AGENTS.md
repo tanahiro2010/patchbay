@@ -1,6 +1,6 @@
 # Patchbay
 
-- Build and test with Nix or the pinned Rust toolchain. Use `just ci-check` and `just ci-build` for the CI checks.
+- Build and run targeted tests locally with Nix or the pinned Rust toolchain while iterating. Let PR CI run the full `just ci-check` and `just ci-build` suite instead of running them locally before opening a PR.
 - Write shell logic in Nushell. Keep the app's bundle ID `com.ryoppippi.patchbay`.
 - Use fixture data for picker tests. Never stop or replace a user's running app to run native E2E.
 - Attach screenshots to pull requests that change what the app shows. To see a change running on a real Mac, use the [verify-on-testbox skill](./.agents/skills/verify-on-testbox/SKILL.md).
