@@ -93,11 +93,11 @@ export def shortcuts [context: record] {
 }
 
 export def tray [context: record] {
-    present $context tray-initially-open 'Patchbay'
+    target $context tray-initially-open button Displays | ignore
     press $context tray-click-closes f1
-    absent $context tray-panel-closed 'Patchbay'
+    poll $context.out tray-panel-closed {|reply| $reply.ok and (not (has-match $reply)) } find --app $context.bundle_id --role button --name Displays --exact --first | ignore
     press $context tray-click-reopens f1
-    present $context tray-panel-reopened 'Patchbay'
+    target $context tray-panel-reopened button Displays | ignore
 }
 
 export def displays [context: record] {
