@@ -36,6 +36,11 @@ fn control_index(direction: Direction) -> usize {
     usize::from(direction == Direction::Output)
 }
 
+struct Hold {
+    device: String,
+    available: Vec<String>,
+}
+
 pub struct Model {
     pub version: String,
     devices: Vec<Device>,
@@ -50,7 +55,7 @@ pub struct Model {
     pub airpods_status: Option<(u32, String)>,
     controls: [types::Controls; 2],
     shown: bool,
-    held: [Option<Vec<String>>; 2],
+    held: [Option<Hold>; 2],
     pub max_height: Option<f32>,
     lid_closed: bool,
     pub displays: DisplayPanel,
@@ -932,7 +937,7 @@ impl Model {
         for direction in [Direction::Output, Direction::Input] {
             if self.held[hold_index(direction)]
                 .as_ref()
-                .is_some_and(|keys| *keys != self.available_keys(direction))
+                .is_some_and(|hold| hold.available != self.available_keys(direction))
             {
                 self.held[hold_index(direction)] = None;
             }
@@ -948,12 +953,19 @@ impl Model {
         let lid_blocked = self
             .controlled_device(direction)
             .is_some_and(|device| self.lid_blocks(device));
-        if !lid_blocked && (!self.priorities.automatic || self.held[hold_index(direction)].is_some()) {
+        if !lid_blocked && !self.priorities.automatic {
             return None;
         }
-        let device = self.devices.iter().find(|device| {
-            device.direction == direction && self.can_select(device) && !self.priorities.is_hidden(device)
-        })?;
+        let hold = self.held[hold_index(direction)].as_ref().filter(|_| !lid_blocked);
+        let device = match hold {
+            Some(hold) => self
+                .devices
+                .iter()
+                .find(|device| device_key(device) == hold.device && self.can_select(device)),
+            None => self.devices.iter().find(|device| {
+                device.direction == direction && self.can_select(device) && !self.priorities.is_hidden(device)
+            }),
+        }?;
         (!device.active).then_some(SystemEffect::SelectDefault(device))
     }
 
@@ -1248,6 +1260,7 @@ impl Model {
             self.select_device(key);
             tx.ui.push(UiEffect::Focus(key.into(), tx.frame.by_keys));
         } else if self.switchable(key) {
+            tx.ui.push(UiEffect::Focus(DEVICE_LIST.into(), false));
             self.select_device(key);
             self.switch_default(platform, tx, key, false);
         } else {
@@ -1367,7 +1380,10 @@ impl Model {
             Err(error) => self.problem = Some(error),
             Ok(receipt) => {
                 if self.priorities.automatic {
-                    self.held[hold_index(direction)] = Some(self.available_keys(direction));
+                    self.held[hold_index(direction)] = Some(Hold {
+                        device: key.to_owned(),
+                        available: self.available_keys(direction),
+                    });
                 }
                 if may_close && receipt.close_after_selection {
                     self.dismiss(platform);
@@ -2006,7 +2022,10 @@ mod tests {
         let mut picker = Root::with_priorities(Ok(path.clone()));
         std::fs::create_dir(path).unwrap();
         let output = hold_index(Direction::Output);
-        picker.model.held[output] = Some(Vec::new());
+        picker.model.held[output] = Some(Hold {
+            device: String::new(),
+            available: Vec::new(),
+        });
         picker.model.toggle_automatic(picker.platform.as_mut());
         assert!(picker.model.problem.is_some());
         assert!(picker.model.held[output].is_some());
@@ -2372,6 +2391,38 @@ mod tests {
             device_key(picker.controlled_device(Direction::Output).unwrap()),
             first
         );
+    }
+
+    #[test]
+    fn a_held_default_is_restored_when_the_system_changes_it() {
+        let mut picker = Root::preview();
+        picker.model.priorities.automatic = true;
+        let (first, second) = output_keys(&picker);
+        picker.dispatch(Msg::SelectAfterClick(second.clone()), click_frame());
+        let first_id = picker
+            .model
+            .devices
+            .iter()
+            .find(|device| device_key(device) == first)
+            .unwrap()
+            .id;
+        picker
+            .model
+            .mark_active(picker.platform.as_mut(), first_id, Direction::Output);
+        let snapshot = picker.model.devices.clone();
+        picker.model.update_devices(picker.platform.as_mut(), snapshot);
+        assert_eq!(
+            device_key(picker.controlled_device(Direction::Output).unwrap()),
+            second
+        );
+    }
+
+    #[test]
+    fn clicking_an_inactive_row_focuses_the_device_list() {
+        let mut picker = Root::preview();
+        let (_, second) = output_keys(&picker);
+        let (_, effects) = picker.dispatch(Msg::SelectAfterClick(second), click_frame());
+        assert!(effects.contains(&UiEffect::Focus(DEVICE_LIST.into(), false)));
     }
 
     #[test]
