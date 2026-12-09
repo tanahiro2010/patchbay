@@ -1247,7 +1247,7 @@ impl Model {
             tx.ui.push(UiEffect::Focus(key.into(), tx.frame.by_keys));
         } else if self.switchable(key) {
             self.select_device(key);
-            self.switch_default(platform, tx, key);
+            self.switch_default(platform, tx, key, false);
         } else {
             tx.ui.push(UiEffect::Focus(DEVICE_LIST.into(), false));
             let deadline = tx.frame.now + tx.frame.double_click_interval;
@@ -1344,10 +1344,10 @@ impl Model {
         else {
             return;
         };
-        self.switch_default(platform, tx, &key);
+        self.switch_default(platform, tx, &key, true);
     }
 
-    fn switch_default(&mut self, platform: &mut dyn Platform, tx: &mut Step<'_>, key: &str) {
+    fn switch_default(&mut self, platform: &mut dyn Platform, tx: &mut Step<'_>, key: &str, may_close: bool) {
         let devices = self.visible_devices();
         let Some(device) = devices.iter().find(|device| device_key(device) == key) else {
             return;
@@ -1367,7 +1367,7 @@ impl Model {
                 if self.priorities.automatic {
                     self.held[hold_index(direction)] = Some(self.available_keys(direction));
                 }
-                if receipt.close_after_selection {
+                if may_close && receipt.close_after_selection {
                     self.dismiss(platform);
                     self.refresh(platform);
                 } else {
@@ -1696,7 +1696,10 @@ mod tests {
             {
                 return Err(error.into());
             }
-            self.inner.perform(effect)
+            let selects = matches!(effect, SystemEffect::SelectDefault(_));
+            let mut receipt = self.inner.perform(effect)?;
+            receipt.close_after_selection |= selects;
+            Ok(receipt)
         }
         fn preferences(&self) -> &PriorityFile {
             self.inner.preferences()
@@ -2308,6 +2311,24 @@ mod tests {
             assert_ne!(device_key(current), first);
             assert!(picker.model.devices.iter().map(device_key).eq(order));
         }
+    }
+
+    #[test]
+    fn clicking_a_row_keeps_the_panel_open_but_return_closes_it() {
+        let (mut picker, calls) = recording_picker();
+        let (_, second) = output_keys(&picker);
+        picker.dispatch(Msg::SelectAfterClick(second.clone()), click_frame());
+        assert!(calls.borrow().contains(&"select"));
+        assert!(picker.shown);
+        assert!(!calls.borrow().contains(&"hide"));
+
+        let (first, _) = output_keys(&picker);
+        picker.model.select_device(&first);
+        picker
+            .model
+            .choose(picker.platform.as_mut(), &mut Step::default());
+        assert!(!picker.shown);
+        assert!(calls.borrow().contains(&"hide"));
     }
 
     #[test]
