@@ -50,6 +50,7 @@ pub struct Model {
     pub airpods_status: Option<(u32, String)>,
     controls: [types::Controls; 2],
     shown: bool,
+    held: [Option<Vec<String>>; 2],
     pub max_height: Option<f32>,
     lid_closed: bool,
     pub displays: DisplayPanel,
@@ -81,6 +82,7 @@ impl Model {
             airpods_status: None,
             controls: [types::Controls::default(); 2],
             shown: false,
+            held: [None, None],
             max_height: None,
             lid_closed: false,
             displays: DisplayPanel::default(),
@@ -114,6 +116,7 @@ impl Model {
     fn preview() -> Self {
         Self {
             shown: true,
+            held: [None, None],
             displays: DisplayPanel::fixture(),
             devices: [
                 ("AirPods Pro", Direction::Output, true),
@@ -508,6 +511,7 @@ impl Model {
         self.priorities.sort(&mut devices);
 
         let previous = std::mem::replace(&mut self.devices, devices);
+        self.release_stale_holds();
         self.apply_priorities(platform);
         self.reselect(platform, selected.as_deref());
         self.sync_tray(platform);
@@ -608,7 +612,7 @@ impl Model {
             }
             Msg::Update(effect) => tx.effects.push(Effect::System(SystemEffect::Update(effect))),
             Msg::AllowHardwareKeys => self.allow_hardware_keys(platform, tx),
-            Msg::SelectAfterClick(key) => self.select_after_click(&key, tx),
+            Msg::SelectAfterClick(key) => self.select_after_click(platform, &key, tx),
             Msg::DoubleClick(key) => self.double_click(platform, &key, tx),
             Msg::Connect(key, connect) => self.set_bluetooth_connection(platform, &key, connect, tx),
             Msg::MovePriority(key, delta) => self.move_device_priority(platform, &key, delta, tx),
@@ -892,6 +896,7 @@ impl Model {
         );
         if self.save(platform, priorities) {
             self.priorities.sort(&mut self.devices);
+            self.held[hold_index(direction)] = None;
             self.apply_priority(platform, direction);
             self.reselect(platform, Some(&key));
             tx.ui.push(UiEffect::Animate(Motion::Priority));
@@ -903,9 +908,32 @@ impl Model {
         let mut priorities = self.priorities.clone();
         priorities.automatic = !priorities.automatic;
         let enabled = priorities.automatic;
+        self.held = [None, None];
         if self.save(platform, priorities) && enabled {
             self.apply_priorities(platform);
             self.reselect(platform, selected.as_deref());
+        }
+    }
+
+    fn available_keys(&self, direction: Direction) -> Vec<String> {
+        let mut keys: Vec<String> = self
+            .devices
+            .iter()
+            .filter(|device| device.direction == direction && device.available)
+            .map(device_key)
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    fn release_stale_holds(&mut self) {
+        for direction in [Direction::Output, Direction::Input] {
+            if self.held[hold_index(direction)]
+                .as_ref()
+                .is_some_and(|keys| *keys != self.available_keys(direction))
+            {
+                self.held[hold_index(direction)] = None;
+            }
         }
     }
 
@@ -915,11 +943,10 @@ impl Model {
     }
 
     fn priority_selection(&self, direction: Direction) -> Option<SystemEffect<'_>> {
-        if !self.priorities.automatic
-            && !self
-                .controlled_device(direction)
-                .is_some_and(|device| self.lid_blocks(device))
-        {
+        let lid_blocked = self
+            .controlled_device(direction)
+            .is_some_and(|device| self.lid_blocks(device));
+        if !lid_blocked && (!self.priorities.automatic || self.held[hold_index(direction)].is_some()) {
             return None;
         }
         let device = self.devices.iter().find(|device| {
@@ -1122,6 +1149,7 @@ impl Model {
         let mut priorities = self.priorities.clone();
         priorities.toggle_hidden(device);
         if self.save(platform, priorities) {
+            self.held[hold_index(direction)] = None;
             self.apply_priority(platform, direction);
             self.reselect(platform, selected.as_deref());
         }
@@ -1146,6 +1174,7 @@ impl Model {
         if self.save(platform, priorities) {
             for direction in [Direction::Input, Direction::Output] {
                 if group.iter().any(|device| device.direction == direction) {
+                    self.held[hold_index(direction)] = None;
                     self.apply_priority(platform, direction);
                 }
             }
@@ -1212,16 +1241,25 @@ impl Model {
         }
     }
 
-    fn select_after_click(&mut self, key: &str, tx: &mut Step<'_>) {
+    fn select_after_click(&mut self, platform: &mut dyn Platform, key: &str, tx: &mut Step<'_>) {
         if !tx.frame.pointer {
             self.select_device(key);
             tx.ui.push(UiEffect::Focus(key.into(), tx.frame.by_keys));
+        } else if self.switchable(key) {
+            self.select_device(key);
+            self.switch_default(platform, tx, key);
         } else {
             tx.ui.push(UiEffect::Focus(DEVICE_LIST.into(), false));
             let deadline = tx.frame.now + tx.frame.double_click_interval;
             self.pending_selection = Some((key.to_owned(), deadline));
             tx.ui.push(UiEffect::WakeAt(deadline));
         }
+    }
+
+    fn switchable(&self, key: &str) -> bool {
+        self.visible_devices()
+            .iter()
+            .any(|device| device_key(device) == key && !device.active && self.can_select(device))
     }
 
     fn cancel_click_selection(&mut self, key: &str) {
@@ -1299,28 +1337,43 @@ impl Model {
     }
 
     fn choose(&mut self, platform: &mut dyn Platform, tx: &mut Step<'_>) {
+        let Some(key) = self
+            .visible_devices()
+            .get(self.selected)
+            .map(|device| device_key(device))
+        else {
+            return;
+        };
+        self.switch_default(platform, tx, &key);
+    }
+
+    fn switch_default(&mut self, platform: &mut dyn Platform, tx: &mut Step<'_>, key: &str) {
         let devices = self.visible_devices();
-        let Some(device) = devices.get(self.selected) else {
+        let Some(device) = devices.iter().find(|device| device_key(device) == key) else {
             return;
         };
         if !device.available {
-            self.set_bluetooth_connection(platform, &device_key(device), true, tx);
+            self.set_bluetooth_connection(platform, key, true, tx);
             return;
         }
-        if !self.can_select(device) || self.priorities.automatic {
+        if !self.can_select(device) {
             return;
         }
-        let (id, direction, key) = (device.id, device.direction, device_key(device));
+        let (id, direction) = (device.id, device.direction);
         let device = (*device).clone();
         match platform.perform(SystemEffect::SelectDefault(&device)) {
             Err(error) => self.problem = Some(error),
-            Ok(receipt) if receipt.close_after_selection => {
-                self.dismiss(platform);
-                self.refresh(platform);
-            }
-            Ok(_) => {
-                self.mark_active(platform, id, direction);
-                self.reselect(platform, Some(&key));
+            Ok(receipt) => {
+                if self.priorities.automatic {
+                    self.held[hold_index(direction)] = Some(self.available_keys(direction));
+                }
+                if receipt.close_after_selection {
+                    self.dismiss(platform);
+                    self.refresh(platform);
+                } else {
+                    self.mark_active(platform, id, direction);
+                    self.reselect(platform, Some(key));
+                }
             }
         }
     }
@@ -1542,6 +1595,10 @@ impl Model {
         }
         Some(true)
     }
+}
+
+fn hold_index(direction: Direction) -> usize {
+    usize::from(direction == Direction::Output)
 }
 
 pub fn device_key(device: &Device) -> String {
@@ -2217,6 +2274,92 @@ mod tests {
             first_output
         );
         assert!(picker.model.devices.iter().map(device_key).eq(order));
+    }
+
+    fn click_frame() -> Frame<'static> {
+        Frame {
+            pointer: true,
+            ..Frame::default()
+        }
+    }
+
+    fn output_keys(picker: &Root) -> (String, String) {
+        let mut outputs = picker
+            .model
+            .devices
+            .iter()
+            .filter(|device| device.direction == Direction::Output);
+        (
+            device_key(outputs.next().unwrap()),
+            device_key(outputs.next().unwrap()),
+        )
+    }
+
+    #[test]
+    fn clicking_a_connected_row_sets_the_default_and_keeps_the_priority_order() {
+        for automatic in [true, false] {
+            let mut picker = Root::preview();
+            picker.model.priorities.automatic = automatic;
+            let (first, second) = output_keys(&picker);
+            let order = picker.model.devices.iter().map(device_key).collect::<Vec<_>>();
+            picker.dispatch(Msg::SelectAfterClick(second.clone()), click_frame());
+            let current = picker.controlled_device(Direction::Output).unwrap();
+            assert_eq!(device_key(current), second);
+            assert_ne!(device_key(current), first);
+            assert!(picker.model.devices.iter().map(device_key).eq(order));
+        }
+    }
+
+    #[test]
+    fn a_clicked_default_survives_device_updates_until_the_devices_change() {
+        let mut picker = Root::preview();
+        picker.model.priorities.automatic = true;
+        let (first, second) = output_keys(&picker);
+        picker.dispatch(Msg::SelectAfterClick(second.clone()), click_frame());
+        let snapshot = picker.model.devices.clone();
+        picker
+            .model
+            .update_devices(picker.platform.as_mut(), snapshot.clone());
+        assert_eq!(
+            device_key(picker.controlled_device(Direction::Output).unwrap()),
+            second
+        );
+
+        let mut unplugged = snapshot;
+        unplugged
+            .iter_mut()
+            .filter(|device| device.direction == Direction::Output)
+            .filter(|device| device_key(device) != first && device_key(device) != second)
+            .for_each(|device| device.available = false);
+        picker.model.update_devices(picker.platform.as_mut(), unplugged);
+        assert_eq!(
+            device_key(picker.controlled_device(Direction::Output).unwrap()),
+            first
+        );
+    }
+
+    #[test]
+    fn toggling_automatic_switching_and_reordering_release_a_clicked_default() {
+        let mut picker = Root::preview();
+        picker.model.priorities.automatic = true;
+        let (first, second) = output_keys(&picker);
+        picker.dispatch(Msg::SelectAfterClick(second.clone()), click_frame());
+        picker.model.toggle_automatic(picker.platform.as_mut());
+        picker.model.toggle_automatic(picker.platform.as_mut());
+        assert_eq!(
+            device_key(picker.controlled_device(Direction::Output).unwrap()),
+            first
+        );
+    }
+
+    #[test]
+    fn clicking_the_current_default_does_not_switch_or_hold() {
+        let mut picker = Root::preview();
+        picker.model.priorities.automatic = true;
+        let (first, _) = output_keys(&picker);
+        picker.dispatch(Msg::SelectAfterClick(first.clone()), click_frame());
+        assert!(picker.model.held.iter().all(Option::is_none));
+        assert!(picker.model.pending_selection.is_some());
     }
 
     #[test]

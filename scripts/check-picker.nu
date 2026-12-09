@@ -439,10 +439,16 @@ def check-device-list-focus [picker: list<string>, dir: path] {
     ]
     for pair in ($frames | zip $focus_keys) {
         assert (element $pair.0 $pair.1).focused
-        assert (current $pair.0 $AIRPODS)
     }
-    for tree in ($frames | first 5) {
+    for tree in ($frames | first 3) {
+        assert (current $tree $AIRPODS)
         assert equal (selected $tree) $SPEAKERS
+    }
+    for tree in ($frames | skip 3) {
+        assert (current $tree $STUDIO)
+    }
+    for tree in ($frames | skip 3 | first 2) {
+        assert equal (selected $tree) $STUDIO
     }
     for tree in ($frames | last 2) {
         assert equal (selected $tree) $MIC
@@ -472,8 +478,8 @@ def check-picker [picker: list<string>, dir: path] {
     )
     assert (text-is $toggled 'Checking AirPods…')
     assert (state-is $toggled 'Stereo HFP' checked)
-    assert (has-key $airpods airpods-controls)
-    assert (current $airpods $AIRPODS)
+    assert (current $airpods $SPEAKERS)
+    assert (not (current $airpods $AIRPODS))
     assert equal (selected $airpods) $SPEAKERS
 
     let drag = (render
@@ -494,13 +500,14 @@ def check-picker [picker: list<string>, dir: path] {
     for tree in [$down $low] {
         let rows = outputs $tree
         assert equal $rows.key [$SPEAKERS $STUDIO $AIRPODS]
-        assert (current $tree $AIRPODS)
         assert (current $tree $MIC)
     }
+    assert (current $down $AIRPODS)
+    assert (current $low $SPEAKERS)
     assert equal (outputs $switched).0.key $SPEAKERS
     assert (current $switched $SPEAKERS)
     assert equal (outputs $drag).0.key $AIRPODS
-    assert (current $drag $AIRPODS)
+    assert (current $drag $STUDIO)
     let positions = [$sections $down $low $up $drag] | each {|tree| (element $tree $AIRPODS).rect.1 }
     assert ($positions.0 < $positions.1 and $positions.1 < $positions.2)
     assert ($positions.4 < $positions.3 and $positions.3 < $positions.2)
@@ -755,11 +762,12 @@ def check-picker [picker: list<string>, dir: path] {
     let mouse_pending = frame $dir bluetooth-mouse 0
     sony-state $mouse_pending Connecting
     sony-state $mouse Available
-    for tree in [$mouse_pending $mouse] {
-        assert (has-key $tree airpods-controls)
-        assert (current $tree $AIRPODS)
-        assert equal (selected $tree) $AIRPODS
-    }
+    assert (has-key $mouse_pending airpods-controls)
+    assert (current $mouse_pending $AIRPODS)
+    assert equal (selected $mouse_pending) $AIRPODS
+    assert (current $mouse $SPEAKERS)
+    assert (not (current $mouse $AIRPODS))
+    assert equal (selected $mouse) $SPEAKERS
 
     let menu = (render
         $picker

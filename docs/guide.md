@@ -21,26 +21,26 @@ Click the menu bar icon to open the picker beneath it. The **Audio** section gro
     <img src="images/picker-light.png" alt="Patchbay with input gain under the input list and output volume under the output list" width="360">
 </picture>
 
-Click a row to select it, or drag it up or down to change its priority within its list. A filled device icon and semibold name mark the route in use. Hold ⌘ to reveal shortcut hints in place, or open **Settings → Keyboard Shortcuts** for the reference list.
+Click a connected row to make it the macOS default for its list without changing its priority, or drag it up or down to change its priority within its list. With **Auto-switch by priority** on, a clicked device stays the default until a device in that list connects or disconnects, you turn Auto-switch off and on, or you reorder or hide a device in that list. A filled device icon and semibold name mark the route in use. Hold ⌘ to reveal shortcut hints in place, or open **Settings → Keyboard Shortcuts** for the reference list.
 
 The menu bar icon shows the current output, such as earbuds, headphones, a display or laptop speakers. Hover over it for the device name. Choose **Settings → Menu bar icon → Default** to keep the five bars.
 
 ## Keyboard
 
-| Keys               | Action                                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| ↑ / ↓              | Move through the device list                                                                                             |
-| ← / →              | Jump to outputs or inputs                                                                                                |
-| Return             | Set the selected device as the macOS default when automatic switching is off, or connect a disconnected Bluetooth device |
-| ⌘K / ⌘J or ⌘↑ / ⌘↓ | Move the selected device up or down in its priority list                                                                 |
-| ⌘− / ⌘=            | Lower or raise the current output level by 5%                                                                            |
-| ⌘M                 | Toggle the current output mute                                                                                           |
-| ⌘[ / ⌘]            | Lower or raise the selected display’s brightness while **Displays** is expanded                                          |
-| ⌘,                 | Expand or collapse Settings                                                                                              |
-| ⌘T                 | Turn **Auto-switch by priority** on or off                                                                               |
-| ⌘I                 | Turn **Microphone activity** alerts on or off                                                                            |
-| ⌘O                 | Turn **Audio output activity** alerts on or off                                                                          |
-| Esc                | Close Settings or dismiss the picker                                                                                     |
+| Keys               | Action                                                                                   |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| ↑ / ↓              | Move through the device list                                                             |
+| ← / →              | Jump to outputs or inputs                                                                |
+| Return             | Set the selected device as the macOS default, or connect a disconnected Bluetooth device |
+| ⌘K / ⌘J or ⌘↑ / ⌘↓ | Move the selected device up or down in its priority list                                 |
+| ⌘− / ⌘=            | Lower or raise the current output level by 5%                                            |
+| ⌘M                 | Toggle the current output mute                                                           |
+| ⌘[ / ⌘]            | Lower or raise the selected display’s brightness while **Displays** is expanded          |
+| ⌘,                 | Expand or collapse Settings                                                              |
+| ⌘T                 | Turn **Auto-switch by priority** on or off                                               |
+| ⌘I                 | Turn **Microphone activity** alerts on or off                                            |
+| ⌘O                 | Turn **Audio output activity** alerts on or off                                          |
+| Esc                | Close Settings or dismiss the picker                                                     |
 
 ## Volume and mute
 
@@ -80,7 +80,7 @@ Expand **Settings** below the device lists. Its options are grouped.
 **Behaviour**
 
 - **Open at login** starts Patchbay when you log in. If you turned it off under **System Settings → General → Login Items**, Patchbay shows a button that opens that page.
-- **Auto-switch by priority** keeps the first visible, available device as the macOS default for its list. With it off, press Return to switch manually. Priority is saved by device identity, so unplugging a device preserves its place.
+- **Auto-switch by priority** keeps the first visible, available device as the macOS default for its list. With it off, nothing changes the default for you. You can always click a row, or select it and press Return, to switch by hand. Priority is saved by device identity, so unplugging a device preserves its place.
 - **Skip built-in mic when lid is closed** dims the built-in input and skips it even when **Auto-switch by priority** is off. If the built-in mic is the default, the highest-priority eligible input takes over when one is available.
 - **Bluetooth disconnection** adds **Disconnect** to the right-click menu on connected Bluetooth rows.
 - **Hardware keys control the display** lets the Mac’s media keys adjust a compatible DDC monitor and requires Accessibility access. See [Hardware keys](#hardware-keys).
