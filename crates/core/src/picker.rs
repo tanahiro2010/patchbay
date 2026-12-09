@@ -908,10 +908,12 @@ impl Model {
         let mut priorities = self.priorities.clone();
         priorities.automatic = !priorities.automatic;
         let enabled = priorities.automatic;
-        self.held = [None, None];
-        if self.save(platform, priorities) && enabled {
-            self.apply_priorities(platform);
-            self.reselect(platform, selected.as_deref());
+        if self.save(platform, priorities) {
+            self.held = [None, None];
+            if enabled {
+                self.apply_priorities(platform);
+                self.reselect(platform, selected.as_deref());
+            }
         }
     }
 
@@ -1995,6 +1997,19 @@ mod tests {
             .toggle_audio(picker.platform.as_mut(), &mut Step::default());
         assert!(!picker.model.priorities.audio_open);
         assert!(picker.model.problem.is_some());
+    }
+
+    #[test]
+    fn a_failed_automatic_switching_save_keeps_a_clicked_default_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("priorities.json");
+        let mut picker = Root::with_priorities(Ok(path.clone()));
+        std::fs::create_dir(path).unwrap();
+        let output = hold_index(Direction::Output);
+        picker.model.held[output] = Some(Vec::new());
+        picker.model.toggle_automatic(picker.platform.as_mut());
+        assert!(picker.model.problem.is_some());
+        assert!(picker.model.held[output].is_some());
     }
 
     #[test]

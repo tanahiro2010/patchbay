@@ -80,7 +80,7 @@ Expand **Settings** below the device lists. Its options are grouped.
 **Behaviour**
 
 - **Open at login** starts Patchbay when you log in. If you turned it off under **System Settings → General → Login Items**, Patchbay shows a button that opens that page.
-- **Auto-switch by priority** keeps the first visible, available device as the macOS default for its list. With it off, nothing changes the default for you. You can always click a row, or select it and press Return, to switch by hand. Priority is saved by device identity, so unplugging a device preserves its place.
+- **Auto-switch by priority** keeps the first visible, available device as the macOS default for its list. With it off, the default changes only when you click a connected row or select a row and press Return, except that the lid-closed built-in mic rule still applies. Priority is saved by device identity, so unplugging a device preserves its place.
 - **Skip built-in mic when lid is closed** dims the built-in input and skips it even when **Auto-switch by priority** is off. If the built-in mic is the default, the highest-priority eligible input takes over when one is available.
 - **Bluetooth disconnection** adds **Disconnect** to the right-click menu on connected Bluetooth rows.
 - **Hardware keys control the display** lets the Mac’s media keys adjust a compatible DDC monitor and requires Accessibility access. See [Hardware keys](#hardware-keys).
