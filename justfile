@@ -28,6 +28,7 @@ ci-check:
 ci-build:
     ./scripts/swift.nu test
     ./scripts/build-app.nu result
+    ./scripts/docs-images.nu result/Contents/MacOS/patchbay --out target/docs-images
 
 # The release bundle as a tarball, which keeps the executable bits upload-artifact drops
 bundle-archive out="target/Patchbay.app.tar.gz": build
@@ -74,9 +75,6 @@ repo-rules-apply *args:
 repo-rules-diff *args:
     ./scripts/repo-rules.nu diff "$@"
 
-hawk:
-    ./scripts/hawk.nu
-
 docs-images *args:
     ./scripts/docs-images.nu "$@"
 
@@ -89,6 +87,3 @@ formatter:
 
 fmt:
     nix fmt
-
-update-rune:
-    ./scripts/update-rune.nu

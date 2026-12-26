@@ -18,6 +18,23 @@
     in
     {
       packages = {
+        bundle-inputs =
+          pkgs.runCommand "patchbay-bundle-inputs"
+            {
+              nativeBuildInputs = with pkgs; [
+                nushell
+                oxipng
+                python3Packages.icnsutil
+                resvg
+              ];
+            }
+            ''
+              mkdir -p "$out"
+              ln -s ${pkgs.lib.getExe pkgs.m1ddc} "$out/m1ddc"
+              cp ${pkgs.m1ddc.src}/LICENSE "$out/m1ddc-LICENSE"
+              nu --no-config-file ${../scripts/render-icon.nu} ${../packaging/icon.svg} ${pkgs.inter}/share/fonts "$out/patchbay.icns"
+              nu --no-config-file ${../scripts/render-icon.nu} ${../packaging/nightly-icon.svg} ${pkgs.inter}/share/fonts "$out/patchbay-nightly.icns"
+            '';
         inherit dmg-background;
         inherit (pkgs) m1ddc;
         changelogithub = pkgs.callPackage ./changelogithub { };

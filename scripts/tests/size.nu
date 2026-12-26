@@ -77,7 +77,7 @@ def main [] {
         "| `Contents/MacOS/patchbay` | 19.07 MiB | 19.26 MiB | +200,000 B (+1.00%) :warning: |" in $lines
     )
     assert (
-        "| Patchbay-macos-arm64.zip, as distributed | 1000 B | 1000 B | 0 B |" in $lines
+        "| Patchbay-macos-arm64.zip, before Developer ID signing | 1000 B | 1000 B | 0 B |" in $lines
     )
 
     let alone = render (sizes 100) null {commit: "", run_url: null} | lines

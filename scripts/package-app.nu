@@ -1,6 +1,30 @@
 #!/usr/bin/env nix
 #! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
 
+use bundle.nu [copy-bundle zip-bundle]
+
+def resolved-parts [value: path] {
+    mut parent = $value | path expand --no-symlink
+    mut tail = []
+    while not ($parent | path exists) {
+        $tail = $tail | prepend ($parent | path basename)
+        $parent = $parent | path dirname
+    }
+    $parent | path expand --strict | path split | append $tail | each { str lowercase }
+}
+
+export def check-output [built: path, out: path] {
+    let source = resolved-parts $built
+    let destination = resolved-parts $out
+    let common = [
+        ($source | length)
+        ($destination | length)
+    ] | math min
+    if ($source | take $common) == ($destination | take $common) {
+        error make {msg: "Package output must be separate from the input bundle"}
+    }
+}
+
 def main [
     --channel: string
     --identity: string = "Developer ID Application"
@@ -27,14 +51,15 @@ def main [
         _ => { error make {msg: $"unknown channel: ($channel)"} }
     }
 
-    let built = if $app != null { $app } else {
-        ^nix build .#app --no-link --print-out-paths | str trim
+    let built = $app | default "result"
+    check-output $built $out
+    if $app == null {
+        ^./scripts/build-app.nu $built
     }
-    rm --recursive --force $out
     mkdir $out
     let bundle = $out | path join Patchbay.app
-    ^/usr/bin/ditto $built $bundle
-    ^chmod -R u+w $bundle
+    rm --recursive --force $bundle
+    copy-bundle $built $bundle
 
     let plist = $bundle | path join Contents/Info.plist
     ^/usr/bin/plutil -replace CFBundleShortVersionString -string $release.version $plist
@@ -44,24 +69,26 @@ def main [
         ^/usr/bin/plutil -replace CFBundleIconFile -string patchbay-nightly $plist
     }
 
-    ^/usr/bin/codesign --force --options runtime --timestamp --sign $identity ($bundle | path join Contents/Helpers/m1ddc)
-    ^/usr/bin/codesign --force --options runtime --timestamp --entitlements packaging/Entitlements.plist --sign $identity $bundle
+    let timestamp = if $identity == "-" { [] } else { [--timestamp] }
+    ^/usr/bin/codesign --force --options runtime ...$timestamp --sign $identity ($bundle | path join Contents/Helpers/m1ddc)
+    ^/usr/bin/codesign --force --options runtime ...$timestamp --entitlements packaging/Entitlements.plist --sign $identity $bundle
     ^/usr/bin/codesign --verify --deep --strict --verbose=2 $bundle
 
     let zip = $out | path join Patchbay-macos-arm64.zip
+    let dmg = $out | path join Patchbay-macos-arm64.dmg
+    rm --force $zip $dmg ($out | path join update.json)
     let key = if $notarize { notary-key } else { null }
     if $key != null {
-        ^/usr/bin/ditto -c -k --keepParent $bundle $zip
+        zip-bundle $bundle $zip
         notarize $zip $key
         ^/usr/bin/xcrun stapler staple $bundle
         ^/usr/sbin/spctl --assess --type execute --verbose=2 $bundle
         rm $zip
     }
-    ^/usr/bin/ditto -c -k --keepParent $bundle $zip
+    zip-bundle $bundle $zip
 
-    let dmg = $out | path join Patchbay-macos-arm64.dmg
     ^nix shell --inputs-from $root nixpkgs#python3Packages.dmgbuild --command dmgbuild -s packaging/dmg/settings.py -D $"app=($bundle)" -D $"background=(dmg-background)" Patchbay $dmg
-    ^/usr/bin/codesign --force --timestamp --sign $identity $dmg
+    ^/usr/bin/codesign --force ...$timestamp --sign $identity $dmg
     if $key != null {
         notarize $dmg $key
         ^/usr/bin/xcrun stapler staple $dmg

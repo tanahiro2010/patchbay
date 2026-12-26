@@ -1,7 +1,7 @@
 #!/usr/bin/env nix
 #! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
 
-def main [...args: string] {
+def --wrapped main [...args: string] {
     let xcode = "/Applications/Xcode.app/Contents/Developer"
     let sdk = $"($xcode)/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
     if ($sdk | path exists) {
