@@ -1,14 +1,11 @@
-{ lib, inputs, ... }:
 {
   perSystem =
     {
       config,
       pkgs,
-      rustToolchain,
       ...
     }:
     let
-      inherit (config.packages) patchbay;
       repoCheck =
         name: inputs: script:
         pkgs.runCommand name { nativeBuildInputs = [ pkgs.nushell ] ++ inputs; } ''
@@ -16,19 +13,10 @@
           nu --no-config-file --commands ${pkgs.lib.escapeShellArg script}
           touch $out
         '';
-      pickerSources = lib.fileset.toSource {
-        root = ../scripts;
-        fileset = lib.fileset.unions [
-          ../scripts/check-picker.nu
-          ../scripts/fixtures/picker
-        ];
-      };
     in
     {
       checks = {
-        inherit (config.packages) app changelogithub;
-        inherit (patchbay) licences hawk;
-        lint-and-test = patchbay.lintAndTest;
+        inherit (config.packages) changelogithub;
         e2e-assets =
           repoCheck "patchbay-e2e-assets" [ pkgs.coreutils pkgs.jq pkgs.bash pkgs.zip pkgs.unzip ]
             ''
@@ -43,63 +31,6 @@
           nu scripts/tests/docs-images.nu
           nu scripts/docs-images.nu check
         '';
-        picker =
-          pkgs.runCommandCC "patchbay-picker-fixtures"
-            {
-              nativeBuildInputs = [
-                pkgs.nushell
-                pkgs.coreutils
-              ];
-            }
-            ''
-              "$CC" -dynamiclib ${../scripts/tests/status-item-guard.m} -framework AppKit -o status-item-guard.dylib
-              nu --no-config-file ${pickerSources}/check-picker.nu ${lib.getExe config.packages.patchbay-fixtures} --release ${lib.getExe patchbay} --status-item-guard "$PWD/status-item-guard.dylib"
-              touch "$out"
-            '';
-        layer-boundaries =
-          pkgs.runCommand "patchbay-layer-boundaries"
-            {
-              nativeBuildInputs = [
-                rustToolchain
-                pkgs.nushell
-                pkgs.jq
-              ];
-            }
-            ''
-              export HOME=$TMPDIR CARGO_HOME=$TMPDIR/cargo
-              mkdir -p $CARGO_HOME
-              cp ${patchbay.vendored}/config.toml $CARGO_HOME/config.toml
-              cd ${patchbay.commonArgs.src}
-              nu --no-config-file ${../scripts/layer-boundaries.nu}
-              touch $out
-            '';
-        treefmt-typos-report-only =
-          pkgs.runCommand "patchbay-treefmt-typos-report-only"
-            { nativeBuildInputs = [ config.treefmt.build.wrapper ]; }
-            ''
-              export HOME=$TMPDIR
-              mkdir repo
-              cd repo
-              touch flake.nix
-              cp ${../typos.toml} typos.toml
-              text='teh behaviour' # spellchecker:disable-line
-              printf '%s\n' "$text" > notes.txt
-              if treefmt --no-cache notes.txt; then
-                echo "treefmt accepted a typo instead of reporting it" >&2
-                exit 1
-              fi
-              if [ "$(cat notes.txt)" != "$text" ]; then
-                echo "typos rewrote notes.txt: $(cat notes.txt)" >&2
-                exit 1
-              fi
-              touch $out
-            '';
-        dependency-cache-keys = import ./tests/dependency-cache-keys.nix {
-          inherit pkgs rustToolchain;
-          inherit (inputs) crane;
-          inherit (patchbay) commonArgs vendored;
-          inherit (config.packages) cargo-hawk;
-        };
         homebrew-tap = repoCheck "patchbay-homebrew-tap" [ ] "nu scripts/tests/homebrew-tap.nu";
         renovate = repoCheck "patchbay-renovate" [ ] "nu scripts/tests/renovate.nu";
         commit-title = repoCheck "patchbay-commit-title" [ ] "nu scripts/tests/commit-title.nu";
@@ -115,7 +46,6 @@
             error make {msg: ($errors | select file message | to text)}
           }
         '';
-        update-rune = repoCheck "patchbay-update-rune" [ ] "nu scripts/tests/update-rune.nu";
       };
     };
 }

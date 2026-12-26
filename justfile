@@ -1,7 +1,7 @@
 set lazy
 set positional-arguments
 
-rust_checks := "app lint-and-test hawk picker changelogithub"
+build_checks := "changelogithub"
 system := `nix eval --impure --raw --expr builtins.currentSystem`
 
 [private]
@@ -9,25 +9,25 @@ default:
     @just --list
 
 build:
-    nix build .#app
+    ./scripts/build-app.nu result
 
-# Every flake check except the Rust builds, so a new quick check runs here
+# Every flake check except the Swift build, so a new quick check runs here
 ci-check:
     #!/usr/bin/env bash
     set -euo pipefail
     checks=()
     for name in $(nix eval --raw .#checks.{{ system }} --apply 'checks: toString (builtins.attrNames checks)'); do
-      case " {{ rust_checks }} " in
+      case " {{ build_checks }} " in
         *" $name "*) ;;
         *) checks+=(".#checks.{{ system }}.$name") ;;
       esac
     done
     nix build --no-link "${checks[@]}"
 
-# Clippy, tests, Hawk, the app bundle and the picker fixtures
+# Swift tests and the app bundle
 ci-build:
-    nix build --no-link {{ prepend('.#checks.' + system + '.', rust_checks) }}
-    nix build .#app
+    ./scripts/swift.nu test
+    ./scripts/build-app.nu result
 
 # The release bundle as a tarball, which keeps the executable bits upload-artifact drops
 bundle-archive out="target/Patchbay.app.tar.gz": build
@@ -40,7 +40,7 @@ size-report *args:
     ./scripts/size.nu report "$@"
 
 warm-tests:
-    cargo test --workspace --no-run --locked
+    ./scripts/swift.nu build --build-tests
 
 # Drive a built Patchbay.app with agent-desktop (scripts/e2e.nu run)
 e2e app="result" *args:

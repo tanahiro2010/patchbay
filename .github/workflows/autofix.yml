@@ -25,13 +25,9 @@ jobs:
       - uses: ./.github/actions/setup-nix-cache
         with:
           cache-scope: autofix
-      - run: nix profile install .#rust-toolchain
 
       - name: Build the formatter for Linux
         run: nix run --inputs-from . nixpkgs#just -- formatter
-
-      - name: Follow Rune's pin
-        run: nix run --inputs-from . nixpkgs#just -- update-rune
 
       - if: github.event_name == 'pull_request'
         run: nix run --inputs-from . nixpkgs#just -- fmt

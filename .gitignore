@@ -1,5 +1,8 @@
+/.build
 /target
 /result
 /result-*
 .direnv/
 /dist/
+/screenshots/
+/.swiftpm/

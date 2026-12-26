@@ -3,16 +3,9 @@
     {
       config,
       pkgs,
-      rustToolchain,
       ...
     }:
     let
-      rustWithEditorSupport = rustToolchain.override (old: {
-        extensions = old.extensions ++ [
-          "rust-src"
-          "rust-analyzer"
-        ];
-      });
       formatters = with pkgs; [
         nufmt
         config.treefmt.build.wrapper
@@ -24,22 +17,22 @@
       ];
     in
     {
-      devShells.default = pkgs.mkShell {
-        inputsFrom = [ config.packages.patchbay ];
+      devShells.default = pkgs.mkShellNoCC {
         packages =
           with pkgs;
           [
-            rustWithEditorSupport
+            m1ddc
             nushell
             just
             oxipng
             config.packages.blacksmith
-            config.packages.cargo-hawk
           ]
           ++ formatters
           ++ [ config.repo-hooks.runner ];
         PATCHBAY_M1DDC = pkgs.lib.getExe pkgs.m1ddc;
-        inherit (config.repo-hooks) shellHook;
+        shellHook = ''
+          ${config.repo-hooks.shellHook}
+        '';
       };
     };
 }

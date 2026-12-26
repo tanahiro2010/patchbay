@@ -9,11 +9,6 @@ let
         deadnix.enable = true;
         nixfmt.enable = true;
         statix.enable = true;
-        rustfmt = {
-          enable = true;
-          package = import ./rust-toolchain.nix { rust-bin = inputs.rust-overlay.lib.mkRustBin { } pkgs; };
-          edition = "2024";
-        };
         typos = {
           enable = true;
           configFile = "./typos.toml";
@@ -23,7 +18,6 @@ let
 
       settings.global.excludes = [
         ".github/tagpr-template.md"
-        "Cargo.lock"
         "flake.lock"
         "VERSION"
         "*.png"
@@ -67,7 +61,6 @@ let
           includes = [ "*.nu" ];
           priority = 7;
         };
-        rustfmt.priority = 8;
         comments = {
           command = lib.getExe (
             pkgs.writeShellApplication {
@@ -93,13 +86,12 @@ let
             "*.nix"
             "*.nu"
             "*.py"
-            "*.rs"
             "*.toml"
             "*.yaml"
             "*.yml"
             "justfile"
           ];
-          priority = 9;
+          priority = 8;
         };
       };
     };

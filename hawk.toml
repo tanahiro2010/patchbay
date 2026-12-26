@@ -1,4 +1,0 @@
-[[production]]
-package = "patchbay"
-bin = "patchbay"
-reason = "the distributed menu bar application"
