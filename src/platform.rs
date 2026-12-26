@@ -1,6 +1,5 @@
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 use patchbay_audio as audio;
-use patchbay_core::activity::Popup;
 use patchbay_core::displays::{DisplayEffect, Write};
 use patchbay_core::effects::{AudioEffect, AudioReply, LoginItemStatus, MediaKeys, Platform, Probe};
 use patchbay_core::media_keys::{KeyAccess, TAP_ERROR};
@@ -12,11 +11,7 @@ use patchbay_core::{
 use patchbay_core::{priorities::PriorityFile, tray::TrayGlyph};
 use patchbay_types::{BluetoothDevice, Device, Direction};
 use rune::{AppHandle, Tray};
-use std::sync::{
-    Arc, Weak,
-    atomic::{AtomicU8, Ordering},
-};
-use std::sync::{OnceLock, mpsc::Sender};
+use std::sync::{Arc, OnceLock, Weak, mpsc::Sender};
 
 mod audio_worker;
 use audio_worker::AudioControls;
@@ -24,11 +19,11 @@ use audio_worker::AudioControls;
 pub struct MacPlatform {
     audio: AudioControls,
     handle: AppHandle<Root>,
-    popup: AppHandle<Popup>,
+    popup: Arc<crate::activity_monitor::ActivityPopup>,
     services: Arc<Services>,
     sender: Option<Sender<Write>>,
     shown: Option<(TrayGlyph, String)>,
-    alerts: Arc<AtomicU8>,
+    alerts: Arc<crate::activity_monitor::Alerts>,
     file: PriorityFile,
 }
 
@@ -42,9 +37,9 @@ pub struct Services {
 impl MacPlatform {
     pub fn new(
         handle: AppHandle<Root>,
-        popup: AppHandle<Popup>,
+        popup: Arc<crate::activity_monitor::ActivityPopup>,
         services: Arc<Services>,
-        alerts: Arc<AtomicU8>,
+        alerts: Arc<crate::activity_monitor::Alerts>,
         file: PriorityFile,
     ) -> Self {
         Self {
@@ -154,9 +149,9 @@ impl Platform for MacPlatform {
                     self.shown = Some((glyph, tooltip));
                 }
             }
-            SystemEffect::SetAlerts(bits) => self.alerts.store(bits, Ordering::Relaxed),
+            SystemEffect::SetAlerts(bits) => self.alerts.set(bits),
             SystemEffect::SetPanelOpacity(opacity) => {
-                self.popup.update(move |popup, _| popup.panel_opacity = opacity);
+                self.popup.set_panel_opacity(opacity);
             }
             SystemEffect::SavePriorities(priorities) => self.file.save(priorities)?,
             SystemEffect::Update(effect) => {

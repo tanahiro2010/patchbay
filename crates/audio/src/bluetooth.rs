@@ -45,10 +45,6 @@ pub fn paired_devices() -> Result<Vec<BluetoothDevice>, String> {
 
 pub fn reconnect(address: &str) -> Result<(), String> {
     with_paired_device(address, |device, name| {
-        if unsafe { device.isConnected() } {
-            return Err(format!("{name} already has a Bluetooth connection"));
-        }
-
         let status = unsafe { device.openConnection() };
         if status == 0 || unsafe { device.isConnected() } {
             Ok(())

@@ -35,8 +35,8 @@ permissions: {}
 
 jobs:
   package:
-    runs-on: ${{ inputs.channel == 'nightly' && github.event_name == 'schedule' && 'blacksmith-12vcpu-macos-26;scheduling=flex' || 'blacksmith-12vcpu-macos-26' }}
-    timeout-minutes: 60
+    runs-on: macos-26
+    timeout-minutes: 90
     permissions:
       contents: write
       actions: read
@@ -122,7 +122,7 @@ jobs:
 
   homebrew:
     needs: package
-    runs-on: blacksmith-32vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read

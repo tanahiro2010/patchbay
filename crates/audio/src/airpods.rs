@@ -32,11 +32,13 @@ use std::time::{Duration, Instant};
 use super::{
     AudioObjectId, AudioObjectPropertyAddress, AudioObjectPropertyElement as Element,
     AudioObjectPropertyScope as Scope, AudioObjectPropertySelector as Selector, ELEMENT_MAIN as MAIN,
-    PROPERTY_DEFAULT_OUTPUT as DEFAULT_OUTPUT, PROPERTY_DEVICES as DEVICES,
-    PROPERTY_STREAMS as DEVICE_STREAMS, PROPERTY_UID as DEVICE_UID, PROPERTY_VOLUME_SCALAR as VOLUME_SCALAR,
-    SCOPE_GLOBAL as GLOBAL, SCOPE_INPUT as INPUT, SCOPE_OUTPUT as OUTPUT, SYSTEM_OBJECT, Watcher, get_array,
-    get_cf_string, get_cf_string_with_error, get_property, property_is_settable as is_settable,
-    read_property, set_property_value as set_property, watch_properties,
+    PROPERTY_DEFAULT_INPUT as DEFAULT_INPUT, PROPERTY_DEFAULT_OUTPUT as DEFAULT_OUTPUT,
+    PROPERTY_DEVICES as DEVICES, PROPERTY_MUTE as MUTE, PROPERTY_STREAMS as DEVICE_STREAMS,
+    PROPERTY_UID as DEVICE_UID, PROPERTY_VOLUME_SCALAR as VOLUME_SCALAR, SCOPE_GLOBAL as GLOBAL,
+    SCOPE_INPUT as INPUT, SCOPE_OUTPUT as OUTPUT, SYSTEM_OBJECT, Watcher, get_array, get_cf_string,
+    get_cf_string_with_error, get_property, has_property, property_is_settable as is_settable,
+    read_output_mute_value, read_property, set_property_value as set_property, sync_output_mute_value,
+    watch_properties,
 };
 
 use super::{
@@ -67,20 +69,53 @@ struct Headset {
     uid: String,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct StereoVolume {
-    left: f32,
-    right: f32,
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum VolumeSnapshot {
+    Stereo { left: f32, right: f32 },
+    Main(f32),
+}
+
+impl VolumeSnapshot {
+    fn main_level(self) -> f32 {
+        match self {
+            Self::Stereo { left, right } => (left + right) * 0.5,
+            Self::Main(level) => level,
+        }
+    }
+
+    fn stereo_levels(self) -> (f32, f32) {
+        match self {
+            Self::Stereo { left, right } => (left, right),
+            Self::Main(level) => (level, level),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SavedAudio {
+    volume: VolumeSnapshot,
+    muted: Option<bool>,
+}
+
+impl SavedAudio {
+    fn restored_mute(self) -> Option<bool> {
+        if self.volume.main_level() == 0.0 {
+            Some(true)
+        } else {
+            self.muted
+        }
+    }
 }
 
 struct Lease {
     headset: Headset,
-    volume: StereoVolume,
+    volume: SavedAudio,
     guard: Option<ListenerToken>,
     high_rate_since: Option<Instant>,
     active: bool,
     settled: bool,
-    release_volume: Option<StereoVolume>,
+    owned: bool,
+    release_volume: Option<SavedAudio>,
 }
 
 pub struct StereoHfp {
@@ -106,9 +141,11 @@ impl StereoHfp {
             })
         });
         if lease_mismatch {
-            let released = release_lease(self.lease.as_mut().unwrap(), true)?;
-            if !released {
-                return waiting_for_idle(&self.lease.as_ref().unwrap().headset);
+            if self.lease.as_ref().is_some_and(|lease| lease.owned) {
+                let released = release_lease(self.lease.as_mut().unwrap(), true)?;
+                if !released {
+                    return waiting_for_idle(&self.lease.as_ref().unwrap().headset);
+                }
             }
             self.lease = None;
         }
@@ -117,13 +154,43 @@ impl StereoHfp {
             return Ok(Status::Unavailable);
         };
 
+        let default_input = get_property::<u32>(SYSTEM_OBJECT, DEFAULT_INPUT, GLOBAL).ok();
+        let mic_running = is_running(candidate.input_id).unwrap_or(false);
+        if !headset_mic_selected_or_running(candidate.input_id, default_input, mic_running) {
+            if let Some(lease) = self.lease.as_mut() {
+                if lease.owned {
+                    let released = release_lease(lease, true)?;
+                    if !released {
+                        return waiting_for_idle(&lease.headset);
+                    }
+                }
+                self.lease = None;
+            }
+            return Ok(Status::Armed);
+        }
+
         if let Some(lease) = self.lease.as_mut() {
-            return update_lease(lease);
+            if !lease.owned && current_profile(lease.headset.output_id)? != STEREO_HFP_PROFILE {
+                self.lease = None;
+            } else {
+                return update_lease(lease);
+            }
         }
 
         match current_profile(candidate.output_id)? {
             STEREO_HFP_PROFILE => {
                 if is_high_stereo(candidate.output_id)? {
+                    let volume = read_writable_audio(candidate.output_id)?;
+                    self.lease = Some(Lease {
+                        headset: candidate,
+                        volume,
+                        guard: None,
+                        high_rate_since: None,
+                        active: true,
+                        settled: true,
+                        owned: false,
+                        release_volume: None,
+                    });
                     return Ok(Status::Active);
                 }
                 return Ok(Status::Unavailable);
@@ -139,7 +206,7 @@ impl StereoHfp {
             return Ok(Status::WaitingForMicrophonePause);
         }
 
-        let volume = read_writable_stereo_volume(candidate.output_id)?;
+        let volume = read_writable_audio(candidate.output_id)?;
         let guard = ListenerToken::install(candidate.output_id, &candidate.uid)?;
         if !matches_uid(candidate.output_id, &candidate.uid)? {
             drop(guard);
@@ -157,6 +224,7 @@ impl StereoHfp {
             high_rate_since: None,
             active: false,
             settled: false,
+            owned: true,
             release_volume: None,
         });
         Ok(Status::Armed)
@@ -183,10 +251,16 @@ impl Default for StereoHfp {
 
 impl Drop for StereoHfp {
     fn drop(&mut self) {
-        if let Some(mut lease) = self.lease.take() {
+        if let Some(mut lease) = self.lease.take()
+            && should_release_on_drop(lease.owned)
+        {
             let _ = release_lease(&mut lease, false);
         }
     }
+}
+
+fn should_release_on_drop(owned: bool) -> bool {
+    owned
 }
 
 fn update_lease(lease: &mut Lease) -> Result<Status, String> {
@@ -197,15 +271,15 @@ fn update_lease(lease: &mut Lease) -> Result<Status, String> {
 
     match current_profile(lease.headset.output_id)? {
         A2DP_PROFILE => {
-            if lease.active {
+            if lease.active || lease.settled {
                 lease.active = false;
                 lease.settled = false;
                 lease.high_rate_since = None;
-                lease.volume = read_writable_stereo_volume(lease.headset.output_id)?;
-            } else if lease.settled {
-                lease.settled = false;
-                lease.high_rate_since = None;
-                lease.volume = read_writable_stereo_volume(lease.headset.output_id)?;
+            }
+            let generation = lease.guard.as_ref().map(|guard| guard.state.hfp_generation());
+            let audio = read_writable_audio(lease.headset.output_id)?;
+            if current_profile(lease.headset.output_id)? != A2DP_PROFILE {
+                return Ok(Status::Stabilizing);
             }
             if lease.guard.is_none() {
                 lease.guard = Some(ListenerToken::install(
@@ -214,7 +288,14 @@ fn update_lease(lease: &mut Lease) -> Result<Status, String> {
                 )?);
             }
             if let Some(guard) = &lease.guard {
-                guard.state.reset();
+                let expected = generation.unwrap_or(0);
+                if guard.state.commit_a2dp_audio(expected, audio) {
+                    lease.volume = audio;
+                } else {
+                    return Ok(Status::Stabilizing);
+                }
+            } else {
+                lease.volume = audio;
             }
             lease.high_rate_since = None;
             Ok(Status::Armed)
@@ -236,8 +317,11 @@ fn update_lease(lease: &mut Lease) -> Result<Status, String> {
                 )?);
             }
             if let Some(guard) = &lease.guard {
+                if let Some(latest) = guard.state.take_a2dp_audio() {
+                    lease.volume = latest;
+                }
                 guard.state.mark_stereo_hfp();
-                clamp_stereo_volume(lease.headset.output_id)?;
+                clamp_volume(lease.headset.output_id)?;
             }
 
             if is_48khz(rate) {
@@ -246,10 +330,13 @@ fn update_lease(lease: &mut Lease) -> Result<Status, String> {
                     return Ok(Status::Stabilizing);
                 }
                 if let Some(guard) = lease.guard.take() {
+                    if let Some(latest) = guard.state.take_a2dp_audio() {
+                        lease.volume = latest;
+                    }
                     guard.state.enabled.store(false, Ordering::Release);
                     drop(guard);
                 }
-                restore_stereo_volume(lease.headset.output_id, lease.volume)?;
+                restore_audio(lease.headset.output_id, lease.volume)?;
                 lease.active = true;
                 lease.settled = true;
                 Ok(Status::Active)
@@ -261,9 +348,12 @@ fn update_lease(lease: &mut Lease) -> Result<Status, String> {
                         .elapsed()
                         .is_some_and(|elapsed| elapsed >= VOLUME_SETTLE)
                 {
+                    if let Some(latest) = guard.state.take_a2dp_audio() {
+                        lease.volume = latest;
+                    }
                     guard.state.enabled.store(false, Ordering::Release);
                     drop(lease.guard.take());
-                    restore_stereo_volume(lease.headset.output_id, lease.volume)?;
+                    restore_audio(lease.headset.output_id, lease.volume)?;
                     lease.settled = true;
                 }
                 Ok(if lease.settled {
@@ -300,12 +390,17 @@ fn release_lease(lease: &mut Lease, wait_for_idle: bool) -> Result<bool, String>
     if profile == STEREO_HFP_PROFILE {
         if lease.release_volume.is_none() {
             lease.release_volume = Some(if lease.active {
-                read_writable_stereo_volume(lease.headset.output_id)?
+                read_writable_audio(lease.headset.output_id)?
             } else {
+                if let Some(guard) = &lease.guard
+                    && let Some(latest) = guard.state.take_a2dp_audio()
+                {
+                    lease.volume = latest;
+                }
                 lease.volume
             });
         }
-        clamp_stereo_volume(lease.headset.output_id)?;
+        clamp_volume(lease.headset.output_id)?;
     } else if profile != A2DP_PROFILE {
         return Err("Could not identify the current AirPods Bluetooth profile".to_owned());
     }
@@ -324,7 +419,7 @@ fn release_lease(lease: &mut Lease, wait_for_idle: bool) -> Result<bool, String>
         }
     }
     if let Some(volume) = lease.release_volume {
-        restore_stereo_volume(lease.headset.output_id, volume)?;
+        restore_audio(lease.headset.output_id, volume)?;
         lease.release_volume = None;
     }
 
@@ -375,6 +470,14 @@ fn find_default_headset() -> Result<Option<Headset>, String> {
     }))
 }
 
+fn headset_mic_selected_or_running(
+    input_id: AudioObjectId,
+    default_input: Option<AudioObjectId>,
+    mic_running: bool,
+) -> bool {
+    default_input == Some(input_id) || mic_running
+}
+
 fn paired_input_device(output_id: AudioObjectId, output_uid: &str) -> Result<Option<AudioObjectId>, String> {
     let device_ids = get_array::<AudioObjectId>(SYSTEM_OBJECT, DEVICES, GLOBAL)?;
     let mut related = get_array::<AudioObjectId>(output_id, RELATED_DEVICES, GLOBAL).unwrap_or_default();
@@ -412,29 +515,58 @@ fn is_bluetooth(device_id: AudioObjectId) -> Result<bool, String> {
     Ok(transport == BLUETOOTH_TRANSPORT || transport == BLUETOOTH_LE_TRANSPORT)
 }
 
-fn read_writable_stereo_volume(device_id: AudioObjectId) -> Result<StereoVolume, String> {
-    let left_address = address(VOLUME_SCALAR, OUTPUT, 1);
-    let right_address = address(VOLUME_SCALAR, OUTPUT, 2);
-    if !is_settable(device_id, &left_address)? || !is_settable(device_id, &right_address)? {
-        return Err("AirPods stereo volume is not writable on both channels".to_owned());
-    }
-    let volume = StereoVolume {
-        left: get_property_at(device_id, VOLUME_SCALAR, OUTPUT, 1)?,
-        right: get_property_at(device_id, VOLUME_SCALAR, OUTPUT, 2)?,
-    };
-    if !volume.left.is_finite()
-        || !volume.right.is_finite()
-        || !(0.0..=1.0).contains(&volume.left)
-        || !(0.0..=1.0).contains(&volume.right)
-    {
-        return Err("AirPods stereo volume is outside the expected range".to_owned());
-    }
-    Ok(volume)
+fn volume_element_settable(device_id: AudioObjectId, element: Element) -> bool {
+    let addr = address(VOLUME_SCALAR, OUTPUT, element);
+    has_property(device_id, &addr) && is_settable(device_id, &addr).unwrap_or(false)
 }
 
-fn clamp_stereo_volume(device_id: AudioObjectId) -> Result<(), String> {
+fn volume_elements(device_id: AudioObjectId) -> Option<&'static [Element]> {
+    if volume_element_settable(device_id, MAIN) {
+        Some(&[MAIN])
+    } else if volume_element_settable(device_id, 1) && volume_element_settable(device_id, 2) {
+        Some(&[1, 2])
+    } else {
+        None
+    }
+}
+
+fn valid_volume(value: f32) -> Result<f32, String> {
+    if value.is_finite() && (0.0..=1.0).contains(&value) {
+        Ok(value)
+    } else {
+        Err("AirPods volume is outside the expected range".to_owned())
+    }
+}
+
+fn read_writable_volume(device_id: AudioObjectId) -> Result<VolumeSnapshot, String> {
+    match volume_elements(device_id) {
+        Some([1, 2]) => Ok(VolumeSnapshot::Stereo {
+            left: valid_volume(get_property_at(device_id, VOLUME_SCALAR, OUTPUT, 1)?)?,
+            right: valid_volume(get_property_at(device_id, VOLUME_SCALAR, OUTPUT, 2)?)?,
+        }),
+        Some([MAIN]) => Ok(VolumeSnapshot::Main(valid_volume(get_property_at(
+            device_id,
+            VOLUME_SCALAR,
+            OUTPUT,
+            MAIN,
+        )?)?)),
+        _ => Err("AirPods volume is not writable".to_owned()),
+    }
+}
+
+fn read_writable_audio(device_id: AudioObjectId) -> Result<SavedAudio, String> {
+    Ok(SavedAudio {
+        volume: read_writable_volume(device_id)?,
+        muted: read_output_mute_value(device_id),
+    })
+}
+
+fn clamp_volume(device_id: AudioObjectId) -> Result<(), String> {
+    let Some(elements) = volume_elements(device_id) else {
+        return Err("AirPods volume is not writable".to_owned());
+    };
     let mut first_error = None;
-    for element in [1, 2] {
+    for &element in elements {
         let current = match get_property_at::<f32>(device_id, VOLUME_SCALAR, OUTPUT, element) {
             Ok(current) => current,
             Err(error) => {
@@ -442,9 +574,8 @@ fn clamp_stereo_volume(device_id: AudioObjectId) -> Result<(), String> {
                 continue;
             }
         };
-        if !current.is_finite() || !(0.0..=1.0).contains(&current) {
-            first_error
-                .get_or_insert_with(|| "AirPods stereo volume is outside the expected range".to_owned());
+        if let Err(error) = valid_volume(current) {
+            first_error.get_or_insert(error);
             continue;
         }
         if current > 0.002
@@ -456,44 +587,94 @@ fn clamp_stereo_volume(device_id: AudioObjectId) -> Result<(), String> {
     first_error.map_or(Ok(()), Err)
 }
 
-fn restore_stereo_volume(device_id: AudioObjectId, volume: StereoVolume) -> Result<(), String> {
-    if let Err(error) = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, 1), &volume.left) {
-        let _ = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, 1), &0.0f32);
-        let _ = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, 2), &0.0f32);
-        return Err(error);
+fn restore_audio(device_id: AudioObjectId, saved: SavedAudio) -> Result<(), String> {
+    match volume_elements(device_id) {
+        Some([1, 2]) => {
+            let (left, right) = saved.volume.stereo_levels();
+            if let Err(error) = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, 1), &left) {
+                let _ = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, 1), &0.0f32);
+                let _ = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, 2), &0.0f32);
+                return Err(error);
+            }
+            if let Err(error) = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, 2), &right) {
+                let _ = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, 1), &0.0f32);
+                let _ = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, 2), &0.0f32);
+                return Err(error);
+            }
+        }
+        Some([MAIN]) => {
+            let main = saved.volume.main_level();
+            if let Err(error) = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, MAIN), &main) {
+                let _ = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, MAIN), &0.0f32);
+                return Err(error);
+            }
+        }
+        _ => return Err("AirPods volume is not writable".to_owned()),
     }
-    if let Err(error) = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, 2), &volume.right) {
-        let _ = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, 1), &0.0f32);
-        let _ = set_property(device_id, &address(VOLUME_SCALAR, OUTPUT, 2), &0.0f32);
-        return Err(error);
+    if let Some(muted) = saved.restored_mute() {
+        sync_output_mute_value(device_id, muted)?;
     }
     Ok(())
+}
+
+#[derive(Default)]
+struct GuardInner {
+    started_at: Option<Instant>,
+    hfp_generation: u64,
+    latest_a2dp: Option<SavedAudio>,
 }
 
 struct VolumeGuardState {
     uid: String,
     enabled: AtomicBool,
-    started_at: Mutex<Option<Instant>>,
+    inner: Mutex<GuardInner>,
 }
 
 impl VolumeGuardState {
+    fn hfp_generation(&self) -> u64 {
+        self.inner.lock().map(|inner| inner.hfp_generation).unwrap_or(0)
+    }
+
     fn mark_stereo_hfp(&self) {
-        if let Ok(mut started_at) = self.started_at.lock() {
-            started_at.get_or_insert_with(Instant::now);
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.hfp_generation = inner.hfp_generation.wrapping_add(1);
+            inner.started_at.get_or_insert_with(Instant::now);
         }
     }
 
-    fn reset(&self) {
-        if let Ok(mut started_at) = self.started_at.lock() {
-            *started_at = None;
+    fn commit_a2dp_audio(&self, expected_generation: u64, current: SavedAudio) -> bool {
+        if let Ok(mut inner) = self.inner.lock() {
+            if inner.hfp_generation != expected_generation {
+                return false;
+            }
+            inner.started_at = None;
+            inner.latest_a2dp = Some(current);
+            true
+        } else {
+            false
         }
+    }
+
+    fn record_a2dp_audio(&self, audio: SavedAudio) {
+        if let Ok(mut inner) = self.inner.lock()
+            && inner.started_at.is_none()
+        {
+            inner.latest_a2dp = Some(audio);
+        }
+    }
+
+    fn take_a2dp_audio(&self) -> Option<SavedAudio> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|mut inner| inner.latest_a2dp.take())
     }
 
     fn elapsed(&self) -> Option<Duration> {
-        self.started_at
+        self.inner
             .lock()
             .ok()
-            .and_then(|started_at| started_at.map(|started_at| started_at.elapsed()))
+            .and_then(|inner| inner.started_at.map(|started_at| started_at.elapsed()))
     }
 }
 
@@ -507,27 +688,42 @@ impl ListenerToken {
         let state = Arc::new(VolumeGuardState {
             uid: uid.to_owned(),
             enabled: AtomicBool::new(true),
-            started_at: Mutex::new(None),
+            inner: Mutex::new(GuardInner::default()),
         });
         let callback_state = state.clone();
-        let addresses = [
-            address(CURRENT_PROFILE, GLOBAL, MAIN),
-            address(VOLUME_SCALAR, OUTPUT, 1),
-            address(VOLUME_SCALAR, OUTPUT, 2),
-        ];
+        let mut addresses = vec![address(CURRENT_PROFILE, GLOBAL, MAIN)];
+        for selector in [VOLUME_SCALAR, MUTE] {
+            for element in [MAIN, 1, 2] {
+                let control_address = address(selector, OUTPUT, element);
+                if has_property(device_id, &control_address) {
+                    addresses.push(control_address);
+                }
+            }
+        }
         let watcher = watch_properties(device_id, addresses, move || {
             if !callback_state.enabled.load(Ordering::Acquire)
                 || matches_uid(device_id, &callback_state.uid).ok() != Some(true)
-                || current_profile(device_id).ok() != Some(STEREO_HFP_PROFILE)
             {
                 return;
             }
-            callback_state.mark_stereo_hfp();
-            if callback_state
-                .elapsed()
-                .is_some_and(|elapsed| elapsed < VOLUME_SETTLE)
-            {
-                let _ = clamp_stereo_volume(device_id);
+            match current_profile(device_id).ok() {
+                Some(A2DP_PROFILE) => {
+                    if let Ok(audio) = read_writable_audio(device_id)
+                        && current_profile(device_id).ok() == Some(A2DP_PROFILE)
+                    {
+                        callback_state.record_a2dp_audio(audio);
+                    }
+                }
+                Some(STEREO_HFP_PROFILE) => {
+                    callback_state.mark_stereo_hfp();
+                    if callback_state
+                        .elapsed()
+                        .is_some_and(|elapsed| elapsed < VOLUME_SETTLE)
+                    {
+                        let _ = clamp_volume(device_id);
+                    }
+                }
+                _ => {}
             }
         })?;
         Ok(Self {
@@ -641,5 +837,106 @@ mod tests {
         assert!(!is_48khz(24_000.0));
         assert!(!is_48khz(16_000.0));
         assert!(!is_48khz(f64::NAN));
+    }
+
+    #[test]
+    fn volume_snapshot_maps_between_stereo_and_main_channels() {
+        let stereo = VolumeSnapshot::Stereo {
+            left: 0.4,
+            right: 0.6,
+        };
+        assert_eq!(stereo.main_level(), 0.5);
+        assert_eq!(stereo.stereo_levels(), (0.4, 0.6));
+
+        let main = VolumeSnapshot::Main(0.25);
+        assert_eq!(main.main_level(), 0.25);
+        assert_eq!(main.stereo_levels(), (0.25, 0.25));
+    }
+
+    #[test]
+    fn dropping_an_adopted_lease_leaves_the_active_session_intact() {
+        assert!(!should_release_on_drop(false));
+        assert!(should_release_on_drop(true));
+
+        let adopted = StereoHfp {
+            lease: Some(Lease {
+                headset: Headset {
+                    output_id: 0,
+                    input_id: 0,
+                    uid: "adopted".to_owned(),
+                },
+                volume: SavedAudio {
+                    volume: VolumeSnapshot::Main(0.5),
+                    muted: Some(false),
+                },
+                guard: None,
+                high_rate_since: None,
+                active: true,
+                settled: true,
+                owned: false,
+                release_volume: None,
+            }),
+        };
+        drop(adopted);
+    }
+
+    #[test]
+    fn guard_state_tracks_latest_a2dp_volume_and_mute_state() {
+        let state = VolumeGuardState {
+            uid: "airpods".to_owned(),
+            enabled: AtomicBool::new(true),
+            inner: Mutex::new(GuardInner::default()),
+        };
+        let initial = SavedAudio {
+            volume: VolumeSnapshot::Main(0.4),
+            muted: Some(false),
+        };
+        let lowered = SavedAudio {
+            volume: VolumeSnapshot::Main(0.0),
+            muted: Some(true),
+        };
+        let gen0 = state.hfp_generation();
+        assert!(state.commit_a2dp_audio(gen0, initial));
+        state.record_a2dp_audio(lowered);
+        state.mark_stereo_hfp();
+        assert!(!state.commit_a2dp_audio(
+            gen0,
+            SavedAudio {
+                volume: VolumeSnapshot::Main(0.0),
+                muted: Some(false),
+            }
+        ));
+        assert_eq!(state.take_a2dp_audio(), Some(lowered));
+        assert_eq!(state.take_a2dp_audio(), None);
+        let gen1 = state.hfp_generation();
+        assert!(state.commit_a2dp_audio(gen1, initial));
+        assert!(state.elapsed().is_none());
+
+        assert_eq!(lowered.restored_mute(), Some(true));
+        assert_eq!(
+            SavedAudio {
+                volume: VolumeSnapshot::Main(0.0),
+                muted: Some(false),
+            }
+            .restored_mute(),
+            Some(true)
+        );
+        assert_eq!(
+            SavedAudio {
+                volume: VolumeSnapshot::Main(0.5),
+                muted: Some(true),
+            }
+            .restored_mute(),
+            Some(true)
+        );
+        assert_eq!(initial.restored_mute(), Some(false));
+    }
+
+    #[test]
+    fn stereo_hfp_only_targets_headset_when_its_mic_is_default_or_running() {
+        assert!(!headset_mic_selected_or_running(138, Some(99), false));
+        assert!(!headset_mic_selected_or_running(138, None, false));
+        assert!(headset_mic_selected_or_running(138, Some(138), false));
+        assert!(headset_mic_selected_or_running(138, Some(99), true));
     }
 }

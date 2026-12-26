@@ -250,8 +250,15 @@ impl Priorities {
             .iter()
             .map(|device| (device.direction, priority_uid(&device.uid)))
             .collect::<HashSet<_>>();
-        for paired in paired.iter().filter(|paired| !paired.connected) {
+        let coreaudio_uids = devices
+            .iter()
+            .map(|device| priority_uid(&device.uid))
+            .collect::<HashSet<_>>();
+        for paired in paired {
             let uid = format!("Bluetooth:{}", paired.address);
+            if paired.connected && coreaudio_uids.contains(&uid) {
+                continue;
+            }
             for (direction, supported, known) in [
                 (Direction::Input, paired.has_input, &self.bluetooth_input),
                 (Direction::Output, paired.has_output, &self.bluetooth_output),
@@ -647,6 +654,53 @@ mod tests {
         };
         let output = device("08:00:27:10:20:30:output", "Sony", Direction::Output, 2);
         assert!(priorities.disconnected_bluetooth(&[output], &[paired]).is_empty());
+    }
+
+    #[test]
+    fn bluetooth_link_without_coreaudio_device_is_listed_as_disconnected() {
+        let priorities = Priorities::default();
+        let paired = [BluetoothDevice {
+            address: "AA-BB-CC-DD-EE-FF".into(),
+            name: "AirPods Pro 3".into(),
+            connected: true,
+            has_input: true,
+            has_output: true,
+        }];
+        let offline = priorities.disconnected_bluetooth(&[], &paired);
+        let rows: Vec<_> = offline
+            .iter()
+            .map(|device| {
+                (
+                    device.uid.as_str(),
+                    device.name.as_str(),
+                    device.direction,
+                    device.available,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    "Bluetooth:AA-BB-CC-DD-EE-FF",
+                    "AirPods Pro 3",
+                    Direction::Input,
+                    false
+                ),
+                (
+                    "Bluetooth:AA-BB-CC-DD-EE-FF",
+                    "AirPods Pro 3",
+                    Direction::Output,
+                    false
+                ),
+            ]
+        );
+
+        let present = [
+            device("aa:bb:cc:dd:ee:ff:input", "AirPods Pro 3", Direction::Input, 1),
+            device("aa:bb:cc:dd:ee:ff:output", "AirPods Pro 3", Direction::Output, 2),
+        ];
+        assert!(priorities.disconnected_bluetooth(&present, &paired).is_empty());
     }
 
     #[test]

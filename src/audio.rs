@@ -4,8 +4,17 @@ use patchbay_types::{Controls, Device, Direction, display::Display};
 
 pub fn set_volume(device: &Device, value: f32) -> Result<(), String> {
     patchbay_audio::set_volume(device, value, || {
-        display::set_volume(&monitor_for_audio(device)?, value)
+        let display = monitor_for_audio(device)?;
+        display::set_volume(&display, value)?;
+        sync_output_mute(device, &display, value)
     })
+}
+
+fn sync_output_mute(device: &Device, display: &Display, value: f32) -> Result<(), String> {
+    if patchbay_audio::sync_native_output_mute(device, value)? {
+        return Ok(());
+    }
+    display::sync_mute(display, value == 0.0)
 }
 
 pub fn set_muted(device: &Device, muted: bool) -> Result<(), String> {

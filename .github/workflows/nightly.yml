@@ -11,7 +11,7 @@ permissions: {}
 
 jobs:
   changed:
-    runs-on: blacksmith-32vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read

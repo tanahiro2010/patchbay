@@ -132,17 +132,20 @@ pub fn watch_controls(
     on_change: impl Fn() + Send + Sync + 'static,
 ) -> Result<Watcher, String> {
     let scope = device.direction.scope();
-    let addresses = [
-        available
-            .volume
-            .value()
-            .map(|_| property_address(PROPERTY_VOLUME_SCALAR, scope)),
-        available
-            .muted
-            .value()
-            .map(|_| property_address(PROPERTY_MUTE, scope)),
-    ];
-    watch_properties(device.id, addresses.into_iter().flatten(), on_change)
+    let mut addresses = Vec::new();
+    if available.volume.value().is_some() {
+        addresses.extend(writable_volume_addresses(device.id, scope));
+    }
+    if available.muted.value().is_some() {
+        for element in writable_mute_elements(device.id, scope) {
+            addresses.push(AudioObjectPropertyAddress {
+                mSelector: PROPERTY_MUTE,
+                mScope: scope,
+                mElement: element,
+            });
+        }
+    }
+    watch_properties(device.id, addresses, on_change)
 }
 
 fn watch_properties(
@@ -317,17 +320,43 @@ pub fn native_controls(device: &Device) -> Controls {
         return Controls::default();
     }
 
-    let volume_address = property_address(PROPERTY_VOLUME_SCALAR, device.direction.scope());
-    let volume = get_property::<f32>(device.id, PROPERTY_VOLUME_SCALAR, device.direction.scope())
-        .ok()
-        .filter(|volume| volume.is_finite() && (0.0..=1.0).contains(volume))
-        .filter(|_| property_is_settable(device.id, &volume_address).unwrap_or(false));
+    let scope = device.direction.scope();
+    let volume_addresses = writable_volume_addresses(device.id, scope);
+    let volume = (!volume_addresses.is_empty())
+        .then(|| {
+            volume_addresses
+                .into_iter()
+                .map(|address| {
+                    read_property::<f32>(device.id, &address)
+                        .ok()
+                        .filter(|volume| volume.is_finite() && (0.0..=1.0).contains(volume))
+                })
+                .collect::<Option<Vec<f32>>>()
+                .and_then(|values| average_volume(&values))
+        })
+        .flatten();
 
-    let mute_address = property_address(PROPERTY_MUTE, device.direction.scope());
-    let muted = get_property::<u32>(device.id, PROPERTY_MUTE, device.direction.scope())
-        .ok()
-        .filter(|_| property_is_settable(device.id, &mute_address).unwrap_or(false))
-        .map(|muted| muted != 0);
+    let mute_elements = writable_mute_elements(device.id, scope);
+    let muted = (!mute_elements.is_empty())
+        .then(|| {
+            mute_elements
+                .into_iter()
+                .map(|element| {
+                    read_property::<u32>(
+                        device.id,
+                        &AudioObjectPropertyAddress {
+                            mSelector: PROPERTY_MUTE,
+                            mScope: scope,
+                            mElement: element,
+                        },
+                    )
+                    .ok()
+                    .map(|muted| muted != 0)
+                })
+                .collect::<Option<Vec<bool>>>()
+                .map(|values| values.into_iter().all(|muted| muted))
+        })
+        .flatten();
 
     Controls {
         volume: volume.map_or(Control::Unavailable, Control::Known),
@@ -425,6 +454,8 @@ fn probe_property_access(has_property: bool, query_settable: impl FnOnce(&mut u8
     }
 }
 
+const ZERO_VOLUME_THRESHOLD: f32 = 0.005;
+
 pub fn set_volume(
     device: &Device,
     value: f32,
@@ -433,15 +464,182 @@ pub fn set_volume(
     if !value.is_finite() || !(0.0..=1.0).contains(&value) {
         return Err("Volume must be between 0 and 1".to_owned());
     }
+    let value = normalize_volume(device.direction, value);
     ensure_current_device(device)?;
 
-    let address = property_address(PROPERTY_VOLUME_SCALAR, device.direction.scope());
-    match property_is_settable(device.id, &address) {
-        Ok(true) => set_property_value(device.id, &address, &value),
-        Ok(false) | Err(_) if device.direction == Direction::Output => fallback(),
-        Ok(false) => Err(format!("{} volume control cannot be changed", device.name)),
-        Err(error) => Err(error),
+    let scope = device.direction.scope();
+    let addresses = writable_volume_addresses(device.id, scope);
+    if !addresses.is_empty() {
+        let mut written = Vec::with_capacity(addresses.len());
+        for address in addresses {
+            let previous = read_property::<f32>(device.id, &address).ok();
+            if let Err(error) = set_property_value(device.id, &address, &value) {
+                for (prev_address, prev_value) in written.into_iter().rev() {
+                    if let Some(prev_value) = prev_value {
+                        let _ = set_property_value(device.id, &prev_address, &prev_value);
+                    }
+                }
+                return Err(error);
+            }
+            written.push((address, previous));
+        }
+        return sync_output_mute(device, value);
     }
+    if device.direction == Direction::Output {
+        fallback()
+    } else {
+        Err(format!("{} volume control cannot be changed", device.name))
+    }
+}
+
+pub fn normalize_volume(direction: Direction, value: f32) -> f32 {
+    if !value.is_finite() {
+        return value;
+    }
+    let clamped = value.clamp(0.0, 1.0);
+    if direction == Direction::Output && clamped < ZERO_VOLUME_THRESHOLD {
+        0.0
+    } else {
+        clamped
+    }
+}
+
+fn average_volume(values: &[f32]) -> Option<f32> {
+    if values.is_empty() {
+        return None;
+    }
+    Some((values.iter().copied().sum::<f32>() / values.len() as f32).clamp(0.0, 1.0))
+}
+
+fn writable_volume_addresses(
+    device_id: AudioObjectId,
+    scope: AudioObjectPropertyScope,
+) -> Vec<AudioObjectPropertyAddress> {
+    if scope == SCOPE_OUTPUT {
+        let virtual_main = property_address(PROPERTY_VIRTUAL_MAIN_VOLUME, scope);
+        if has_property(device_id, &virtual_main)
+            && property_is_settable(device_id, &virtual_main) == Ok(true)
+        {
+            return vec![virtual_main];
+        }
+    }
+    let main = property_address(PROPERTY_VOLUME_SCALAR, scope);
+    if has_property(device_id, &main) && property_is_settable(device_id, &main) == Ok(true) {
+        return vec![main];
+    }
+    if scope != SCOPE_OUTPUT {
+        return Vec::new();
+    }
+    [1, 2]
+        .into_iter()
+        .map(|element| AudioObjectPropertyAddress {
+            mSelector: PROPERTY_VOLUME_SCALAR,
+            mScope: scope,
+            mElement: element,
+        })
+        .filter(|address| {
+            has_property(device_id, address) && property_is_settable(device_id, address) == Ok(true)
+        })
+        .collect()
+}
+
+fn target_output_mute(direction: Direction, value: f32) -> Option<bool> {
+    (direction == Direction::Output).then_some(value < ZERO_VOLUME_THRESHOLD)
+}
+
+fn should_update_mute(current: Option<bool>, target: bool) -> bool {
+    current != Some(target)
+}
+
+fn mute_target_elements(main_settable: bool) -> &'static [AudioObjectPropertyElement] {
+    if main_settable { &[ELEMENT_MAIN] } else { &[1, 2] }
+}
+
+fn writable_mute_elements(
+    device_id: AudioObjectId,
+    scope: AudioObjectPropertyScope,
+) -> Vec<AudioObjectPropertyElement> {
+    let main = property_address(PROPERTY_MUTE, scope);
+    let main_settable = has_property(device_id, &main) && property_is_settable(device_id, &main) == Ok(true);
+    if main_settable {
+        return vec![ELEMENT_MAIN];
+    }
+    if scope != SCOPE_OUTPUT {
+        return Vec::new();
+    }
+    mute_target_elements(false)
+        .iter()
+        .copied()
+        .filter(|&element| {
+            let address = AudioObjectPropertyAddress {
+                mSelector: PROPERTY_MUTE,
+                mScope: scope,
+                mElement: element,
+            };
+            has_property(device_id, &address) && property_is_settable(device_id, &address) == Ok(true)
+        })
+        .collect()
+}
+
+pub(crate) fn read_output_mute_value(device_id: AudioObjectId) -> Option<bool> {
+    let elements = writable_mute_elements(device_id, SCOPE_OUTPUT);
+    if elements.is_empty() {
+        return None;
+    }
+    elements
+        .into_iter()
+        .map(|element| {
+            read_property::<u32>(
+                device_id,
+                &AudioObjectPropertyAddress {
+                    mSelector: PROPERTY_MUTE,
+                    mScope: SCOPE_OUTPUT,
+                    mElement: element,
+                },
+            )
+            .ok()
+            .map(|muted| muted != 0)
+        })
+        .collect::<Option<Vec<bool>>>()
+        .map(|values| values.into_iter().all(|muted| muted))
+}
+
+pub(crate) fn sync_output_mute_value(device_id: AudioObjectId, target: bool) -> Result<bool, String> {
+    let elements = writable_mute_elements(device_id, SCOPE_OUTPUT);
+    if elements.is_empty() {
+        return Ok(false);
+    }
+    for element in elements {
+        let address = AudioObjectPropertyAddress {
+            mSelector: PROPERTY_MUTE,
+            mScope: SCOPE_OUTPUT,
+            mElement: element,
+        };
+        let current = read_property::<u32>(device_id, &address)
+            .ok()
+            .map(|muted| muted != 0);
+        if should_update_mute(current, target) {
+            let muted = u32::from(target);
+            set_property_value(device_id, &address, &muted)?;
+        }
+    }
+    Ok(true)
+}
+
+pub fn sync_native_output_mute(device: &Device, value: f32) -> Result<bool, String> {
+    let Some(target) = target_output_mute(device.direction, value) else {
+        return Ok(false);
+    };
+    ensure_current_device(device)?;
+    sync_output_mute_value(device.id, target)
+}
+
+fn sync_output_mute(device: &Device, value: f32) -> Result<(), String> {
+    let Some(target) = target_output_mute(device.direction, value) else {
+        return Ok(());
+    };
+    sync_output_mute_value(device.id, target)?;
+    Ok(())
 }
 
 pub fn set_muted(
@@ -451,15 +649,24 @@ pub fn set_muted(
 ) -> Result<(), String> {
     ensure_current_device(device)?;
 
-    let address = property_address(PROPERTY_MUTE, device.direction.scope());
-    match property_is_settable(device.id, &address) {
-        Ok(true) => {
-            let value = u32::from(muted);
-            set_property_value(device.id, &address, &value)
+    let scope = device.direction.scope();
+    let elements = writable_mute_elements(device.id, scope);
+    if !elements.is_empty() {
+        let value = u32::from(muted);
+        for element in elements {
+            let address = AudioObjectPropertyAddress {
+                mSelector: PROPERTY_MUTE,
+                mScope: scope,
+                mElement: element,
+            };
+            set_property_value(device.id, &address, &value)?;
         }
-        Ok(false) | Err(_) if device.direction == Direction::Output => fallback(),
-        Ok(false) => Err(format!("{} mute control cannot be changed", device.name)),
-        Err(error) => Err(error),
+        return Ok(());
+    }
+    if device.direction == Direction::Output {
+        fallback()
+    } else {
+        Err(format!("{} mute control cannot be changed", device.name))
     }
 }
 
@@ -495,6 +702,10 @@ fn ensure_current_device(device: &Device) -> Result<(), String> {
     } else {
         Err(format!("{} device is no longer available", device.name))
     }
+}
+
+fn has_property(object_id: AudioObjectId, address: &AudioObjectPropertyAddress) -> bool {
+    unsafe { AudioObjectHasProperty(object_id, address.into()) }
 }
 
 fn property_is_settable(
@@ -698,6 +909,31 @@ fn audio_names_are_decoded_as_unicode() {
     for name in ["Ryo’s AirPods", ""] {
         assert_eq!(CFString::from_str(name).to_string(), name);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn output_volume_syncs_mute_at_zero_and_unmutes_above_zero() {
+    assert_eq!(normalize_volume(Direction::Output, 0.004), 0.0);
+    assert_eq!(normalize_volume(Direction::Output, 0.01), 0.01);
+    assert_eq!(normalize_volume(Direction::Input, 0.004), 0.004);
+    assert_eq!(target_output_mute(Direction::Output, 0.0), Some(true));
+    assert_eq!(target_output_mute(Direction::Output, 0.004), Some(true));
+    assert_eq!(target_output_mute(Direction::Output, 0.01), Some(false));
+    assert_eq!(target_output_mute(Direction::Output, 1.0), Some(false));
+    assert_eq!(target_output_mute(Direction::Input, 0.0), None);
+    assert_eq!(target_output_mute(Direction::Input, 0.5), None);
+
+    assert!(should_update_mute(Some(false), true));
+    assert!(!should_update_mute(Some(true), true));
+    assert!(should_update_mute(Some(true), false));
+    assert!(!should_update_mute(Some(false), false));
+    assert!(should_update_mute(None, true));
+    assert_eq!(mute_target_elements(true), &[ELEMENT_MAIN]);
+    assert_eq!(mute_target_elements(false), &[1, 2]);
+    assert_eq!(average_volume(&[]), None);
+    assert_eq!(average_volume(&[0.5]), Some(0.5));
+    assert_eq!(average_volume(&[0.4, 0.6]), Some(0.5));
 }
 
 fn property_address(

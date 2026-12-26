@@ -255,6 +255,28 @@ pub fn set_muted(display: &Display, muted: bool) -> Result<(), String> {
     record_write(write_mute(&display, &mut levels, muted, run))
 }
 
+pub fn sync_mute(display: &Display, muted: bool) -> Result<(), String> {
+    if builtin_id(display).is_some() {
+        return Ok(());
+    }
+    let mut levels = AUDIO_LEVELS.lock().map_err(|_| unavailable())?;
+    let display = resolve_display(display)?;
+    record_write(sync_remembered_mute(&display, &mut levels, muted, run))
+}
+
+fn sync_remembered_mute(
+    display: &Display,
+    levels: &mut RememberedAudio,
+    muted: bool,
+    command: impl FnOnce(&[&str]) -> Result<String, String>,
+) -> Result<(), String> {
+    match levels.mute(&display.uuid) {
+        Control::Known(current) if current == muted => Ok(()),
+        Control::Known(_) | Control::Unknown => write_mute(display, levels, muted, command),
+        Control::Unavailable => Ok(()),
+    }
+}
+
 fn write_mute(
     display: &Display,
     levels: &mut RememberedAudio,
@@ -1231,6 +1253,28 @@ mod tests {
             read_mute(&display, &mut levels, |_| Ok("-128".into())),
             Control::Known(true)
         );
+    }
+
+    #[test]
+    fn sync_remembered_mute_only_writes_when_mute_is_supported_and_differs() {
+        let display = Display {
+            uuid: DELL_UUID.into(),
+            name: "Dell".into(),
+        };
+        let mut levels = RememberedAudio::default();
+        sync_remembered_mute(&display, &mut levels, true, |_| panic!("unexpected mute write")).unwrap();
+
+        read_mute(&display, &mut levels, |_| Ok("1".into()));
+        sync_remembered_mute(&display, &mut levels, true, |_| panic!("already muted")).unwrap();
+
+        let mut wrote = Vec::new();
+        sync_remembered_mute(&display, &mut levels, false, |args| {
+            wrote = args.iter().map(|arg| (*arg).to_owned()).collect();
+            Ok(String::new())
+        })
+        .unwrap();
+        assert_eq!(wrote, ["display", DELL_UUID, "set", "mute", "off"]);
+        assert_eq!(levels.mute(&display.uuid), Control::Known(false));
     }
 
     #[test]
