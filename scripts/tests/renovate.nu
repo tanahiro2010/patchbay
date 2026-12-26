@@ -22,14 +22,3 @@ if $lock_file {
         msg: 'Renovate must not automerge lock file maintenance: it skips the release-age gate, and main ships to the signed nightly feed.'
     }
 }
-
-let rune = (automerges
-    $config
-    $default
-    {|rule| 'rune' in ($rule.matchDepNames? | default []) }
-)
-if $rune {
-    error make {
-        msg: 'Renovate must not automerge Rune: a git-refs digest skips the release-age gate, and main ships to the signed nightly feed.'
-    }
-}

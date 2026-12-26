@@ -13,4 +13,3 @@ It grew out of running [AudioPriorityBar](https://github.com/tobi/AudioPriorityB
 - [BetterDisplay](https://github.com/waydabber/BetterDisplay) showed how much a Mac can do with external displays, from DDC brightness and volume to HiDPI scaled resolutions. Patchbay's display controls grew out of using it.
 - [MonitorControl](https://github.com/MonitorControl/MonitorControl) was a daily tool for years and showed that the Mac's own brightness and volume keys can drive external monitors over DDC/CI. Patchbay's hardware key handling follows that idea.
 - [m1ddc](https://github.com/waydabber/m1ddc) provides direct DDC/CI control for external displays and ships inside Patchbay.
-- [Rune](https://github.com/anomalyco/rune) draws the picker and the menu bar icon.

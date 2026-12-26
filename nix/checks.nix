@@ -22,6 +22,7 @@
             ''
               nu scripts/tests/e2e-state.nu
               nu scripts/tests/nightly.nu
+              nu scripts/tests/package-app.nu
               nu scripts/tests/e2e-assets.nu
               nu scripts/tests/e2e-comment.nu
               nu scripts/tests/e2e-recording.nu

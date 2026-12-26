@@ -1,8 +1,0 @@
-{
-	"events": [
-		{ "t": 0.1, "type": "tap", "key": "resolution-studio" },
-		{ "t": 0.4, "type": "menu-pick", "id": "3360x1400@6720x2800" },
-		{ "t": 0.86, "type": "tap", "key": "resolution-studio" },
-		{ "t": 1.15, "type": "menu-cancel" }
-	]
-}

@@ -1,12 +1,11 @@
 #!/usr/bin/env nix
-#! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
+#! nix shell --inputs-from .. nixpkgs#nushell nixpkgs#oxipng --command nu --no-config-file
 
 export const MANIFEST = path self docs-images.toml
-const FIXTURES = path self fixtures/picker
 const ROOT = path self ..
 const THEMES = [light dark]
 
-def main [binary?: path, --only: string]: nothing -> table {
+def main [binary?: path, --only: string, --out: path = "docs/images"]: nothing -> table {
     cd $ROOT
     let manifest = open $MANIFEST
     let images = $manifest.image | where {|image| $only == null or ($image.name | str contains $only) }
@@ -14,21 +13,33 @@ def main [binary?: path, --only: string]: nothing -> table {
         error make {msg: $"nothing in ($MANIFEST | path basename) matches ($only)"}
     }
     let app = if $binary == null {
-        let package = ^nix build --no-link --print-out-paths .#patchbay-fixtures | str trim
-        $package | path join bin patchbay
+        ^./scripts/swift.nu build
+        ".build/debug/patchbay"
     } else {
         $binary | path expand
     }
-    let rendered = $images | each {|image| render $image $app }
-    let pngs = $rendered | get files | flatten
-    ^oxipng --quiet --opt 4 --strip safe ...$pngs
-    if $only == null {
-        let expected = $manifest.image | each {|image| image-paths $image } | flatten | path expand
-        glob docs/images/**/*.png
-        | where {|file| $file not-in $expected }
-        | each {|file| rm $file }
+    let scratch = mktemp --directory
+    let failure = try {
+        ^$app --render $scratch
+        let names = $images | each {|image| image-paths $image | path basename } | flatten
+        let pngs = $names | each {|name| $scratch | path join $name }
+        ^oxipng --quiet --opt 4 --strip safe ...$pngs
+        mkdir $out
+        for name in $names {
+            cp ($scratch | path join $name) ($out | path join $name)
+        }
+        if $only == null and $out == "docs/images" {
+            let expected = $images | each {|image| image-paths $image } | flatten | path expand
+            glob docs/images/**/*.png | where {|file| $file not-in $expected } | each {|file| rm $file }
+        }
+        null
+    } catch {|err| $err }
+    rm --recursive $scratch
+    if $failure != null { error make $failure }
+    $images | each {|image|
+        let files = image-paths $image | path basename | each {|name| $out | path join $name }
+        {image: $image.name, bytes: ($files | each { ls $in | get size.0 } | math sum)}
     }
-    $rendered | update files {|row| $row.files | each { ls $in | get size.0 } | math sum } | rename image bytes
 }
 
 def "main check" []: nothing -> nothing {
@@ -46,25 +57,6 @@ def "main check" []: nothing -> nothing {
             msg: ($problems | str join "\n")
         }
     }
-}
-
-def render [image: record, app: path]: nothing -> record {
-    print --stderr $"rendering ($image.name)"
-    let window = $image.window? | default picker
-    let scene = if $image.scene? == null { [] } else { [--scene $image.scene] }
-    let script = if $image.script? == null {
-        []
-    } else {
-        [
-            --script
-            ($FIXTURES | path join $image.script)
-        ]
-    }
-    let files = image-paths $image | zip $THEMES | each {|pair|
-        ^$app --window $window --theme $pair.1 --accent ($image.accent? | default blue) ...$scene ...$script --at ($image.at? | default '0.20') --size ($image.size? | default 360x900) --scale 2 --crop $image.crop --snap $pair.0
-        $pair.0
-    }
-    {image: $image.name, files: $files}
 }
 
 export def image-paths [image: record]: nothing -> list<string> {
@@ -106,11 +98,6 @@ export def problems [
         (
             $duplicates
             | each {|name| $"($MANIFEST | path basename) lists ($name) more than once" }
-        )
-        (
-            $images
-            | where {|image| $image.script? != null and not (do $exists $"scripts/fixtures/picker/($image.script)") }
-            | each {|image| $"($image.name) renders from scripts/fixtures/picker/($image.script), which does not exist" }
         )
         (
             $expected

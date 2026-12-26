@@ -4,16 +4,14 @@
 use std/assert
 use ../docs-images.nu [embedded image-paths problems]
 
-const SOURCES = [scripts/fixtures/picker/shortcuts.json]
-
 def picture [doc_folder: string, name: string]: nothing -> string {
     let media = '(prefers-color-scheme: dark)'
     $'<picture><source media="($media)" srcset="($doc_folder)images/($name)-dark.png"><img alt="x" src="($doc_folder)images/($name)-light.png"></picture>'
 }
 
 def main [] {
-    let picker = {name: picker, crop: audio-panel}
-    let shortcuts = {name: shortcuts, script: shortcuts.json, crop: audio-panel}
+    let picker = {name: picker}
+    let shortcuts = {name: shortcuts}
     let manifest = {
         image: [$picker $shortcuts]
     }
@@ -28,7 +26,7 @@ def main [] {
             text: (picture "./docs/" shortcuts)
         }
     ]
-    let exists = {|path| $path in ($files | append $SOURCES) }
+    let exists = {|path| $path in $files }
 
     assert equal (image-paths $picker) [
         docs/images/picker-light.png
@@ -63,12 +61,6 @@ def main [] {
     assert (
         $dangling
         | any { str contains "docs/displays.md embeds docs/images/gone-light.png, which does not exist" }
-    )
-
-    let unsourced = problems {image: [($shortcuts | update script gone.json)]} ($files | skip 2) ($docs | skip 1) $exists
-    assert (
-        $unsourced
-        | any { str contains "renders from scripts/fixtures/picker/gone.json, which does not exist" }
     )
 
     let twice = problems {image: [$picker $picker]} ($files | first 2) ($docs | first 1) $exists

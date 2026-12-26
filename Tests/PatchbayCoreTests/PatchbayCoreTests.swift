@@ -281,6 +281,34 @@ struct MediaKeysTests {
 
 @Suite("PickerModel State Machine")
 struct PickerModelTests {
+    @Test func reopeningClearsTransientPickerState() {
+        var model = PickerModel.previewSettings()
+        model.update(.cmdHeld(true))
+        model.update(.tick(0.35))
+        #expect(model.showShortcuts)
+        model.update(.dragPriority(source: "device-Output-AirPods Pro", target: "device-Output-Studio Display", finished: false))
+        #expect(model.dropTarget != nil)
+        model.dismissPanel()
+        model.openPanel()
+        model.update(.tick(1))
+        #expect(!model.settingsOpen)
+        #expect(!model.visibilityOpen)
+        #expect(!model.shortcutsOpen)
+        #expect(!model.showShortcuts)
+        #expect(model.dropTarget == nil)
+        #expect(model.selectedKey == "device-Output-AirPods Pro")
+    }
+
+    @Test func loginItemRequiresApproval() {
+        var model = PickerModel.preview()
+        model.loginItemStatus = .requiresApproval
+        model.update(.setting(.openAtLogin(true)))
+        let actions = model.takeActions()
+        #expect(actions.count == 1)
+        #expect(actions.contains { if case .openLoginItems = $0 { true } else { false } })
+        #expect(model.loginItemStatus == .requiresApproval)
+    }
+
     @Test func navigationReorderAndDrag() {
         var model = PickerModel.preview()
         let initialOrder = model.visibleDevices.filter { $0.direction == .output }.map(\.uid)

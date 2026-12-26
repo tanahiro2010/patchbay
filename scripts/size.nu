@@ -1,7 +1,7 @@
 #!/usr/bin/env nix
 #! nix shell --inputs-from .. nixpkgs#nushell --command nu --no-config-file
 
-use bundle.nu copy-bundle
+use bundle.nu [copy-bundle zip-bundle]
 use main-build.nu find-main-artifact
 
 def main []: nothing -> nothing {
@@ -10,7 +10,7 @@ def main []: nothing -> nothing {
 
 export const METRICS = [
     [key, label];
-    [zip, "Patchbay-macos-arm64.zip, as distributed"]
+    [zip, "Patchbay-macos-arm64.zip, before Developer ID signing"]
     [app, "Patchbay.app"]
     [binary, "`Contents/MacOS/patchbay`"]
     [helper, "`Contents/Helpers/m1ddc`"]
@@ -100,7 +100,7 @@ def zip-size [app: path]: nothing -> int {
     let bundle = $directory | path join Patchbay.app
     let zip = $directory | path join Patchbay-macos-arm64.zip
     copy-bundle $app $bundle
-    ^/usr/bin/ditto -c -k --sequesterRsrc --keepParent $bundle $zip
+    zip-bundle $bundle $zip
     let bytes = ls $zip | get 0.size | into int
     rm --recursive $directory
     $bytes
@@ -155,7 +155,7 @@ export def render [measured: record, baseline, context: record]: nothing -> stri
         $"($MARKER)\n($heading)"
         $against
         $"($header)\n($rows | str join "\n")"
-        $":warning: marks growth over ($NOTABLE_PERCENT)% or ($NOTABLE_BYTES / 1024 | into int) KiB. Size is informational: it never fails CI. Measured from the `nix build .#app` bundle CI builds, the release profile \(fat LTO, one codegen unit, stripped\) that releases sign; they add a Developer ID signature and a notarization ticket.($run)"
+        $":warning: marks growth over ($NOTABLE_PERCENT)% or ($NOTABLE_BYTES / 1024 | into int) KiB. Size is informational: it never fails CI. Measured from the stripped Swift release build before Developer ID signing and notarisation.($run)"
     ]
     | str join "\n\n"
     | $"($in)\n"
