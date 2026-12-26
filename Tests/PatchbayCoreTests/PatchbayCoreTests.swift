@@ -281,6 +281,35 @@ struct MediaKeysTests {
 
 @Suite("PickerModel State Machine")
 struct PickerModelTests {
+    @Test(arguments: [false, true])
+    func trayClickClosesTheWholePanelAndReopensAtTheClick(settingsOpen: Bool) {
+        var model = settingsOpen ? PickerModel.previewSettings() : PickerModel.preview()
+        let click = ClickPoint(x: 120, y: 840)
+
+        model.togglePanel(click: click)
+        #expect(!model.shown)
+        #expect(!model.settingsOpen)
+        #expect(model.takeActions() == [.dismissWindow])
+
+        model.togglePanel(click: click)
+        #expect(model.shown)
+        #expect(model.takeActions() == [.showWindow(click)])
+    }
+
+    @Test func trayClickAfterFocusLossOpensImmediatelyAndExplicitOpenNeverToggles() {
+        var model = PickerModel.preview()
+        model.dismissPanel()
+        #expect(model.takeActions() == [.dismissWindow])
+
+        model.togglePanel(click: nil)
+        #expect(model.shown)
+        #expect(model.takeActions() == [.showWindow(nil)])
+
+        model.openPanel()
+        #expect(model.shown)
+        #expect(model.takeActions() == [.showWindow(nil)])
+    }
+
     @Test func navigationReorderAndDrag() {
         var model = PickerModel.preview()
         let initialOrder = model.visibleDevices.filter { $0.direction == .output }.map(\.uid)

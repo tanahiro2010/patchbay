@@ -353,6 +353,14 @@ public struct PickerModel: Sendable {
         if direction == .output { queueTray() }
     }
 
+    public mutating func togglePanel(click: ClickPoint?) {
+        if shown {
+            dismissPanel()
+        } else {
+            openPanel(click: click)
+        }
+    }
+
     public mutating func openPanel(click: ClickPoint? = nil) {
         problem = nil
         loginItemError = nil

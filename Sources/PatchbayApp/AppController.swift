@@ -99,11 +99,8 @@ final class AppController: NSObject, NSWindowDelegate {
         }
         tray.onToggle = { [weak self] click in
             guard let self else { return }
-            if self.model.shown {
-                self.dispatch(.dismiss)
-            } else {
-                self.openPicker(click: click)
-            }
+            self.model.togglePanel(click: click)
+            self.processActions()
         }
         tray.onOpen = { [weak self] in
             self?.openPicker(click: nil)
@@ -155,13 +152,7 @@ final class AppController: NSObject, NSWindowDelegate {
     }
 
     func openPicker(click: ClickPoint?) {
-        model.appearance = system.appearance()
-        model.loginItemStatus = system.loginItemStatus()
-        if model.priorities.hardwareKeys {
-            model.keyAccess = mediaKeys.status(wanted: true)
-        }
         model.openPanel(click: click)
-        scheduleAudioRefresh()
         processActions()
     }
 
@@ -335,8 +326,16 @@ final class AppController: NSObject, NSWindowDelegate {
             case .syncAlerts:
                 break
             case .dismissWindow:
+                shortcutTimer?.invalidate()
+                shortcutTimer = nil
                 panel.orderOut(nil)
             case .showWindow:
+                model.appearance = system.appearance()
+                model.loginItemStatus = system.loginItemStatus()
+                if model.priorities.hardwareKeys {
+                    model.keyAccess = mediaKeys.status(wanted: true)
+                }
+                scheduleAudioRefresh()
                 renderPicker()
                 positionPanel()
                 panel.makeKeyAndOrderFront(nil)

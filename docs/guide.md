@@ -14,7 +14,7 @@ To read why Patchbay exists and which projects it builds on, see [Inspiration](i
 
 ## The picker
 
-Click the menu bar icon to open the picker beneath it. The **Audio** section groups microphones with input gain, and speakers and headphones with output volume. Collapse **Audio** when you only need display controls. **Audio** and **Displays** stay open or closed the way you last left them.
+Click the menu bar icon to open the picker beneath it. Click the icon again to close the whole picker, even with **Settings** open. The **Audio** section groups microphones with input gain, and speakers and headphones with output volume. Collapse **Audio** when you only need display controls. **Audio** and **Displays** stay open or closed the way you last left them.
 
 <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/picker-dark.png">
